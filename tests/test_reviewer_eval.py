@@ -290,7 +290,17 @@ class TheRun(Fixture):
         # A final answer with no marker line is no report. One with the marker and no answer has a form that
         # the command does not read (closed-list, check 9).
         self.assertIn("Form not read: 1. No report: 1.", text)
-        self.assertIn("no report", (out / "reports" / "one.md").read_text())
+        # The answer of such a run is kept under the reason: it shows why the run gave no report.
+        self.assertEqual((out / "reports" / "one.md").read_text(),
+                         "no report: the final answer holds no marker\n\nI could not review this.\n")
+
+    def test_a_sentence_before_the_marker_is_left_out(self):
+        """closed-list, check 9: the command takes the report from the first marker on, as the workflow does,
+        also when the reviewer wrote a sentence before it on the same line."""
+        self.case("one", "passes", "I read the files; next I write the report." + answered())
+        code, text, out = self.start()
+        self.assertEqual(code, 0, text)
+        self.assertTrue((out / "reports" / "one.md").read_text().startswith(run.MARKER + "\n"))
 
     def test_one_case_by_its_name_and_a_name_that_is_no_case(self):
         # check 7

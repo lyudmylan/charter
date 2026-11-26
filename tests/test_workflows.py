@@ -523,8 +523,9 @@ class ReviewerBoundary(unittest.TestCase):
                 self.assertEqual(text.count("uses: actions/checkout@"), 1)
 
     def test_a_step_posts_the_final_answer_of_the_reviewer(self):
-        """reviewer-boundary, check 4: the step takes the text from the marker line on and posts it; with no
-        marker, or with no record of the run, it posts nothing. The step is the same in the template and in this
+        """reviewer-boundary, check 4: the step takes the text from the marker on and posts it; with no
+        marker, or with no record of the run, it posts nothing. closed-list, check 8: a sentence that the
+        reviewer wrote before the marker, on the same line, is left out, and the report is posted. The step is the same in the template and in this
         repo, and it stands after the reviewer and before the last step."""
         for name, marker in (("review-intents.yml", MARKER), ("review-code.yml", CODE_MARKER)):
             text, template = (WORKFLOWS / name).read_text(), (TEMPLATES / name).read_text()
@@ -538,6 +539,7 @@ class ReviewerBoundary(unittest.TestCase):
             report = f"{marker}\nCommit: {HEAD}\n\nA line with `code` and \"quotes\" and $HOME in it.\nHighest open severity: low"
             cases = ((json.dumps([{"type": "system"}, {"type": "result", "result": "Here is the report.\n" + report}]), report),
                      (json.dumps({"type": "result", "result": report}), report),
+                     (json.dumps({"type": "result", "result": "I read the files; next I write the report." + report}), report),
                      (json.dumps([{"type": "result", "result": "I found nothing to report."}]), None),
                      (None, None))
             for record, posted in cases:

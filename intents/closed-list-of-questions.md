@@ -29,16 +29,21 @@ does not hold blocks, and code gives the severity.
   not complete, and it writes the line of the highest open severity: the highest severity of a question
   that does not hold; `low` with a note or an answer `unknown` and no such question; `none` with neither.
 - Code answers the part of Q3 that code can answer: each automatic check names a test or a command, and
-  each named test file is in the repo when the plan of the intent is.
+  each named test file is in the repo when the plan of the intent is. For an intent with no plan, code
+  tells the reviewer that it did not look for the test files.
 - The workflow `review-intents` and its template. A step before the reviewer gives it the answers of code.
   The step that posts the report closes it first: it adds each answer of code that does not hold and writes
   the severity line. A report that lacks an answer is not posted, so the run fails and is no round. The two
   steps run the scripts of the fetched Charter, and in this repo the scripts of the base branch.
+- The step that posts the report, in the workflows `review-intents` and `review-code` and in their
+  templates, takes the report from the first marker on, also when the reviewer wrote a sentence before the
+  marker on the same line. In the first run of the test set 2 of 25 runs gave no report for this cause.
 - The verdict reads the severity line as before, with no change of its code: code wrote that line from
   the answers.
 - The test set of the intent reviewer. Its command closes each report as the workflow does, and it looks
   for the subject of a case in the answers that do not hold. A report that lacks an answer is "form not
-  read". A report of before this change is graded as before.
+  read". A report of before this change is graded as before. The command takes the report from the first
+  marker on, as the workflow does, and it keeps the answer of a run that gave no report.
 - The 8 contested cases of the test set get their answer from the rule of this intent, and the field
   `contested` leaves them: `blocks` when a finding of their reports is right in fact and is a question
   that does not hold, else `passes`. A `blocks` case whose finding is now a note becomes `passes`. The set
@@ -76,7 +81,8 @@ does not hold blocks, and code gives the severity.
 5. A report answers for each intent that the change adds and for the intent of each plan that it adds or
    changes.
    test: `tests/test_review.py::TheChange.test_the_intents_that_a_report_answers_for`
-6. Code answers the names of the checks, and the command `before` prints these answers for the reviewer.
+6. Code answers the names of the checks, and the command `before` prints these answers for the reviewer;
+   for an intent with no plan it says that code did not look for the test files.
    test: `tests/test_review.py::TheChange.test_code_answers_the_names_of_the_checks`
    test: `tests/test_review.py::TheChange.test_the_text_for_the_reviewer`
 7. The command `close` adds the answer of code under the heading of its intent, also when another intent
@@ -87,13 +93,18 @@ does not hold blocks, and code gives the severity.
 8. In the workflow and in its template, the step before the reviewer writes the answers of code, the step
    that posts the report closes it and posts no report that is not complete, and no step runs code of the
    change. With a version of Charter that has no such script, the report is posted as the reviewer wrote it.
+   A sentence before the marker, on the same line, is left out, and the report is posted.
    test: `tests/test_review.py::TheWorkflow.test_the_step_posts_a_report_with_the_severity_of_code`
    test: `tests/test_review.py::TheWorkflow.test_code_answers_before_the_reviewer_and_runs_no_code_of_the_change`
    test: `tests/test_review.py::TheWorkflow.test_the_scripts_of_the_base_branch`
+   test: `tests/test_workflows.py::ReviewerBoundary.test_a_step_posts_the_final_answer_of_the_reviewer`
 9. The command of the test set grades a report in the form of the closed list: the severity of code, the
-   subject in an answer that does not hold, and "form not read" for a report that lacks an answer.
+   subject in an answer that does not hold, and "form not read" for a report that lacks an answer. It
+   leaves out a sentence before the marker, and it keeps the answer of a run that gave no report.
    test: `tests/test_reviewer_eval.py::TheRun.test_the_result_counts_each_kind_and_keeps_each_report`
    test: `tests/test_reviewer_eval.py::Grader.test_the_subject_of_a_finding_at_the_threshold`
+   test: `tests/test_reviewer_eval.py::TheRun.test_a_sentence_before_the_marker_is_left_out`
+   test: `tests/test_reviewer_eval.py::TheRun.test_a_case_with_no_report_ends_the_command_with_1`
 10. No case of the test set is contested, and each case with the answer `blocks` names its subject.
     test: `tests/test_reviewer_eval.py::TheSet.test_each_case_of_the_set_has_its_parts_and_the_set_is_balanced`
 11. The command `charter-review` is a command of the plugin, both manifests name the version 0.3.22 or a

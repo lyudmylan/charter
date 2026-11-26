@@ -118,6 +118,8 @@ class TheList(unittest.TestCase):
         self.assertLess(cg.SEVERITIES.index(cr.NOTE_SEVERITY), threshold)
         for part in ("`holds`, `does not hold`, or `unknown`", "you choose no severity", "A question that does not apply to the intent holds",
                      "is a note, of severity `low`: it blocks nothing", "not a detail or a rare case of it", "a fact or a list in two places",
+                     "has one check or more that tries it: the sentence of the check names it, or the test of the check tries it.",
+                     "A named test may be absent while the work item has no plan", "in a repo that has a product test, a work item",
                      "a sentence that names a proof that cannot fail, when another check tries that behaviour",
                      "a contradiction that shows only in a rare case or a rare order of events", "one name for two things",
                      "a part of an item of the issue that the intent narrows", "a file that an edit left out",
@@ -235,11 +237,15 @@ class TheChange(Repo):
         self.write(INTENT, INTENT_TEXT.replace("   command: `python3 tools/check.py`\n", ""))
         self.write("intents/fine.md", INTENT_TEXT)
         self.write("intents/free.md", "# Intent\n\nA text in another form.\n")
+        self.write("intents/built.md", INTENT_TEXT)
+        self.write("plans/built.md", "# Plan\n")
+        self.write("tests/test_part.py", "")
         self.commit("the change")
         code, out = self.command("before", "--base", "origin/main")
         self.assertEqual(code, 0)
         self.assertIn('### intents/part.md\n- Q3: does not hold: "check 2 names no test and no command" (the answer of code)\n', out)
-        self.assertIn("### intents/fine.md\n- Q3: each automatic check names a test or a command", out)
+        self.assertIn("### intents/fine.md\n- Q3: each automatic check names a test or a command. The intent has no plan", out)
+        self.assertIn("### intents/built.md\n- Q3: each automatic check names a test or a command, and each named test file is in the repo", out)
         self.assertIn("### intents/free.md\n- Q3: code found no part", out)
 
     def test_the_command_closes_a_report(self):

@@ -422,7 +422,7 @@ three folders and no other path: the folder of the change, the folder of the Cha
 skill is, and the folder of the earlier reports, which a step before the reviewer writes. The shell takes
 five commands that read: `git diff`, `git log`, `gh issue view`, `gh issue list`, and `gh pr view`. The
 reviewer has no command that writes to the code host, and none that reads a file by itself for a flag.
-Its report is its final answer: a step after it takes the text from the marker line on and posts it as a
+Its report is its final answer: a step after it takes the text from the marker on and posts it as a
 new comment. A second list refuses the output file of `git diff` and `git log` and the form of `git diff`
 with no index, from the first letters that git can take for the flag. The checkout has
 `persist-credentials: false`, so the token of the workflow is in no file of the folder. The action
@@ -440,13 +440,13 @@ together.
 | Question | Severity | It holds when |
 |---|---|---|
 | Q1 | high | each sentence of the goal has an acceptance check that proves it |
-| Q2 | medium | each behaviour that the scope states has one check or more whose sentence names it |
-| Q3 | high | each automatic check names a test or a command that exists, and it tries each behaviour that its sentence names |
+| Q2 | medium | each behaviour that the scope states has one check or more that tries it, by the sentence of the check or by its test |
+| Q3 | high | each automatic check names a test or a command that exists, and it can fail when the behaviour of its sentence is not there |
 | Q4 | medium | each manual check names who does it and why it is not automatic, with the clause of a drafted reading |
 | Q5 | medium | each item of the issue is in the scope of the intent or in its out-of-scope part |
 | Q6 | high | no sentence contradicts the product document, the instruction file, or a decision that an epic or a document records |
 | Q7 | medium | no sentence contradicts another sentence of the intent or of its plan |
-| Q8 | medium | a work item that changes the behaviour of the product names the scenario of the product test |
+| Q8 | medium | in a repo that has a product test, a work item that changes the behaviour of the product names the scenario of that test |
 
 An answer is `holds`, `does not hold` with the sentence that fails, `unknown`, or `closed` for a finding
 that a line `Dropped finding:` or `False finding:` of the change request answers. Each other thing that the

@@ -225,10 +225,10 @@ def review(case: dict, built: dict, model: str) -> dict:
 
 
 def report_of(answer: str) -> str:
-    """The report in a final answer: from the marker line on, as the workflow posts it."""
-    lines = answer.splitlines()
-    start = next((i for i, line in enumerate(lines) if line.startswith(MARKER)), None)
-    return "" if start is None else "\n".join(lines[start:])
+    """The report in a final answer: from the first marker on, as the workflow posts it. A sentence that the
+    reviewer wrote before the marker, also on the same line, is left out."""
+    start = answer.find(MARKER)
+    return "" if start < 0 else "\n".join(answer[start:].splitlines())
 
 
 def findings(report: str) -> list:
@@ -297,8 +297,11 @@ def run_case(case: dict, model: str, threshold: str, keep: Path) -> dict:
     try:
         built = build(case, work)
         got = review(case, built, model)
-        report = as_the_workflow_posts_it(report_of(got.pop("answer")), built)
-        (keep / f"{case['name']}.md").write_text(report or f"no report: {got.get('error', 'the final answer holds no marker line')}\n")
+        answer = got.pop("answer")
+        report = as_the_workflow_posts_it(report_of(answer), built)
+        # A final answer with no marker is kept under the reason: it shows why the run gave no report.
+        no_report = f"no report: {got.get('error', 'the final answer holds no marker')}\n" + (f"\n{answer}\n" if answer.strip() else "")
+        (keep / f"{case['name']}.md").write_text(report or no_report)
         return row(case, report, threshold, got)
     finally:
         shutil.rmtree(work, ignore_errors=True)

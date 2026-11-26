@@ -16,7 +16,8 @@ The intent, the plan, and the code reach the leader together, and the merge of t
    answers of code to the reviewer"; the prompt names the file of these answers; the step "Post the report
    of the reviewer" closes the report before it posts it. In this repo a step takes the folder of the
    scripts from the base branch, so no step runs code of the change. A version of Charter that has no such
-   script posts the report as the reviewer wrote it.
+   script posts the report as the reviewer wrote it. The step that posts the report takes it from the first
+   marker on; the same line changes in `review-code.yml` and its template.
 5. `evals/intent-review/run.py`: the workspace of a case gets the file of the answers of code; the command
    closes each report as the workflow does and keeps that text; the grader reads the severity of code and
    looks for the subject in the answers that do not hold. A report with no answer of the list and with a
@@ -37,10 +38,11 @@ The intent, the plan, and the code reach the leader together, and the merge of t
 
 - `charter-practices/skills/intent-review/SKILL.md`, `charter-practices/skills/review-loop/SKILL.md`
 - `charter/scripts/charter_review.py`, `charter/bin/charter-review`
-- `charter/templates/review-intents.yml`, `.github/workflows/review-intents.yml`
+- `charter/templates/review-intents.yml`, `.github/workflows/review-intents.yml`,
+  `charter/templates/review-code.yml`, `.github/workflows/review-code.yml`
 - `evals/intent-review/run.py`, `evals/intent-review/cases/` (the `case.toml` of 12 cases)
-- `tests/test_review.py`, `tests/test_reviewer_eval.py`, `tests/test_skills.py`, `tests/test_setup.py`,
-  `tests/product.py`
+- `tests/test_review.py`, `tests/test_reviewer_eval.py`, `tests/test_workflows.py`, `tests/test_skills.py`,
+  `tests/test_setup.py`, `tests/product.py`
 - `AGENTS.md`, `charter/templates/AGENTS.md`, `docs/contract.md`, `docs/product.md`, `README.md`, both
   manifests
 - `intents/closed-list-of-questions.md`, `plans/closed-list-of-questions.md`
@@ -50,6 +52,8 @@ The intent, the plan, and the code reach the leader together, and the merge of t
 - `tests/test_review.py`: `TheList`, two tests; `Answers`, three tests; `TheChange`, four tests;
   `TheWorkflow`, three tests.
 - `tests/test_reviewer_eval.py`: the tests of `TheRun` and of `Grader` that the intent names.
+- `tests/test_workflows.py`: the test of the step that posts the report gets a report with a sentence
+  before the marker.
 
 ## What this change does not show
 
