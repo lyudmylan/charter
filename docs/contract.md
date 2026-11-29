@@ -312,6 +312,9 @@ The command reads the facts of the change request and the contract of the main b
   answers a change request two times at most in one loop. Without a limit in the contract nothing ends the
   loop, so the factory starts no answer; a person can start one.
 - No answer handled this head commit before. A person can start a second answer for the same commit.
+- The newest report of the reviewer of the code names no changed file that the reviewer did not read. With
+  such a file, the factory starts no answer and no answer on the small points starts; a person can still
+  start an answer of an open loop.
 
 The job `decide` starts no agent. After a report of a reviewer, "no answer" ends it with success, and the
 job `run` does not start. For a start by a person, "no answer" fails it, so that the person sees the reason.
@@ -749,12 +752,30 @@ review; `code_review_commit`, the line `Commit:` of the newest one; and `head_co
 facts describe. The verdict counts the round as for the intents and prints one line,
 `code review: round <n> of <limit>, highest open severity <level>: ...`.
 
+A report holds one line before the severity line: `Files not read: none`, or `Files not read: <path>, <path>`
+with each changed file outside `intents/` and `plans/` whose diff the reviewer did not read. The line is what
+the reviewer says; code checks its form and its paths. After the reviewer, the step that posts the report runs
+`charter-review code --report <file> --changed <file>`, where the second file holds the changed paths as
+`git diff --name-only -z` writes them. A report with no such line is not complete: the step posts nothing, and
+the run fails and is no round. A changed file under `intents/` or `plans/` leaves the line, and the log
+names it; a line with no path left says `none`. A path that is no changed file stays in the line, and the log
+names it: code cannot say which file the reviewer meant, so the review stays open. The command changes no
+other line. A fetched Charter without
+the command posts the report as before. The collecting step writes `code_review_unread`, the list of the
+paths of the newest report, an empty list for `none`; a report with no line, from an older version, gives no
+fact. With one path or more the verdict prints `code review: round <n> of <limit>, <count> changed files not
+read: the review is open, a person decides`.
+
+The limit of the turns of the reviewer follows the size of the change: 40, and 2 more for each changed file
+outside `intents/` and `plans/`, at most 120. The step of the tier counts the files from git with
+`charter-review turns --changed <file>`; a fetched Charter without the command gives 40.
+
 The flag `review.code_blocks` ends the shadow period; the leader sets it with a change of the contract.
-Without it, or with `false`, the line blocks nothing. With `true`, the change request is not ready in four
+Without it, or with `false`, the line blocks nothing. With `true`, the change request is not ready in five
 cases: the facts hold no code review; no report exists; the newest report is open at `review.threshold` or
-above, or has no severity line; the newest report names another commit than the head commit, so a push
-after the last report is not reviewed yet. At the limit of the rounds the verdict stays not ready and says
-that a person decides.
+above, or has no severity line; the newest report names a changed file that the reviewer did not read; the
+newest report names another commit than the head commit, so a push after the last report is not reviewed
+yet. At the limit of the rounds the verdict stays not ready and says that a person decides.
 
 Claude Code has a review of its own: the plugin `code-review` of the official marketplace and the command
 `/security-review`. They report faults of correctness as inline comments, and know no intent, no plan, and
@@ -772,7 +793,7 @@ not hold, and a person merges:
 - the text of the change request holds no finding that an agent of a run dropped: a person reads the reason;
 - no file under `intents/` changed: a person approves an intent, whatever tier the contract gives to that folder;
 - when the change holds a file outside `intents/` and `plans/`: the newest report of the reviewer of the
-  code is closed on the head commit;
+  code is closed on the head commit, and it names no changed file that the reviewer did not read;
 - when the change holds a file under `plans/`: the newest report of the intent reviewer is below
   `review.threshold` and names the head commit. In such a tier, this review is the acceptance of the plan.
 
@@ -818,6 +839,7 @@ else does not count. The check "verdict" keeps the short text.
 | `review_round` | The round of the current review loop: the reports since the loop started (0 before the first report) |
 | `review_reports` | The severity line of each report of the intent reviewer, oldest first (`null` for a report without the line) |
 | `code_review_reports`, `code_review_round`, `code_review_highest_severity` | The same for the reviewer of the code: the severity line of each report, the round of the current loop, and the severity line of the newest report |
+| `code_review_unread` | The changed files that the newest report of the reviewer of the code did not read. Present only when the facts hold `code_review_unread` |
 | `intents` | The intents that the linked issues name, each with whether its plan exists and whether the change request removes or renames it away |
 | `run` | The agent run that built the change request: `outcome` (`success`, `flawed`, or `manual`), `turns`, `duration_seconds`, and `cost_usd`, each number `null` when Claude Code did not report it. `null` when no run built the change request. See "The record of a run" |
 

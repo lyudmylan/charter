@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The closed list of questions of the intent reviewer, read by code. Python 3.11 or later, standard
-library only. No model call, and no call of the code host.
+"""The closed list of questions of the intent reviewer, and the line of the files of the reviewer of the code,
+read by code. Python 3.11 or later, standard library only. No model call, and no call of the code host.
 
 The reviewer answers each question of the list for each intent, on a line `- Q<n>: <answer>` under a
 heading that names the intent. The severity of a question is in the list below, so the reviewer chooses
@@ -25,6 +25,16 @@ Commands:
                                        line in FILE, and for no other intent.
   severity --report FILE               Print the highest open severity of the answers of FILE, with no check
                                        against a change.
+  code    --report FILE --changed FILE Read the line `Files not read:` of a report of the reviewer of the code. A
+                                       report with no such line before the severity line is not complete: exit 1,
+                                       and FILE stays as it is. A changed file under intents/ or plans/ leaves the
+                                       line. A path that is no changed file stays in it, so the review stays open;
+                                       a line of the output names each of the two.
+  turns   --changed FILE               Print the limit of the turns of the reviewer of the code: 40, and 2 more for
+                                       each changed file outside intents/ and plans/, at most 120.
+
+FILE of --changed holds the changed paths with a NUL character between them, as `git diff --name-only -z`
+writes them.
 
 FILE of --done is the JSON that `charter_milestone.py done` wrote. With no such file, question 9 is no part of
 a report.
@@ -88,6 +98,9 @@ NUMBER = re.compile(r"\d+")
 KEY_LINES, KEY_ISSUE, KEY_INTENTS, KEY_LINE = cm.KEY_LINES, cm.KEY_ISSUE, cm.KEY_INTENTS, cm.KEY_LINE
 KEY_APPROVED, KEY_BY, KEY_DATE = cm.KEY_APPROVED, cm.KEY_BY, cm.KEY_DATE
 
+# The reviewer of the code: the limit of its turns follows the count of the changed files that it reviews.
+TURNS_BASE, TURNS_PER_FILE, TURNS_MAX = 40, 2, 120
+
 MSG = {
     "git": "git could not list the change against {base}: {detail}",
     "no_report": "no report file: {path}",
@@ -122,6 +135,10 @@ MSG = {
     "reason_none": "no linked issue names this intent, so it has no \"done\" line",
     "no_done_answer": "{intent}: Q{number} names no check of the intent: {text}",
     "no_line": "{intent}: Q{number} has no \"done\" line for this intent, so the reviewer gives no answer to it",
+    "no_unread_line": "the report holds no line `Files not read: none` or `Files not read: <path>, <path>` before the severity line",
+    "not_reviewed": "{path}: a changed file under {intents} or {plans}, which this reviewer does not review, so it leaves the line `Files not read:`",
+    "not_changed": "{path}: no changed file of the change request; it stays in the line `Files not read:`, and the review stays open",
+    "no_changed": "no file of the changed paths: {path}",
 }
 
 
@@ -428,10 +445,49 @@ def closed(report: str, expected: list[str], root: Path, done: list[dict] | None
     return text + SEVERITY_FORM.format(severity=severity_of(text)) + "\n", []
 
 
+def changed_all(path: Path) -> list[str]:
+    """The changed paths of the file."""
+    try:
+        text = path.read_text()
+    except OSError:
+        raise cc.CannotRun(msg("no_changed", path=path))
+    return cg.changed_paths(text)[0]
+
+
+def changed_code(path: Path) -> list[str]:
+    """The changed paths of the file that the reviewer of the code reviews: each one outside intents/ and plans/."""
+    return [changed for changed in changed_all(path) if cg.is_code(changed)]
+
+
+def turns(changed: list[str]) -> int:
+    """The limit of the turns of the reviewer of the code for the changed files that it reviews."""
+    return min(TURNS_BASE + TURNS_PER_FILE * len(changed), TURNS_MAX)
+
+
+def code_report(report: str, changed: list[str]) -> tuple[str | None, list[str], list[str]]:
+    """The report with its line of the files not read, or None when it holds no such line; each path of the
+    line that left it; and each path of the line that is no changed file. A changed file under intents/ or
+    plans/ leaves the line: this reviewer does not review it, and a line with no path left says `none`. A path
+    that is no changed file of the list stays in the line: code cannot say which file the reviewer meant, so
+    the review stays open and a person decides. No other line of the report changes."""
+    line = cg.unread_line(report)
+    if line is None:
+        return None, [], []
+    paths = cg.unread_paths(line.group(1))
+    dropped = [path for path in paths if path in changed and not cg.is_code(path)]
+    unknown = [path for path in paths if path not in changed]
+    if not dropped:
+        return report, [], unknown
+    kept = [path for path in paths if path not in dropped]
+    new = cg.UNREAD_FORM.format(paths=", ".join(kept) or cg.UNREAD_NONE)
+    return report[:line.start()] + new + report[line.end():], dropped, unknown
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, needs in (("intents", ("base",)), ("before", ("base",)), ("close", ("report", "base")), ("severity", ("report",))):
+    for name, needs in (("intents", ("base",)), ("before", ("base",)), ("close", ("report", "base")), ("severity", ("report",)),
+                        ("code", ("report", "changed")), ("turns", ("changed",))):
         command = sub.add_parser(name)
         for flag in needs:
             command.add_argument(f"--{flag}", required=True)
@@ -448,12 +504,28 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "before":
             print(text_for_the_reviewer(expected_intents(args.base, root), root, done), end="")
             return 0
+        if args.command == "turns":
+            print(turns(changed_code(Path(args.changed))))
+            return 0
         path = Path(args.report)
         if not path.is_file():
             raise cc.CannotRun(msg("no_report", path=path))
         report = path.read_text()
         if args.command == "severity":
             print(SEVERITY_FORM.format(severity=severity_of(report)))
+            return 0
+        if args.command == "code":
+            text, dropped, unknown = code_report(report, changed_all(Path(args.changed)))
+            if text is None:
+                print("\n".join([msg("no_unread_line"), msg("not_complete")]))
+                return 1
+            for each in dropped:
+                print(msg("not_reviewed", path=each, intents=INTENTS_DIR, plans=PLANS_DIR))
+            for each in unknown:
+                print(msg("not_changed", path=each))
+            if dropped:
+                path.write_text(text)
+            print(cg.unread_line(text).group(0))
             return 0
         text, found = closed(report, expected_intents(args.base, root), root, done)
         if text is None:
