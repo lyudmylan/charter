@@ -670,7 +670,8 @@ class Texts(unittest.TestCase):
         contract = (ROOT / "docs" / "contract.md").read_text()
         section = one_line(contract[contract.index("### A planned run\n"):contract.index("## The record of a run\n")])
         for part in ("`intents/work-item-<number>.md`", "charter-run planned", "--planned-copy", "`Intent: intents/work-item-<number>.md`",
-                     "`Done: <the title of the issue>`", "`## For the leader`", "the planner answers first", "the high tier",
+                     "`Done: <the title of the issue>`", "`## For the leader`", "the planner answers first",
+                     "The intent of a planned run gives no tier by its path",
                      "`.charter-run/intent.md`", "the sum"):
             with self.subTest(part=part):
                 self.assertIn(part, section)

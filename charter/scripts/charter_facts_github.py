@@ -120,8 +120,9 @@ PR_BODY, PR_TITLE, PR_NUMBER, PR_HEAD, HEAD_SHA = "body", "title", "number", "he
 PR_STATE, PR_OPEN, PR_BASE, BASE_REF, COMPARE_FILES = "state", "open", "base", "ref", "files"
 REPO, FULL_NAME = "repo", "full_name"
 FILE_NAME, FILE_STATUS, FILE_PREVIOUS = "filename", "status", "previous_filename"
-STATUS_REMOVED, STATUS_RENAMED = "removed", "renamed"
-ISSUE_STATE, ISSUE_IS_PR = "state", "pull_request"
+FILE_ADDITIONS, FILE_DELETIONS = "additions", "deletions"
+STATUS_REMOVED, STATUS_RENAMED, STATUS_MODIFIED = cg.STATUS_REMOVED, cg.STATUS_RENAMED, cg.STATUS_MODIFIED
+ISSUE_STATE, ISSUE_IS_PR, ISSUE_LABELS, LABEL_NAME = "state", "pull_request", "labels", "name"
 RUNS, RUN_NAME, RUN_CONCLUSION, RUN_STATUS, RUN_COMPLETED = "check_runs", "name", "conclusion", "status", "completed"
 
 MSG = {
@@ -235,6 +236,39 @@ def removed_paths(files: list[dict]) -> set[str]:
     gone = {f[FILE_NAME] for f in files if f.get(FILE_STATUS) == STATUS_REMOVED}
     gone |= {f[FILE_PREVIOUS] for f in files if f.get(FILE_STATUS) == STATUS_RENAMED and f.get(FILE_PREVIOUS)}
     return gone
+
+
+def changed_details(files: list[dict]) -> list[dict]:
+    """The fact `changed_details`: for each changed file its path, its status as the code host names it, its earlier
+    path when the code host gives one, and its count of deleted lines. The count is null when the code host gives
+    none, and for a modified file with no added and no deleted line, such as a binary file: its lines are not known."""
+    out = []
+    for f in files:
+        status, deleted, added = f.get(FILE_STATUS), f.get(FILE_DELETIONS), f.get(FILE_ADDITIONS)
+        count = deleted if isinstance(deleted, int) and not isinstance(deleted, bool) and deleted >= 0 else None
+        if status == STATUS_MODIFIED and count == 0 and not added:
+            count = None
+        previous = f.get(FILE_PREVIOUS)
+        out.append({cg.DETAIL_PATH: f[FILE_NAME], cg.DETAIL_STATUS: status if isinstance(status, str) else "",
+                    cg.DETAIL_PREVIOUS: previous if isinstance(previous, str) and previous else None, cg.DETAIL_DELETED: count})
+    return out
+
+
+def label_names(issue: dict) -> list[str]:
+    """The names of the labels of an issue of the code host."""
+    return [str(label.get(LABEL_NAME) or "") if isinstance(label, dict) else str(label) for label in issue.get(ISSUE_LABELS) or []]
+
+
+def linked_issue(number: int, issue: dict, approval: dict | None) -> dict:
+    """One item of `linked_issues`: the number, the state, the labels when the API data holds them, and, with the
+    approval facts of the issue, whether it holds an approval and the line `Tier:` of the newest one."""
+    item = {cg.ISSUE_NUMBER: number, cg.ISSUE_STATE: issue[ISSUE_STATE]}
+    if isinstance(issue.get(ISSUE_LABELS), list):
+        item[cg.ISSUE_LABELS] = label_names(issue)
+    if approval is not None:
+        item[cg.ISSUE_APPROVED] = approval[cg.ISSUE_APPROVED]
+        item[cg.ISSUE_APPROVED_TIER] = approval[cg.ISSUE_APPROVED_TIER]
+    return item
 
 
 def intent_paths(issues: dict[int, dict | None]) -> list[str]:
@@ -397,7 +431,8 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
                 plans: dict[str, bool] | None = None, removed: set[str] | None = None,
                 code_review: list[str | None] | None = None, code_commit: str | None = None,
                 head: str | None = None, review_commit: str | None = None,
-                answered: list[str] | None = None, small: bool | None = None, unread: list[str] | None = None) -> dict:
+                answered: list[str] | None = None, small: bool | None = None, unread: list[str] | None = None,
+                approvals: dict[int, dict] | None = None) -> dict:
     """The facts file, from the API data. Numbers that are not issues are left out. The review loop
     facts are written only when the caller named a reviewer workflow: `review` holds the severity line of each
     report, oldest first; the round count and the newest severity come from it; `review_commit` is the line
@@ -410,12 +445,12 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
     `head` is the commit that the facts describe. The fact `run` is written only when the text of the change
     request holds a block of an agent run in the right form. `answered` holds the head commits that an answer
     of an agent handled, and `small_points_answered` whether the answer on the small points ran; both are
-    written when the caller read the comments."""
-    linked = [
-        {cg.ISSUE_NUMBER: number, cg.ISSUE_STATE: issue[ISSUE_STATE]}
-        for number, issue in issues.items()
-        if issue is not None and ISSUE_IS_PR not in issue
-    ]
+    written when the caller read the comments. `approvals` holds, for each linked issue, whether it holds an approval
+    of a milestone and the line `Tier:` of the newest one; each linked issue carries them when the caller gives them.
+    `changed_details` is written for each file of the list."""
+    linked = [linked_issue(number, issue, (approvals or {}).get(number))
+              for number, issue in issues.items()
+              if issue is not None and ISSUE_IS_PR not in issue]
     text = f"{pr.get(PR_TITLE) or ''}\n{pr.get(PR_BODY) or ''}"
     loop = {} if review is None else {cg.FACT_REVIEW_REPORTS: review, cg.FACT_REVIEW_ROUNDS: len(review),
                                       cg.FACT_REVIEW_SEVERITY: review[-1] if review else None,
@@ -426,6 +461,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
         cg.FACT_CHANGE_REQUEST: pr[PR_NUMBER],
         cg.FACT_LINKED_ISSUES: linked,
         cg.FACT_CHANGED_FILES: [f[FILE_NAME] for f in files],
+        cg.FACT_CHANGED_DETAILS: changed_details(files),
         cg.FACT_REASON: recorded_reason(text),
         cg.FACT_UNRESOLVED_THREADS: unresolved,
         cg.FACT_CHECKS: {name: check_state(result) for name, result in checks.items()},
@@ -554,12 +590,21 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
             code_review = review_reports(comments, author, CODE_REVIEW_MARKER)
             code_commit = report_commit(comments, author, CODE_REVIEW_MARKER)
             unread = code_review_unread(comments, author)
+    approvals = {k: issue_approval(github, repo, k) for k, issue in issues.items() if issue is not None and ISSUE_IS_PR not in issue}
     # The plan exists at `plans/<part>.md`, or at the old place `intents/<part>.plan.md`.
     plans = {intent: any(github.get(f"/repos/{repo}/contents/{place(intent)}?ref={commit}", optional=True) is not None
                          for place in (cg.plan_of, cg.old_plan_of))
              for intent in intent_paths(issues)}
     return build_facts(pr, files, issues, unresolved, checks, review, plans, removed_paths(files),
-                       code_review, code_commit, commit, review_commit, answered, small, unread)
+                       code_review, code_commit, commit, review_commit, answered, small, unread, approvals)
+
+
+def issue_approval(github: GitHub, repo: str, number: int) -> dict:
+    """Whether the issue holds an approval of a milestone and the line `Tier:` of the newest one. The reader of the
+    start of a milestone decides: only a comment of the account of the workflow that begins with its marker counts."""
+    import charter_milestone as cm   # here, not at the top: that script reads this one
+    comments = cm.as_comments(github.pages(f"/repos/{repo}/issues/{number}/comments"))
+    return {cg.ISSUE_APPROVED: cm.newest_approval(comments) is not None, cg.ISSUE_APPROVED_TIER: cm.approved_tier(comments)}
 
 
 def put_record(repo: str, number: int, record: dict, github: GitHub, author: str) -> str:

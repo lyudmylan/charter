@@ -13,8 +13,8 @@ Commands:
                                        --closed, the file also says whether the closed issue N holds an approval.
   approve --issues FILE --by ACCOUNT --date YYYY-MM-DD --out DIR
                                        For each open work item whose newest approval does not hold its title of
-                                       today, write the text of the approval comment to DIR/<number>.md. Print
-                                       one line for each work item.
+                                       today, or the tier of its labels `tier:<name>` of today, write the text of
+                                       the approval comment to DIR/<number>.md. Print one line for each work item.
   next    --issues FILE --out DIR [--failed FILE]
                                        Decide. Print one line for each open work item with its state, then the
                                        line `start=<number>`, or `start=` when none starts. Write the start
@@ -58,6 +58,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import charter_check as cc  # noqa: E402
 import charter_facts_github as cf  # noqa: E402
+import charter_gate as cg  # noqa: E402
 import charter_run as cr  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -105,6 +106,10 @@ AUTHOR = cf.RECORD_AUTHOR
 MARKER = "<!-- charter-milestone -->"
 EPIC_LABEL = "epic"
 APPROVAL = MARKER + "\nApproved by: {account}\nDate: {date}\nDone: {title}\n"
+# The mark of the leader: for an issue with a label `tier:<name>`, the approval holds one more line after the line
+# `Done:`. With more than one such label, the names stand in it in the order of the labels, with a comma between them.
+APPROVAL_TIER = "Tier: {names}\n"
+TIER_LINE = re.compile(r"^Tier: (.*)$", re.MULTILINE)
 DONE_LINE = re.compile(r"^Done: (.*)$", re.MULTILINE)
 BY_LINE = re.compile(r"^Approved by: (.*)$", re.MULTILINE)
 DATE_LINE = re.compile(r"^Date: (.*)$", re.MULTILINE)
@@ -171,6 +176,32 @@ def newest_approval(comments: list[dict]) -> tuple[int, str] | None:
     return found
 
 
+def approved_tier(comments: list[dict]) -> str | None:
+    """The line `Tier:` of the newest approval, after its line `Done:`, in small letters; None with no approval or
+    with no such line. Only a comment that counts holds an approval."""
+    approval = newest_approval(comments)
+    if approval is None:
+        return None
+    body = own(comments)[approval[0]]
+    done = DONE_LINE.search(body)
+    match = TIER_LINE.search(body, done.end())
+    names = match.group(1).strip().lower() if match else ""
+    return names or None
+
+
+def label_tiers(issue: dict) -> str | None:
+    """The names of the labels `tier:<name>` of an issue, each once, in the order of the labels, with a comma between
+    them; None for an issue with no such label."""
+    names = [cg.label_tier(label) for label in issue.get(KEY_LABELS) or []]
+    names = list(dict.fromkeys(name for name in names if name))
+    return (cg.TIER_NAMES_SEPARATOR + " ").join(names) or None
+
+
+def approval_text(account: str, date: str, title: str, tiers: str | None) -> str:
+    """The approval comment: the text of before, and the line `Tier:` for an issue with a label of a tier."""
+    return APPROVAL.format(account=account, date=date, title=title) + ("" if tiers is None else APPROVAL_TIER.format(names=tiers))
+
+
 def approval_of(comments: list[dict]) -> dict | None:
     """The newest approval: its line, and the account and the date of the same comment; None with no approval."""
     approval = newest_approval(comments)
@@ -232,20 +263,22 @@ def title_of(issue: dict) -> str:
 
 
 def approvals(data: dict, account: str, date: str) -> tuple[dict[int, str], list[str]]:
-    """The approval comment of each work item whose newest approval does not hold its title of today, and one
-    line for each work item. A started work item gets none: its run works on the line of its approval."""
+    """The approval comment of each work item whose newest approval does not hold its title of today, or the tier of
+    its labels of today, and one line for each work item. A started work item gets none: its run works on the line
+    of its approval."""
     written: dict[int, str] = {}
     lines: list[str] = []
     for issue in work_items(data):
-        number, title = issue[KEY_NUMBER], title_of(issue)
-        approval = newest_approval(issue.get(KEY_COMMENTS) or [])
-        if is_started(issue.get(KEY_COMMENTS) or []):
+        number, title, tiers = issue[KEY_NUMBER], title_of(issue), label_tiers(issue)
+        comments = issue.get(KEY_COMMENTS) or []
+        approval = newest_approval(comments)
+        if is_started(comments):
             lines.append(msg("keeps_approval", number=number, title=title))
             continue
-        if approval is not None and approval[1] == title:
+        if approval is not None and approval[1] == title and approved_tier(comments) == tiers:
             lines.append(msg("has_approval", number=number, title=title))
             continue
-        written[number] = APPROVAL.format(account=account, date=date, title=title)
+        written[number] = approval_text(account, date, title, tiers)
         lines.append(msg("approved", number=number, title=title))
     return written, lines
 
@@ -350,9 +383,14 @@ def listed(github: cf.GitHub, path: str, query: str = "", optional: bool = False
         page += 1
 
 
-def comments_of(github: cf.GitHub, repo: str, number: int) -> list[dict]:
+def as_comments(found: list[dict]) -> list[dict]:
+    """The comments of the code host, each as its account and its text."""
     return [{KEY_AUTHOR: (c.get(cf.COMMENT_USER) or {}).get(cf.USER_LOGIN), KEY_BODY: c.get(cf.COMMENT_BODY) or ""}
-            for c in listed(github, API_COMMENTS.format(repo=repo, number=number))]
+            for c in found]
+
+
+def comments_of(github: cf.GitHub, repo: str, number: int) -> list[dict]:
+    return as_comments(listed(github, API_COMMENTS.format(repo=repo, number=number)))
 
 
 def collect(repo: str, name: str, github: cf.GitHub, closed: int | None = None) -> dict:

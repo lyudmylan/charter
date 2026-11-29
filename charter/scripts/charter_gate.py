@@ -78,7 +78,7 @@ ARG_BY = "by"   # who starts the answer: the factory, after a report, or a perso
 
 # Keys of the facts file.
 FACT_CHANGE_REQUEST = "change_request"
-FACT_LINKED_ISSUES = "linked_issues"        # [{"number": 22, "state": "open"}]
+FACT_LINKED_ISSUES = "linked_issues"        # [{"number": 22, "state": "open", "labels": [...], "approved": true, "approved_tier": null}]
 FACT_CHANGED_FILES = "changed_files"        # ["docs/product.md"]
 FACT_REASON = "reason_for_no_document_change"   # text or null
 FACT_UNRESOLVED_THREADS = "unresolved_review_threads"   # whole number
@@ -97,8 +97,16 @@ FACT_HEAD_COMMIT = "head_commit"                   # optional: the commit that t
 FACT_REVIEW_COMMIT = "review_commit"               # optional: the line `Commit:` of the newest report of the intent reviewer, or null
 FACT_RUN = "run"                                   # optional: {"commit": "...", "turns": n or null, "duration_seconds": n or null, "cost_usd": n or null}
 FACT_CODE_REVIEW_UNREAD = "code_review_unread"     # optional: [path], the changed files that the newest report of the code review did not read
+# optional: [{"path": "tests/x.py", "status": "modified", "previous_path": null, "deleted_lines": 0}], one for each changed file
+FACT_CHANGED_DETAILS = "changed_details"
 # FACT_APPROVALS is optional and not checked in this version: the merge by the approver is the approval.
 ISSUE_NUMBER, ISSUE_STATE = "number", "state"
+# Optional keys of a linked issue: the names of its labels, whether it holds an approval of a milestone by the account
+# of the workflow, and the line `Tier:` of its newest approval, or null.
+ISSUE_LABELS, ISSUE_APPROVED, ISSUE_APPROVED_TIER = "labels", "approved", "approved_tier"
+# The keys of a changed file in `changed_details`. The status is the one of the code host.
+DETAIL_PATH, DETAIL_STATUS, DETAIL_PREVIOUS, DETAIL_DELETED = "path", "status", "previous_path", "deleted_lines"
+STATUS_ADDED, STATUS_MODIFIED, STATUS_REMOVED, STATUS_RENAMED = "added", "modified", "removed", "renamed"
 INTENT_PATH, INTENT_PLAN, INTENT_REMOVED = "path", "plan", "removed"   # removed: the change request removes or renames the intent away
 STATE_OPEN = "open"
 CHECK_PASS = "pass"
@@ -154,6 +162,18 @@ OUT_START, OUT_REASON, OUT_ISSUE, OUT_BRANCH, OUT_COMMIT, OUT_ROUND, OUT_THRESHO
 # The merge by the verdict. Only a tier whose approver is this role is merged by the verdict; a person merges
 # every other tier, and also this one when a condition of the merge does not hold or a fact is missing.
 APPROVER_AGENT = "agent"
+# The mark of the leader: a label `tier:<name>` on a linked open issue, read without the case of the letters and
+# with the blanks around the name removed. The name is a tier of the contract. The approval of a milestone keeps
+# it in a line `Tier: <name>`; with more than one such label, the names stand in that line with a comma between them.
+TIER_LABEL = "tier:"
+TIER_NAMES_SEPARATOR = ","
+# The intent of a planned run: the path that code fixes from the number of the issue.
+PLANNED_INTENT = INTENTS_DIR + "work-item-{number}" + INTENT_SUFFIX
+# The test that exists. A change that removes or renames a file of these paths, or deletes a line of one, goes to a
+# person. Without a value in the contract, the default list holds the common forms.
+FIELD_TEST_PATHS = "checks.test_paths"
+DEFAULT_TEST_PATHS = ["tests/**", "test/**", "**/tests/**", "**/test/**", "**/__tests__/**", "**/test_*", "**/*_test.*",
+                      "**/*.test.*", "**/*.spec.*"]
 
 # The record of an agent run. The publishing step of the workflow `run` writes a block at the end of the text of
 # the change request: the marker line, then one line `Run:` with the four values `name=value`. A value that
@@ -228,6 +248,8 @@ MSG = {
     "threads_open": "{count} unresolved review threads",
     "threads_ok": "no unresolved review thread",
     "tier": "tier {tier}: review {review}, the {approver} merges ({who})",
+    "tier_label": "tier {tier} from the label `{label}` of the issue #{number}; the changed paths give the tier {paths}",
+    "tier_approval": "tier {tier} from the approval of the issue #{number}, the line `Tier: {names}`; the changed paths give the tier {paths}",
     "no_tier": "no tier matches the changed files",
     "approvals_not_checked": "approvals are not checked in this version: the merge by the {approver} is the approval",
     "review_none": "review loop: no review yet",
@@ -253,7 +275,18 @@ MSG = {
     "merge_approver": "the approver of the tier is {approver}, not {agent}",
     "merge_shadow": "{field} is not true, so the code review is in its shadow period",
     "merge_no_head": "the facts name no head commit",
+    "merge_run_issue": "the change request of the branch {branch} does not link the open issue #{number} of its run",
     "merge_intent": "a file under {intents} changed, and a person approves an intent",
+    "merge_path_approver": "the approver of the tier of the changed paths, {tier}, is {approver}, not {agent}",
+    "merge_planned_none": "the intent of the planned run {path} changed, and the facts hold no report of the intent reviewer",
+    "merge_planned_no_line": "the intent of the planned run {path} changed, and the newest report of the intent reviewer has no severity line",
+    "merge_planned_open": "the intent of the planned run {path} changed, and the newest report of the intent reviewer is open at {severity}, at {threshold} or above",
+    "merge_planned_commit": "the intent of the planned run {path} changed, and the newest report of the intent reviewer names the commit {commit}, not the head commit {head}",
+    "merge_test_removed": "the test file {path} is removed, and a person reads a change of a test that exists",
+    "merge_test_renamed": "the test file {previous} is renamed to {path}, and a person reads a change of a test that exists",
+    "merge_test_deleted": "{count} lines of the test file {path} are deleted, and a person reads a change of a test that exists",
+    "merge_test_status": "the test file {path} has the status {status}, and a person reads a change of a test that exists",
+    "merge_test_unknown": "the test file {path} changed, and the facts hold no status or no count of deleted lines for it",
     "merge_code_review": "the newest report of the code review is missing, is not closed, or names another commit than the head commit",
     "merge_unread": "the newest report of the code review names {count} changed files that the reviewer did not read",
     "merge_plan_none": "a file under {plans} changed, and the facts hold no report of the intent reviewer",
@@ -330,8 +363,24 @@ def msg(message_id: str, **values: object) -> str:
 
 
 def _is_issue(value: object) -> bool:
+    """A linked issue: its number and its state, and, when the facts hold them, the names of its labels, whether it
+    holds an approval, and the line `Tier:` of its newest approval or null."""
     return (isinstance(value, dict) and isinstance(value.get(ISSUE_NUMBER), int)
-            and isinstance(value.get(ISSUE_STATE), str))
+            and isinstance(value.get(ISSUE_STATE), str)
+            and (ISSUE_LABELS not in value or (isinstance(value[ISSUE_LABELS], list)
+                                               and all(isinstance(label, str) for label in value[ISSUE_LABELS])))
+            and (ISSUE_APPROVED not in value or isinstance(value[ISSUE_APPROVED], bool))
+            and (value.get(ISSUE_APPROVED_TIER) is None or isinstance(value[ISSUE_APPROVED_TIER], str)))
+
+
+def _is_detail(value: object) -> bool:
+    """A changed file in `changed_details`: its path and its status as text, its earlier path as text or null, and
+    its count of deleted lines as a whole number or null when the code host gives none."""
+    deleted = value.get(DETAIL_DELETED) if isinstance(value, dict) else None
+    return (isinstance(value, dict) and isinstance(value.get(DETAIL_PATH), str) and isinstance(value.get(DETAIL_STATUS), str)
+            and (value.get(DETAIL_PREVIOUS) is None or isinstance(value[DETAIL_PREVIOUS], str))
+            and DETAIL_DELETED in value
+            and (deleted is None or (isinstance(deleted, int) and not isinstance(deleted, bool) and deleted >= 0)))
 
 
 FACT_SHAPES = {
@@ -395,6 +444,9 @@ def load_facts(path: Path) -> dict:
     unread = facts.get(FACT_CODE_REVIEW_UNREAD, [])
     if not (isinstance(unread, list) and all(isinstance(p, str) for p in unread)):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_CODE_REVIEW_UNREAD, path=path))
+    details = facts.get(FACT_CHANGED_DETAILS, [])
+    if not (isinstance(details, list) and all(_is_detail(d) for d in details)):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_CHANGED_DETAILS, path=path))
     return facts
 
 
@@ -636,6 +688,90 @@ def tier_of(changed: list[str], e: cc.Effective) -> tuple[str | None, dict]:
     return None, {}
 
 
+def planned_path_of(number: object) -> str | None:
+    """The path of the planned intent of an issue with this number, or None for no number."""
+    if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+        return None
+    return PLANNED_INTENT.format(number=number)
+
+
+def is_open(issue: dict) -> bool:
+    return str(issue.get(ISSUE_STATE)).lower() == STATE_OPEN
+
+
+def is_planned_intent(path: str, facts: dict) -> bool:
+    """Whether the path is the intent of the planned run of this change request: the facts hold the fact `run`, the
+    head commit is the commit of that run, the change request comes from a branch of this repo, its branch is
+    `run/<number>`, it links the open issue of that number, the issue holds an approval of a milestone, the path
+    is `intents/work-item-<number>.md`, the change adds that file, and the change holds a file outside intents/
+    and plans/. After a push that is no commit of a run, the gate `boundary` did not read the head commit, so the
+    path is an intent as each other one. An intent that the change removes, renames, or changes on the main
+    branch is no intent of a planned run: the planner adds its file. A change with no file outside the two
+    folders built nothing, and a person reads it."""
+    run, head = facts.get(FACT_RUN), facts.get(FACT_HEAD_COMMIT)
+    if run is None or facts.get(FACT_FROM_FORK) is not False:
+        return False
+    if not isinstance(head, str) or not head or head.lower() != str(run.get(RUN_COMMIT) or "").lower():
+        return False
+    branch = facts.get(FACT_HEAD_BRANCH)
+    match = RUN_BRANCH.match(branch) if isinstance(branch, str) else None
+    if not match:
+        return False
+    number = int(match.group(1))
+    if not any(i.get(ISSUE_NUMBER) == number and is_open(i) and i.get(ISSUE_APPROVED) is True
+               for i in facts[FACT_LINKED_ISSUES]):
+        return False
+    if path != planned_path_of(number):
+        return False
+    added = any(d.get(DETAIL_PATH) == path and d.get(DETAIL_STATUS) == STATUS_ADDED for d in facts.get(FACT_CHANGED_DETAILS) or [])
+    return added and any(is_code(f) for f in facts[FACT_CHANGED_FILES])
+
+
+def label_tier(label: object) -> str | None:
+    """The name of the tier of a label `tier:<name>`, in small letters and without the blanks around it, or None."""
+    if not isinstance(label, str):
+        return None
+    text = label.strip().lower()
+    if not text.startswith(TIER_LABEL):
+        return None
+    return text[len(TIER_LABEL):].strip() or None
+
+
+def tier_of_change(facts: dict, e: cc.Effective) -> tuple[str | None, dict, str | None, tuple[str, dict] | None]:
+    """The tier of a change request, its values, the line that names the label or the approval that raised it (None
+    when the paths give it), and the name and the values of the tier of the paths (None when the paths give none).
+    First the tier of the changed paths, without the intent of the planned run; a change of that intent alone keeps
+    the tier of its path. A renamed file counts with its earlier path too, so a rename takes no file out of a
+    tier. Then the tiers of the labels `tier:<name>` and of the line `Tier:` of the newest approval
+    of each linked open issue, with a name of a tier of the contract. Of these, the one that stands first in the
+    order of the contract wins, so a label raises a tier and never lowers one. When the paths give no tier, no label
+    gives one."""
+    moved = [d[DETAIL_PREVIOUS] for d in facts.get(FACT_CHANGED_DETAILS) or [] if d.get(DETAIL_PREVIOUS)]
+    changed = list(dict.fromkeys([*facts[FACT_CHANGED_FILES], *moved]))
+    paths = [f for f in changed if not is_planned_intent(f, facts)] or changed
+    path_tier, path_spec = tier_of(paths, e)
+    if path_tier is None:
+        return None, {}, None, None
+    tiers = tiers_in_order(e)
+    order = list(tiers)
+    names = {name.lower(): name for name in order}
+    tier, line = path_tier, None
+    for issue in facts[FACT_LINKED_ISSUES]:
+        if not is_open(issue):
+            continue
+        marks = [(names.get(label_tier(label) or ""), "tier_label", dict(label=str(label).strip()))
+                 for label in issue.get(ISSUE_LABELS) or []]
+        approved = issue.get(ISSUE_APPROVED_TIER)
+        if isinstance(approved, str):
+            marks += [(names.get(part.strip().lower()), "tier_approval", dict(names=approved.strip()))
+                      for part in approved.split(TIER_NAMES_SEPARATOR)]
+        for name, message_id, values in marks:
+            if name is not None and order.index(name) < order.index(tier):
+                tier = name
+                line = msg(message_id, tier=name, number=issue[ISSUE_NUMBER], paths=path_tier, **values)
+    return tier, tiers[tier], line, (path_tier, path_spec)
+
+
 def current_round(reports: list[str | None], threshold: str) -> int:
     """The round of the current loop: the number of the reports after the last report, before the newest one,
     whose severity is below the threshold. A report without a severity line counts as open."""
@@ -789,10 +925,45 @@ def code_review_state(facts: dict, e: cc.Effective) -> tuple[str, bool]:
     return line, blocks
 
 
-def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict) -> tuple[bool, str]:
+def test_change(facts: dict, e: cc.Effective) -> tuple[str, dict] | None:
+    """The first change of a test that exists, as the message and its values, or None. A file of `checks.test_paths`,
+    by its path or by its earlier path, counts when it is removed or renamed, when it has another status than added
+    or modified, or when a line of it is deleted. Without the fact `changed_details`, from an older collector, and for
+    a changed path of the test paths that the fact does not name, the decision cannot know that no line was deleted."""
+    patterns = e.values.get(FIELD_TEST_PATHS)
+    patterns = DEFAULT_TEST_PATHS if patterns is None else patterns
+    details = facts.get(FACT_CHANGED_DETAILS)
+    named: set[str] = set()
+    for detail in details or []:
+        path, previous = detail[DETAIL_PATH], detail.get(DETAIL_PREVIOUS)
+        named.add(path)
+        if not (cc.matches(path, patterns) or (previous and cc.matches(previous, patterns))):
+            continue
+        status, deleted = detail[DETAIL_STATUS], detail[DETAIL_DELETED]
+        if status == STATUS_REMOVED:
+            return "merge_test_removed", dict(path=path)
+        if status == STATUS_RENAMED:
+            return "merge_test_renamed", dict(path=path, previous=previous)
+        if status not in (STATUS_ADDED, STATUS_MODIFIED):
+            return "merge_test_status", dict(path=path, status=status)
+        if deleted is None:
+            return "merge_test_unknown", dict(path=path)
+        if deleted > 0:
+            return "merge_test_deleted", dict(path=path, count=deleted)
+    for path in facts[FACT_CHANGED_FILES]:
+        if path not in named and cc.matches(path, patterns):
+            return "merge_test_unknown", dict(path=path)
+    return None
+
+
+def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
+                   path_tier: tuple[str, dict] | None = None) -> tuple[bool, str]:
     """Whether the verdict merges the change request, and the line that says so. It checks the conditions in
     their order and names the first one that does not hold. A missing fact means that a person merges: a
-    missing commit agrees with no other commit, also with no other missing commit. The readiness stays as it is."""
+    missing commit agrees with no other commit, also with no other missing commit. The readiness stays as it is.
+    `spec` holds the values of the tier of the change request; `path_tier`, when given, is the name and the values of
+    the tier of its changed paths, whose approver must be `agent` too, so that a label or an approval never gives the
+    merge to the verdict."""
     def person(message_id: str, **values: object) -> tuple[bool, str]:
         return False, msg("merge_person", reason=msg(message_id, **values))
 
@@ -801,6 +972,8 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict) -> tup
     approver = spec.get(TIER_APPROVER)
     if approver != APPROVER_AGENT:
         return person("merge_approver", approver=approver, agent=APPROVER_AGENT)
+    if path_tier is not None and path_tier[1].get(TIER_APPROVER) != APPROVER_AGENT:
+        return person("merge_path_approver", tier=path_tier[0], approver=path_tier[1].get(TIER_APPROVER), agent=APPROVER_AGENT)
     if e.values.get(FIELD_CODE_BLOCKS) is not True:
         return person("merge_shadow", field=FIELD_CODE_BLOCKS)
     head = facts.get(FACT_HEAD_COMMIT)
@@ -808,10 +981,35 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict) -> tup
         return person("merge_no_head")
     if any(str(reason).lower().startswith(AGENT_DROP.strip().lower()) for reason in facts.get(FACT_DROPPED_FINDINGS) or []):
         return person("merge_agent_drop")
+    # The change request of a run links the open issue of its branch: the labels and the approval of that issue
+    # give the tier, so a text that links another issue must not hide them.
+    branch = facts.get(FACT_HEAD_BRANCH)
+    of_run = RUN_BRANCH.match(branch) if facts.get(FACT_RUN) is not None and isinstance(branch, str) else None
+    if of_run and not any(i.get(ISSUE_NUMBER) == int(of_run.group(1)) and is_open(i) for i in facts[FACT_LINKED_ISSUES]):
+        return person("merge_run_issue", branch=branch, number=int(of_run.group(1)))
     threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
     changed = facts[FACT_CHANGED_FILES]
-    if any(f.startswith(INTENTS_DIR) for f in changed):
+    test = test_change(facts, e)
+    if test is not None:
+        return person(test[0], **test[1])
+    # The earlier path of a renamed file counts too: a rename takes a file away from its folder.
+    moved = [d[DETAIL_PREVIOUS] for d in facts.get(FACT_CHANGED_DETAILS) or [] if d.get(DETAIL_PREVIOUS)]
+    intents = list(dict.fromkeys(f for f in [*changed, *moved] if f.startswith(INTENTS_DIR)))
+    if any(not is_planned_intent(f, facts) for f in intents):
         return person("merge_intent", intents=INTENTS_DIR)
+    for path in intents:
+        # The intent of a planned run: the newest report of the intent reviewer is below the threshold on the head commit.
+        reports = facts.get(FACT_REVIEW_REPORTS) or []
+        if not reports:
+            return person("merge_planned_none", path=path)
+        severity = reports[-1]
+        if severity is None:
+            return person("merge_planned_no_line", path=path)
+        if SEVERITIES.index(severity) >= SEVERITIES.index(threshold):
+            return person("merge_planned_open", path=path, severity=severity, threshold=threshold)
+        commit = facts.get(FACT_REVIEW_COMMIT)
+        if commit != head:
+            return person("merge_planned_commit", path=path, commit=commit, head=head)
     if any(is_code(f) for f in changed):
         if facts.get(FACT_CODE_REVIEW_UNREAD):
             return person("merge_unread", count=len(facts[FACT_CODE_REVIEW_UNREAD]))
@@ -937,7 +1135,7 @@ def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
     if code_blocks:
         passed = False
 
-    tier, spec = tier_of(facts[FACT_CHANGED_FILES], e)
+    tier, spec, raised, path_tier = tier_of_change(facts, e)
     detail: dict = {JSON_KEY_TIER: tier, JSON_KEY_APPROVER: spec.get(TIER_APPROVER), JSON_KEY_MERGES: [],
                     RECORD_REVIEW_ROUND: review_round(facts, e), CODE_REVIEW_ROUND: code_review_round(facts, e)}
     if tier is None:
@@ -946,8 +1144,10 @@ def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
     else:
         who = e.values.get(FIELD_ROLE.format(role=spec.get(TIER_APPROVER)), [])
         detail[JSON_KEY_MERGES] = who
+        if raised is not None:
+            reasons.append(raised)
         reasons.append(msg("tier", tier=tier, review=spec.get(TIER_REVIEW), approver=spec.get(TIER_APPROVER), who=who))
-    merges, merge_line = merge_decision(facts, e, passed, spec)
+    merges, merge_line = merge_decision(facts, e, passed, spec, path_tier)
     reasons.append(merge_line)
     detail[RECORD_MERGE_BY_VERDICT] = merges
     outcome = run_outcome(facts, e, passed)

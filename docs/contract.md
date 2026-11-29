@@ -62,6 +62,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `checks.quality` | set | Commands that must pass before a push. They run on the code of the change. |
 | `checks.product` | set | The product test: the commands that start the product and test it from the outside, as a user or a caller meets it. The gate `product` runs them. Needs the version 0.3.15 of the core |
 | `checks.no_product_reason` | text | Why the repo has no product test yet. A contract that declares code paths has a command in `checks.product` or this reason, not both. Needs the version 0.3.15 of the core |
+| `checks.test_paths` | set | Path patterns of the tests. The verdict does not merge a change that removes or renames a file under one of them, or deletes a line of one: see "The merge by the verdict". Without a value: `tests/**`, `test/**`, `**/tests/**`, `**/test/**`, `**/__tests__/**`, `**/test_*`, `**/*_test.*`, `**/*.test.*`, `**/*.spec.*`. Needs the version 0.3.29 of the core |
 | `charter.version` | text | The version of the core plugin of Charter that the repo uses; the workflows fetch Charter at the tag `charter--v<version>` |
 | `tools.issue_tracker`, `tools.code_host`, `tools.ci` | text | The tools of the repo |
 | `roles.leader`, `roles.team_lead`, `roles.engineer`, `roles.agent` | text | Who holds a role |
@@ -117,8 +118,9 @@ The facts file:
 ```json
 {
   "change_request": 23,
-  "linked_issues": [{"number": 22, "state": "open"}],
+  "linked_issues": [{"number": 22, "state": "open", "labels": ["tier:high"], "approved": true, "approved_tier": "high"}],
   "changed_files": ["docs/product.md"],
+  "changed_details": [{"path": "docs/product.md", "status": "modified", "previous_path": null, "deleted_lines": 2}],
   "reason_for_no_document_change": null,
   "unresolved_review_threads": 0,
   "approvals": ["login"],
@@ -141,6 +143,15 @@ whether the plan `plans/<part>.md` of each exists at the head commit. A plan at 
 closes with a keyword or names with `Part of #N`; an issue that the text only mentions is not linked, so
 the verdict does not ask for its plan.
 
+Each item of `linked_issues` can hold `labels`, the names of the labels of the issue; `approved`, true when
+the issue holds an approval of a milestone; and `approved_tier`, the line `Tier:` of its newest approval, or
+null. The collector reads the two from the comments of the issue with the reader of the start of a milestone,
+so only a comment of the account of the workflow that begins with the marker counts. `changed_details` holds, for each changed file, its `path`, its `status` as the code host names it
+(`added`, `modified`, `removed`, `renamed`), its `previous_path` for a renamed file, and its `deleted_lines`.
+The count is null when the code host gives none, and for a modified file with no added and no deleted line,
+such as a binary file. The verdict checks the form of these fields when the facts hold them; a facts file of
+an older collector, with none of them, is read as before.
+
 The plan lives in `plans/`, outside `intents/` (decision D18): a change request with code and its plan
 takes the tier of its code, because the high tier holds `intents/**` and not `plans/**`. A repo moves each
 plan with `git mv intents/<part>.plan.md plans/<part>.md`. A plan at the old place stays in the high tier.
@@ -149,7 +160,8 @@ Three rules of the gates:
 
 - **Path patterns.** `*` and `?` stay inside one path segment. `**` crosses segments. `src/*` matches
   `src/x.py` and not `src/a/b.py`; `scripts/**` matches both. The first tier of the repo contract that
-  matches a changed file is the tier of the change.
+  matches a changed file is the tier of the change. In the verdict, a label of the leader can raise it, and
+  the intent of a planned run gives no tier: see "The tier of a change request".
 - **Quality commands** run without a shell. A command with an unquoted operator such as `&&` or `|`,
   a variable, or a substitution is refused with a message: put it in a script. The output of a failed
   command is shown.
@@ -456,8 +468,10 @@ brings the plan, the code, and the tests in line with the intent. The lines of t
 answers of the run. Below the threshold no planner works, and a change of the planned intent fails the gate
 as a closed path.
 
-A change request of a planned run holds a file under `intents/`, so it is in the high tier, and the leader
-merges it. One merge approves the intent, the plan, and the code.
+The intent of a planned run gives no tier by its path when the conditions of "The tier of a change request"
+hold, so the change request takes the tier of its other files. In a tier whose approver is `agent` the
+verdict merges it under the conditions of "The merge by the verdict"; else the leader merges it. One merge
+approves the intent, the plan, and the code.
 
 ## The record of a run
 
@@ -535,6 +549,10 @@ Date: <the day>
 Done: <the title>
 ```
 
+For an issue with a label `tier:<name>`, the approval holds one more line after the line `Done:`,
+`Tier: <name>`. With more than one such label, the names stand in that line in the order of the labels, with a
+comma between them. An issue with no such label gets the approval with no such line.
+
 ```
 <!-- charter-milestone -->
 Started: the run of this work item
@@ -547,7 +565,7 @@ it. When that comment cannot be written either, the work item stays started, and
 says that the run did not start.
 
 A start by hand writes the approval on each open work item whose newest approval does not hold its title of
-today. A later start of the same milestone approves the titles of that day. A started work item gets no new
+today, or the tier of its labels of today. A later start of the same milestone approves the titles of that day. A started work item gets no new
 approval: its run works on the line of its approval.
 
 The order: a work item can start when it is open, its title is the "done" line of its newest approval, and
@@ -753,7 +771,9 @@ facts describe. The verdict counts the round as for the intents and prints one l
 `code review: round <n> of <limit>, highest open severity <level>: ...`.
 
 A report holds one line before the severity line: `Files not read: none`, or `Files not read: <path>, <path>`
-with each changed file outside `intents/` and `plans/` whose diff the reviewer did not read. The line is what
+with each changed file outside `intents/` and `plans/` whose diff the reviewer did not read. After the first
+report, the reviewer reads each file that the line of its newest earlier report names, or names it again: a
+later round starts from the diff of the round, and such a file would stay unread. The line is what
 the reviewer says; code checks its form and its paths. After the reviewer, the step that posts the report runs
 `charter-review code --report <file> --changed <file>`, where the second file holds the changed paths as
 `git diff --name-only -z` writes them. A report with no such line is not complete: the step posts nothing, and
@@ -783,15 +803,26 @@ no severity line that the verdict reads. A repo can run them beside the reviewer
 
 ## The merge by the verdict
 
-The approver of a tier merges its change requests. With `leader`, `team_lead`, or `engineer`, a person
+The approver of the tier of a change request merges it. With `leader`, `team_lead`, or `engineer`, a person
 merges. With `agent`, the verdict merges, when each of these holds; else it names the first one that does
 not hold, and a person merges:
 
 - the verdict is ready;
-- the approver of the tier of the change is `agent`;
+- the approver of the tier of the change is `agent`, and so is the approver of the tier of its changed paths;
 - `review.code_blocks` is true, so the reviewer of the code is past its shadow period;
+- the facts name the head commit;
 - the text of the change request holds no finding that an agent of a run dropped: a person reads the reason;
-- no file under `intents/` changed: a person approves an intent, whatever tier the contract gives to that folder;
+- a change request of a run, on a branch `run/<number>`, links the open issue of that number: the labels and
+  the approval of that issue give the tier, so a text that links another issue must not hide them;
+- no file of `checks.test_paths`, by its path or by its earlier path, is removed or renamed, and no line of
+  one is deleted: a person reads a change of a test that exists. A test file that the change adds, or adds
+  lines to, does not stop the merge. A change of such a file also goes to a person when the facts hold no
+  status or no count of deleted lines for it, or another status than added, modified, removed, or renamed:
+  the verdict cannot know that no line was deleted;
+- no file under `intents/`, by its path or by its earlier path, changed other than the intent of the planned
+  run of the change request: a person approves each other intent, whatever tier the contract gives to that folder;
+- when the change holds the intent of its planned run, by the conditions of "The tier of a change request":
+  the newest report of the intent reviewer is below `review.threshold` and names the head commit;
 - when the change holds a file outside `intents/` and `plans/`: the newest report of the reviewer of the
   code is closed on the head commit, and it names no changed file that the reviewer did not read;
 - when the change holds a file under `plans/`: the newest report of the intent reviewer is below
@@ -800,18 +831,65 @@ not hold, and a person merges:
 A missing fact means that a person merges. The collecting step writes `review_commit`, the line `Commit:` of
 the newest report of the intent reviewer. The verdict prints one line, `merge: the verdict merges: ...` or
 `merge: a person merges: <the reason>`, and the evidence record holds the decision under `merge_by_verdict`.
-The decision changes no readiness.
+The decision changes no readiness. A change request that stays not ready at a limit waits for the leader in
+each tier.
+
+### The tier of a change request
+
+In the verdict, three things give a tier, and the one that stands first in the order of the contract wins:
+
+1. The changed paths, as in the rule of the path patterns, without the intent of the planned run. A renamed
+   file counts with its earlier path too, so a rename takes no file out of a tier. The intent of the planned
+   run is `intents/work-item-<number>.md` when the facts hold the fact `run`, the head commit is the commit of
+   that run, the change request comes from a branch of this repo, its branch is `run/<number>`, and it links
+   the open issue of that number, which holds an approval of a milestone, the change adds that file, and the
+   change holds a file outside `intents/` and `plans/`. After a push that is no commit of a run, the gate
+   `boundary` did not read the head commit, and the path is an intent as each other one. So is an intent of
+   that path that the change removes, renames, or changes on the main branch: the planner adds its file. A
+   change with no file outside the two folders built nothing, so its intent keeps the tier of its path.
+2. A label `tier:<name>` on a linked open issue, with the name of a tier of the contract. The label is read
+   without the case of the letters and with the blanks around the name removed.
+3. The line `Tier: <name>` of the newest approval of a linked open issue.
+
+So a label raises a tier and never lowers one, and a label that is removed after the approval lowers nothing
+until the leader starts the milestone again: that start writes a new approval for a work item that is not started.
+When the paths give no tier, no label gives one. When a label or an approval raised the tier, the verdict
+prints one line that names it. The depth of the review of the code stays by the paths:
+`charter-gate tier --repo-only` reads no label.
+
+### The mark of the leader
+
+The leader gives the label `tier:high`, or the name of the first tier of the contract, to each work item
+with a yes to one of these questions:
+
+1. It acts on the outside with no way back: it sends a message to a person, spends money, deletes data, or
+   publishes.
+2. It guards security: secrets, the login, permissions, the boundary of a run.
+3. It changes stored data, or the form of that data.
+4. It controls the factory itself: the contract, the checks, the verdict, the hooks, the workflows.
+5. It changes the architecture.
+
+When an agent drafts a milestone, the skill `tracker` proposes the label for each work item with a yes, and
+writes the question in one line on the issue. The start of the milestone by the leader approves it.
+
+### The step of the merge
 
 The workflow `verdict` has one step after the step that publishes the check "verdict": "Merge, for a tier
 whose approver is agent". It runs only when the verdict is ready, and merges only when the record says that
 the verdict merges. It merges with `gh pr merge --match-head-commit` and the commit that the verdict read,
 so a push after the verdict is not merged. A refusal of the code host fails the run, and a person merges.
 
-The merge uses the secret `CHARTER_MERGE_TOKEN`, a token that a person creates, with write access to the
-contents and the pull requests of the repo. A merge with the token of the workflow starts no workflow on the
-main branch. Without the secret the step merges nothing and says that a person merges. So three settings of
-a person turn the merge on: the approver `agent` in a tier, the flag `review.code_blocks`, and the secret.
-The contract that the setup step writes sets none of them. Needs the version 0.3.11 of the core.
+The merge uses the secret `CHARTER_MERGE_TOKEN`, a token that a person creates. A merge with the token of the
+workflow starts no workflow on the main branch. Without the secret the step merges nothing and says that a
+person merges. Three steps by the hand of the leader turn the merge on in a repo:
+
+1. the approver `agent` in a tier of `charter.toml`;
+2. the flag `review.code_blocks` with the value `true`;
+3. the secret `CHARTER_MERGE_TOKEN`: a fine-grained token for this repo only, with write access to the
+   contents and the pull requests, and no access to the workflow files.
+
+The contract that the setup step writes sets none of them. Needs the version 0.3.11 of the core, and the
+version 0.3.29 for the label, the intent of a planned run, and the test that exists.
 
 ## The evidence record
 

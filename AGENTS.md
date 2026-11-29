@@ -34,7 +34,7 @@ person present, the plan comes with the code, and its acceptance follows: the re
 the merge of a person. The verdict checks that the plan exists. A change request that changes only intents needs no
 plan: that is the Plan phase itself. [build.plan_before_code]
 For an issue that names no intent, the planner of a run writes the intent, and the developer builds it in
-the same change request; the merge of the leader approves both. [build.plan_before_code]
+the same change request; the merge by the approver of the tier approves both. [build.plan_before_code]
 
 ## Before a push
 

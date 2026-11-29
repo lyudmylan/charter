@@ -150,6 +150,10 @@ note = "Commands that must pass before a push."
 kind = "set"
 note = "Commands that start the product and test it from the outside, as a user or a caller meets it. The gate product runs them."
 
+[fields."checks.test_paths"]
+kind = "set"
+note = "Path patterns of the tests. A change that removes or renames a file under one of them, or deletes a line of one, goes to a person, also in a tier whose approver is agent. Without a value: tests/**, test/**, **/tests/**, **/test/**, **/__tests__/**, **/test_*, **/*_test.*, **/*.test.*, **/*.spec.*."
+
 [fields."checks.no_product_reason"]
 kind = "text"
 note = "Why the repo has no product test yet. A contract that declares code paths has a command in checks.product or this reason, not both."
