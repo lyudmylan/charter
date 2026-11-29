@@ -158,7 +158,7 @@ class Decision(Temp):
         threshold."""
         lines, out = self.answer()
         self.assertEqual(lines, {"start": "true", "issue": "7", "branch": "run/7", "commit": HEAD, "round": "1",
-                                 "threshold": "medium", "reason": lines["reason"]})
+                                 "threshold": "medium", "small": "false", "reason": lines["reason"]})
         self.assertEqual(out.splitlines()[0], "start=true")
         self.assertEqual(lines["reason"], "answer: round 1 of 3, open at medium or above: the reviewer of intents")
         cases = {
@@ -187,7 +187,9 @@ class Decision(Temp):
         limit, an answer for the same head commit, and a change request that is not the open change request of
         a run of this repo. The command ends with 0 and prints `start=false` and the reason alone."""
         cases = {
-            "no open finding": ({cg.FACT_REVIEW_REPORTS: ["low"]}, "no reviewer has an open finding at medium or above"),
+            # Since small-points-of-a-review a newest report at `low` starts the answer on the small points.
+            "no open finding": ({cg.FACT_REVIEW_REPORTS: ["none"], cg.FACT_CODE_REVIEW_REPORTS: ["none"]},
+                                "no reviewer has an open finding at medium or above"),
             "the report of the reviewer of the code is older": ({cg.FACT_CODE_REVIEW_COMMIT: OLDER},
                                                                 f"the newest report of the reviewer of the code is not for the head commit {HEAD}"),
             "the reviewer of intents has no report yet": ({cg.FACT_REVIEW_REPORTS: [], cg.FACT_REVIEW_COMMIT: None,
@@ -571,7 +573,8 @@ class Workflow(Temp):
                 outputs = text.split("    outputs:\n", 1)[1].split("    steps:\n", 1)[0]
                 self.assertEqual(re.findall(r"^      (\w+): \$\{\{ steps\.(\w+)\.outputs\.(\w+) \}\}$", outputs, re.M),
                                  [("start", "answer", "start"), ("number", "pr", "number"), ("issue", "answer", "issue"),
-                                  ("commit", "answer", "commit"), ("round", "answer", "round"), ("threshold", "answer", "threshold")])
+                                  ("commit", "answer", "commit"), ("round", "answer", "round"), ("threshold", "answer", "threshold"),
+                                  ("small", "answer", "small")])
 
     def decide(self, by: str, answer: str) -> tuple[int, str, Path]:
         """The step of the decision, with `bash -e`, a fake `git`, and a fake `python3` in the place of the three

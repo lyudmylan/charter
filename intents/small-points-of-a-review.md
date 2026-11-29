@@ -40,7 +40,7 @@ issue of the milestone, and the change request shows the count of the three.
 - An answer at the threshold keeps its rule for a finding below it, with one change: a point that is more
   than one line of work is left for the answer on the small points.
 - The skill `review-loop`, `docs/contract.md`, `docs/product.md`, `docs/decisions.md`, `AGENTS.md` and its
-  template say how a small point is handled. Both manifests: 0.3.26.
+  template say how a small point is handled. Both manifests: 0.3.27.
 
 ## Out of scope
 
@@ -83,7 +83,7 @@ issue of the milestone, and the change request shows the count of the three.
    a file, and no step after the agent runs a file of the folder.
    test: `tests/test_small_points.py::Workflow.test_the_answer_on_the_small_points`
 7. The skill `review-loop` and the documents say how a small point is handled, and both manifests name the
-   version 0.3.26 or a later one.
+   version 0.3.27 or a later one.
    test: `tests/test_small_points.py::Texts.test_the_skill_the_documents_and_the_version`
 8. The product test, scenario "small points": in a new repo after the setup, the decision starts the answer
    on the small points for a change request of a run with a report of the severity `low`, and it does not

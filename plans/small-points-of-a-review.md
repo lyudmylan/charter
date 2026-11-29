@@ -20,7 +20,7 @@ The intent, the plan, and the code reach the leader together, and the merge appr
 6. `charter-practices/skills/review-loop/SKILL.md`, `docs/contract.md`, `docs/product.md`,
    `docs/decisions.md`, `AGENTS.md`, `charter/templates/AGENTS.md`.
 7. `tests/product.py`: the scenario "small points".
-8. Both manifests: 0.3.26.
+8. Both manifests: 0.3.27.
 
 ## Files
 

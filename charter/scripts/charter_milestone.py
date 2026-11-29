@@ -28,11 +28,19 @@ Commands:
                                        the path of a planned run, its line, and whether the leader approved the
                                        line, with the account and the date of the approval. The intent reviewer
                                        reads the file for question 9.
+  small   --repo owner/name --issue N --change-request M --points FILE
+                                       Put each point of FILE, one on each line, into the issue of the small
+                                       points of the milestone of the issue N, as a line `- [ ] #M: <point>`.
+                                       That issue is the open issue of the milestone with the fixed title; a
+                                       work item with no milestone uses an open issue with that title and no
+                                       milestone. With no such issue, make one. With an empty FILE, do nothing.
+
+The issue of the small points starts last: only when it is the only open work item of its milestone.
 
 FILE of --issues is the JSON that `collect` wrote. A comment counts only when the account of the workflow
 wrote it and it begins with the marker line.
 
-The token of `collect` and of `done` comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
+The token of `collect`, of `done`, and of `small` comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
 
 Exit codes: 0 done, 2 the command could not run. The message names the cause.
 """
@@ -55,9 +63,9 @@ import charter_run as cr  # noqa: E402
 # Configuration. Every name, key, and message lives here, once.
 # ---------------------------------------------------------------------------
 
-CMD_COLLECT, CMD_APPROVE, CMD_NEXT, CMD_DONE = "collect", "approve", "next", "done"
+CMD_COLLECT, CMD_APPROVE, CMD_NEXT, CMD_DONE, CMD_SMALL = "collect", "approve", "next", "done", "small"
 ARG_REPO, ARG_MILESTONE, ARG_OUT, ARG_CLOSED = "repo", "milestone", "out", "closed"
-ARG_CHANGE_REQUEST = "change_request"
+ARG_CHANGE_REQUEST, ARG_ISSUE, ARG_POINTS = "change_request", "issue", "points"
 ARG_ISSUES, ARG_BY, ARG_DATE, ARG_FAILED = "issues", "by", "date", "failed"
 
 # The file of `collect`.
@@ -78,6 +86,16 @@ API_BLOCKED_BY = "/repos/{repo}/issues/{number}/dependencies/blocked_by"
 API_PULL = "/repos/{repo}/pulls/{number}"
 API_ISSUE = "/repos/{repo}/issues/{number}"
 MILESTONE_TITLE, MILESTONE_NUMBER, LABEL_NAME = "title", "number", "name"
+ISSUE_MILESTONE, NO_MILESTONE = "milestone", "none"
+
+# The issue of the small points of a milestone: each point that the answer on the small points moved, as one
+# line. An issue is that issue when its title, after a strip, is this title. It starts after each other work
+# item of its milestone.
+SMALL_TITLE = "Each small point of this milestone is corrected or dropped with a reason"
+POINT_LINE = "- [ ] #{change_request}: {point}"
+PART_OF_LINE = re.compile(r"^Part of\b")
+SMALL_TEXT = ("Each point below is a small point of a review that an agent of a run moved here. Correct it, or drop it "
+              "with a reason.\n\n## The points\n\n")
 
 # The comments of the workflow. Only the account of the workflow writes them, and each begins with the marker.
 AUTHOR = cf.RECORD_AUTHOR
@@ -101,6 +119,7 @@ COMMENT_FILE = "{number}.md"
 # The states of a work item, in the output of `next`.
 STARTED, STARTS_NOW, NOT_APPROVED, TITLE_CHANGED = "started", "starts now", "not approved", "title changed after the approval"
 WAITS_FOR = "waits for {numbers}"
+WAITS_FOR_OTHERS = "waits for the other work items"
 START_LINE = "start={number}"
 
 MSG = {
@@ -117,6 +136,9 @@ MSG = {
     "keeps_approval": "#{number} is started and keeps the approval of its start: {title}",
     "state": "#{number} {state}: {title}",
     "closed_no_approval": "#{number} closed and holds no approval of a milestone: nothing starts",
+    "no_points": "no moved point: the issue of the small points does not change",
+    "points_added": "#{number}: {count} new lines of small points",
+    "points_new": "#{number} made: the issue of the small points, with {count} lines",
 }
 
 
@@ -229,10 +251,43 @@ def changed_notice(issue: dict, approved: str) -> str:
     return CHANGED.format(approved=approved, title=title_of(issue))
 
 
+def is_small_issue(issue: dict) -> bool:
+    """The issue of the small points: its title, after a strip, is the fixed title."""
+    return title_of(issue) == SMALL_TITLE
+
+
+def point_lines(change_request: int, points: list[str]) -> list[str]:
+    """The line of each point for the issue of the small points, with the number of the change request."""
+    return [POINT_LINE.format(change_request=change_request, point=" ".join(point.split())) for point in points if point.strip()]
+
+
+def with_points(text: str, lines: list[str]) -> str:
+    """The text of the issue with each line that it does not hold yet at its end, before a last line that starts
+    with `Part of`. No other line of the text changes."""
+    old = text.rstrip("\n").split("\n") if text.strip() else []
+    held = {line.strip() for line in old}
+    new = [line for line in dict.fromkeys(lines) if line not in held]
+    if not new:
+        return text
+    last = next((i for i in range(len(old) - 1, -1, -1) if old[i].strip()), None)
+    if last is not None and PART_OF_LINE.match(old[last].strip()):
+        before = old[:last]
+        while before and not before[-1].strip():
+            before.pop()
+        return "\n".join([*before, *new, "", *old[last:]]) + "\n"
+    return "\n".join([*old, *new]) + "\n" if old else "\n".join(new) + "\n"
+
+
+def small_issue_text(lines: list[str]) -> str:
+    """The text of a new issue of the small points: the goal sentence, the heading, and the lines."""
+    return SMALL_TEXT + "\n".join(dict.fromkeys(lines)) + "\n"
+
+
 def next_work_item(data: dict) -> tuple[int | None, dict[int, str], list[str]]:
     """The work item that starts, or None; the comments to write; one line for each work item, and the line
     `start=`. Of the work items that are approved with their title of today, not started, and blocked by no
-    open issue, the lowest number starts; while one is started, none starts."""
+    open issue, the lowest number starts; while one is started, none starts. The issue of the small points
+    comes after each other work item: it can start only when it is the only open work item of the milestone."""
     closed = data.get(KEY_CLOSED)
     if closed is not None and not closed.get(KEY_APPROVED):
         return None, {}, [msg("closed_no_approval", number=closed.get(KEY_NUMBER)), START_LINE.format(number="")]
@@ -258,6 +313,8 @@ def next_work_item(data: dict) -> tuple[int | None, dict[int, str], list[str]]:
                 comments[number] = notice
         elif blocking:
             states[number] = WAITS_FOR.format(numbers=", ".join(f"#{n}" for n in blocking))
+        elif is_small_issue(issue) and len(items) > 1:
+            states[number] = WAITS_FOR_OTHERS
         else:
             ready.append(number)
     start = None if started or not ready else ready[0]
@@ -321,6 +378,31 @@ def collect(repo: str, name: str, github: cf.GitHub, closed: int | None = None) 
     return data
 
 
+def small(repo: str, number: int, change_request: int, points: list[str], github: cf.GitHub) -> str:
+    """Put the points into the issue of the small points of the milestone of the issue, or make that issue.
+    Returns the line of what changed."""
+    lines = point_lines(change_request, points)
+    if not lines:
+        return msg("no_points")
+    issue = github.get(API_ISSUE.format(repo=repo, number=number))
+    milestone = (issue or {}).get(ISSUE_MILESTONE)
+    which = str(milestone[MILESTONE_NUMBER]) if milestone else NO_MILESTONE
+    found = next((i for i in listed(github, API_ISSUES.format(repo=repo), f"milestone={which}&state=open&")
+                  if cf.ISSUE_IS_PR not in i and is_small_issue(i)), None)
+    if found is not None:
+        text = found.get(cf.ISSUE_BODY) or ""
+        new = with_points(text, lines)
+        added = len([line for line in dict.fromkeys(lines) if line not in {old.strip() for old in text.splitlines()}])
+        if new != text:
+            github.send(API_ISSUE.format(repo=repo, number=found[cf.PR_NUMBER]), {cf.ISSUE_BODY: new}, "PATCH")
+        return msg("points_added", number=found[cf.PR_NUMBER], count=added)
+    data = {cf.PR_TITLE: SMALL_TITLE, cf.ISSUE_BODY: small_issue_text(lines)}
+    if milestone:
+        data[ISSUE_MILESTONE] = milestone[MILESTONE_NUMBER]
+    made = github.send(API_ISSUES.format(repo=repo), data, "POST")
+    return msg("points_new", number=(made or {}).get(cf.PR_NUMBER), count=len(dict.fromkeys(lines)))
+
+
 def linked(repo: str, number: int, github: cf.GitHub) -> list[dict]:
     """The issues that the change request links, in the order of the links, each with its number, title, text,
     and comments. A linked number that is a change request, or that the code host does not have, is left out."""
@@ -382,6 +464,20 @@ def cmd_done(args) -> int:
     return cc.PASS
 
 
+def cmd_small(args) -> int:
+    points = [line.strip() for line in cc.read_text(args.points).splitlines() if line.strip()]
+    if not points:
+        print(msg("no_points"))
+        return cc.PASS
+    if "/" not in args.repo:
+        raise cc.CannotRun(msg("bad_repo", repo=args.repo))
+    token = os.environ.get(cf.ENV_TOKEN)
+    if not token:
+        raise cc.CannotRun(msg("no_token"))
+    print(small(args.repo, args.issue, args.change_request, points, cf.GitHub(token)))
+    return cc.PASS
+
+
 def cmd_approve(args) -> int:
     if not DATE_FORM.match(args.date):
         raise cc.CannotRun(msg("bad_date", date=args.date))
@@ -424,7 +520,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(f"--{ARG_REPO}", required=True, help="owner/name")
     p.add_argument("--change-request", dest=ARG_CHANGE_REQUEST, type=int, required=True, help="the number of the change request")
     p.add_argument(f"--{ARG_OUT}", type=Path, required=True, help="the file of the lines")
-    commands = {CMD_COLLECT: cmd_collect, CMD_APPROVE: cmd_approve, CMD_NEXT: cmd_next, CMD_DONE: cmd_done}
+    p = sub.add_parser(CMD_SMALL)
+    p.add_argument(f"--{ARG_REPO}", required=True, help="owner/name")
+    p.add_argument(f"--{ARG_ISSUE}", type=int, required=True, help="the number of the issue of the work item")
+    p.add_argument("--change-request", dest=ARG_CHANGE_REQUEST, type=int, required=True, help="the number of the change request")
+    p.add_argument(f"--{ARG_POINTS}", type=Path, required=True, help="the moved points, one on each line")
+    commands = {CMD_COLLECT: cmd_collect, CMD_APPROVE: cmd_approve, CMD_NEXT: cmd_next, CMD_DONE: cmd_done,
+                CMD_SMALL: cmd_small}
     args = parser.parse_args(argv)
     try:
         return commands[args.command](args)
