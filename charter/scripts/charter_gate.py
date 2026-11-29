@@ -700,9 +700,14 @@ def is_open(issue: dict) -> bool:
 
 def is_planned_intent(path: str, facts: dict) -> bool:
     """Whether the path is the intent of the planned run of this change request: the facts hold the fact `run`, the
-    change request comes from a branch of this repo, its branch is `run/<number>`, it links the open issue of that
-    number, the issue holds an approval of a milestone, and the path is `intents/work-item-<number>.md`."""
-    if facts.get(FACT_RUN) is None or facts.get(FACT_FROM_FORK) is not False:
+    head commit is the commit of that run, the change request comes from a branch of this repo, its branch is
+    `run/<number>`, it links the open issue of that number, the issue holds an approval of a milestone, and the
+    path is `intents/work-item-<number>.md`. After a push that is no commit of a run, the gate `boundary` did not
+    read the head commit, so the path is an intent as each other one."""
+    run, head = facts.get(FACT_RUN), facts.get(FACT_HEAD_COMMIT)
+    if run is None or facts.get(FACT_FROM_FORK) is not False:
+        return False
+    if not isinstance(head, str) or not head or head.lower() != str(run.get(RUN_COMMIT) or "").lower():
         return False
     branch = facts.get(FACT_HEAD_BRANCH)
     match = RUN_BRANCH.match(branch) if isinstance(branch, str) else None
@@ -729,11 +734,13 @@ def tier_of_change(facts: dict, e: cc.Effective) -> tuple[str | None, dict, str 
     """The tier of a change request, its values, the line that names the label or the approval that raised it (None
     when the paths give it), and the name and the values of the tier of the paths (None when the paths give none).
     First the tier of the changed paths, without the intent of the planned run; a change of that intent alone keeps
-    the tier of its path. Then the tiers of the labels `tier:<name>` and of the line `Tier:` of the newest approval
+    the tier of its path. A renamed file counts with its earlier path too, so a rename takes no file out of a
+    tier. Then the tiers of the labels `tier:<name>` and of the line `Tier:` of the newest approval
     of each linked open issue, with a name of a tier of the contract. Of these, the one that stands first in the
     order of the contract wins, so a label raises a tier and never lowers one. When the paths give no tier, no label
     gives one."""
-    changed = facts[FACT_CHANGED_FILES]
+    moved = [d[DETAIL_PREVIOUS] for d in facts.get(FACT_CHANGED_DETAILS) or [] if d.get(DETAIL_PREVIOUS)]
+    changed = list(dict.fromkeys([*facts[FACT_CHANGED_FILES], *moved]))
     paths = [f for f in changed if not is_planned_intent(f, facts)] or changed
     path_tier, path_spec = tier_of(paths, e)
     if path_tier is None:

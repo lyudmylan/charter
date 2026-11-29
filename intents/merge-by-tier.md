@@ -19,8 +19,11 @@ of a work item that the leader marked comes to the leader for the merge, whateve
   after the approval lowers nothing.
 - The intent of a planned run. The path `intents/work-item-<number>.md` gives no tier by its path when the
   change request links the open issue of that number, the branch of the change request is the branch of
-  the run of that issue, and the issue holds an approval of the leader. Each other file under `intents/`
-  gives the tier of its path as today.
+  the run of that issue, the issue holds an approval of the leader, and the head commit is the commit of
+  the run. After a push that is no commit of a run, the gate `boundary` did not read the head commit, so
+  the path is an intent as each other one. Each other file under `intents/` gives the tier of its path as
+  today.
+- A renamed file counts with its earlier path too, for the tier, so a rename takes no file out of a tier.
 - The condition of the merge by the verdict on intents. Today a change of a file under `intents/` goes to a
   person. Now the intent of a planned run, as above, passes this condition when the newest report of the
   intent reviewer is below the threshold and names the head commit. Each other file under `intents/` goes
@@ -60,14 +63,17 @@ of a work item that the leader marked comes to the leader for the merge, whateve
 
 1. A label `tier:high` on a linked open issue gives the high tier to a change of low paths; a label of a
    lower tier, a label with no tier of the contract, and a label on a closed issue change nothing; the tier
-   of the newest approval counts when the label is gone.
-   test: `tests/test_merge_by_tier.py::Tier.test_the_label_of_the_leader_raises_the_tier`
+   of the newest approval counts when the label is gone. A file that a change renames away from a path of
+   the high tier keeps the high tier.
+   test: `tests/test_merge_by_tier.py::Tier.test_the_label_of_the_leader_raises_the_tier`, and for the
+   renamed file `tests/test_merge_by_tier.py::Tier.test_a_renamed_file_keeps_its_tier`
 2. The comment of the approval of an issue with the label holds the line `Tier: <name>`, and the collector
    reads it back only from a comment of the account of the workflow.
    test: `tests/test_merge_by_tier.py::Approval.test_the_approval_keeps_the_tier`
-3. The intent of a planned run gives no tier by its path when the issue is linked, open, and approved and
-   the branch is the branch of its run; without the approval, on another branch, for another number, and
-   for each other file under `intents/`, the path gives its tier.
+3. The intent of a planned run gives no tier by its path when the issue is linked, open, and approved, the
+   branch is the branch of its run, and the head commit is the commit of the run; without the approval, on
+   another branch, for another number, after a push that is no commit of the run, and for each other file
+   under `intents/`, the path gives its tier.
    test: `tests/test_merge_by_tier.py::Tier.test_the_intent_of_a_planned_run`
 4. The verdict merges a ready change request of a run in a tier of the approver `agent` that holds the
    intent of its planned run, when the newest report of the intent reviewer is below the threshold on the

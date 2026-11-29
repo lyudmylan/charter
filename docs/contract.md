@@ -816,8 +816,8 @@ not hold, and a person merges:
   person, because the verdict cannot know that no line was deleted;
 - no file under `intents/`, by its path or by its earlier path, changed other than the intent of the planned
   run of the change request: a person approves each other intent, whatever tier the contract gives to that folder;
-- when the change holds the intent of its planned run: the newest report of the intent reviewer is below
-  `review.threshold` and names the head commit;
+- when the change holds the intent of its planned run: the head commit is the commit of the run, and the
+  newest report of the intent reviewer is below `review.threshold` and names the head commit;
 - when the change holds a file outside `intents/` and `plans/`: the newest report of the reviewer of the
   code is closed on the head commit, and it names no changed file that the reviewer did not read;
 - when the change holds a file under `plans/`: the newest report of the intent reviewer is below
@@ -833,10 +833,13 @@ each tier.
 
 In the verdict, three things give a tier, and the one that stands first in the order of the contract wins:
 
-1. The changed paths, as in the rule of the path patterns, without the intent of the planned run. That intent
-   is `intents/work-item-<number>.md` when the facts hold the fact `run`, the change request comes from a
-   branch of this repo, its branch is `run/<number>`, and it links the open issue of that number, which holds
-   an approval of a milestone. A change of that intent alone keeps the tier of its path.
+1. The changed paths, as in the rule of the path patterns, without the intent of the planned run. A renamed
+   file counts with its earlier path too, so a rename takes no file out of a tier. The intent of the planned
+   run is `intents/work-item-<number>.md` when the facts hold the fact `run`, the head commit is the commit of
+   that run, the change request comes from a branch of this repo, its branch is `run/<number>`, and it links
+   the open issue of that number, which holds an approval of a milestone. After a push that is no commit of a
+   run, the gate `boundary` did not read the head commit, and the path is an intent as each other one. A
+   change of that intent alone keeps the tier of its path.
 2. A label `tier:<name>` on a linked open issue, with the name of a tier of the contract. The label is read
    without the case of the letters and with the blanks around the name removed.
 3. The line `Tier: <name>` of the newest approval of a linked open issue.

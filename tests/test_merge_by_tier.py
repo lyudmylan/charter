@@ -175,10 +175,28 @@ class Tier(Temp):
             code = cg.main([cg.CMD_TIER, f"--{cc.ARG_CONTRACT}", str(self.contract_path()), "--repo-only", f"--{cg.ARG_CHANGED}", str(changed)])
         self.assertEqual((code, out.getvalue()), (cc.PASS, "low\nlight\n"))
 
+    def test_a_renamed_file_keeps_its_tier(self):
+        """merge-by-tier, check 1: a file that a change renames away from a path of the high tier keeps the high tier."""
+        e = self.effective()
+        files = ["src/app.py", "docs/product.md", "src/moved.py"]
+        details = [detail("src/app.py"), detail("docs/product.md")]
+        renamed = {**CODE, cg.FACT_CHANGED_FILES: files,
+                   cg.FACT_CHANGED_DETAILS: [*details, detail("src/moved.py", "renamed", previous="scripts/x.py")]}
+        self.assertEqual(cg.tier_of_change(renamed, e)[0], "high")
+        code, out = self.verdict(renamed)
+        self.assertIn("tier high:", out)
+        self.assertEqual(self.merge_line(out), PERSON_MERGES + "the approver of the tier is leader, not agent")
+        # The same file as a new file is in the tier of its path, and the verdict merges.
+        added = {**renamed, cg.FACT_CHANGED_DETAILS: [*details, detail("src/moved.py", "added")]}
+        self.assertEqual(cg.tier_of_change(added, e)[0], "low")
+        code, out = self.verdict(added)
+        self.assertTrue(self.merge_line(out).startswith(MERGES), out)
+
     def test_the_intent_of_a_planned_run(self):
         """merge-by-tier, check 3: the intent of a planned run gives no tier by its path when the issue is linked,
-        open, and approved and the branch is the branch of its run; without the approval, on another branch, for
-        another number, and for each other file under `intents/`, the path gives its tier."""
+        open, and approved, the branch is the branch of its run, and the head commit is the commit of the run; without
+        the approval, on another branch, for another number, after a push that is no commit of the run, and for each
+        other file under `intents/`, the path gives its tier."""
         e = self.effective(high='"contract.toml", "scripts/**", "intents/**"')
         self.assertEqual(cr.planned_path_of(7), cg.planned_path_of(7))
         self.assertEqual(cg.planned_path_of(7), INTENT)
@@ -193,6 +211,8 @@ class Tier(Temp):
             "a branch of no run": {cg.FACT_HEAD_BRANCH: "work-item-7"},
             "no branch": {cg.FACT_HEAD_BRANCH: ...},
             "no run": {cg.FACT_RUN: ...},
+            "a push after the run": {cg.FACT_HEAD_COMMIT: "b" * 40},
+            "no head commit": {cg.FACT_HEAD_COMMIT: ...},
             "a fork": {cg.FACT_FROM_FORK: True},
             "not known to be no fork": {cg.FACT_FROM_FORK: ...},
             "another number": {cg.FACT_CHANGED_FILES: ["src/app.py", "intents/work-item-9.md"]},
@@ -316,6 +336,9 @@ class Merge(Temp):
             with self.subTest(changes=changes):
                 code, out = self.verdict({**PLANNED, **changes})
                 self.assertEqual(self.merge_line(out), intent)
+        # A push after the run: the head commit is no commit of the run, so the intent goes to a person.
+        code, out = self.verdict({**PLANNED, cg.FACT_RUN: {**PLANNED[cg.FACT_RUN], cg.RUN_COMMIT: OTHER}})
+        self.assertEqual(self.merge_line(out), intent)
         code, out = self.verdict({**PLANNED, cg.FACT_LINKED_ISSUES: [issue(approved=False)]}, high='"contract.toml", "intents/**"')
         self.assertEqual(self.merge_line(out), PERSON_MERGES + "the approver of the tier is leader, not agent")
         # A change that is not ready, a label of the leader, and the shadow period keep the merge with a person.
