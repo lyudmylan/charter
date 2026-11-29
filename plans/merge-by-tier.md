@@ -12,7 +12,8 @@ The intent, the plan, and the code reach the leader together, and the merge appr
    approval; for each changed file its status and the count of its deleted lines.
 4. `charter/scripts/charter_gate.py`: the tier of a change request from the paths, the labels, and the
    approvals, in the verdict; the intent of a planned run in the tier and in the decision on the merge; the
-   test that exists in the decision on the merge. The command `tier` with `--repo-only` stays as it is.
+   rule that the change request of a run links the open issue of its branch, in the decision on the merge;
+   the test that exists in the decision on the merge. The command `tier` with `--repo-only` stays as it is.
 5. `charter-practices/skills/tracker/SKILL.md`: the label and the five questions, at the draft of a
    milestone. `charter-practices/skills/change-review/SKILL.md`: one sentence on a file that an earlier
    report named as not read.
@@ -49,6 +50,8 @@ request.
 - A test file with a deleted line goes to a person; one with added lines only does not. Most work items
   add tests to a file that exists, and a rule on each changed test file would send each of them to the
   leader. An agent that weakens a test deletes or changes a line of it.
+- A change with no file outside `intents/` and `plans/` keeps the tier of the path of its intent. Such a
+  change built nothing, so a merge of it approves an intent alone, and that is the Plan phase of a person.
 - The intent of a planned run passes with the report of the intent reviewer below the threshold. Question
   9 of that reviewer is of the severity high, so an intent whose checks do not prove the approved "done"
   line does not pass.

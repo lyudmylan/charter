@@ -43,6 +43,7 @@ issue of the milestone, and the change request shows the count of the three.
   than one line of work is left for the answer on the small points.
 - The skill `review-loop`, `docs/contract.md`, `docs/product.md`, `docs/decisions.md`, `AGENTS.md` and its
   template say how a small point is handled. Both manifests: 0.3.27.
+- `README.md` names the command `small` among the parts that know the code host.
 
 ## Out of scope
 

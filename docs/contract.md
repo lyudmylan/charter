@@ -631,13 +631,16 @@ three folders and no other path: the folder of the change, the folder of the Cha
 skill is, and the folder of the earlier reports, which a step before the reviewer writes. The shell takes
 five commands that read: `git diff`, `git log`, `gh issue view`, `gh issue list`, and `gh pr view`. The
 reviewer has no command that writes to the code host, and none that reads a file by itself for a flag.
-Its report is its final answer: a step after it takes the text from the marker on and posts it as a
-new comment. A report is a comment that the account of the workflow wrote and that begins with the marker:
-each step that reads the reports reads the account too. A second list refuses the output file of `git diff` and `git log` and the form of `git diff`
-with no index, from the first letters that git can take for the flag. The checkout has
-`persist-credentials: false`, so the token of the workflow is in no file of the folder. The action
-takes the settings and the instruction files of a change request from its base branch (the security page of
-the action, "Which files come from the base branch on pull requests"), so a change cannot open the list.
+Its report is its final answer: a step after it takes the text and posts it as a new comment. The text
+starts at the last marker line that a line `Commit:` follows directly, so that a marker in a sentence
+before the report is left out; with no such line, it starts at the first marker. A report is a comment
+that the account of the workflow wrote and that begins with the marker: the account of the default token
+of a workflow, `github-actions[bot]`. Each step that reads the reports reads the account too. A second
+list refuses the output file of `git diff` and `git log` and the form of `git diff` with no index, from
+the first letters that git can take for the flag. The checkout has `persist-credentials: false`, so the
+token of the workflow is in no file of the folder. The action takes the settings and the instruction
+files of a change request from its base branch (the security page of the action, "Which files come from
+the base branch on pull requests"), so a change cannot open the list.
 
 ### The closed list of questions
 
@@ -652,7 +655,7 @@ together.
 |---|---|---|
 | Q1 | high | each sentence of the goal has an acceptance check that proves it |
 | Q2 | medium | each behaviour that the scope states has one check or more that tries it, by the sentence of the check or by its test |
-| Q3 | high | each automatic check names a test or a command that exists, and it can fail when the behaviour of its sentence is not there |
+| Q3 | high | each automatic check names a test or a command that exists, and it can fail when the behaviour of its sentence is not there. A named test may be absent while the work item has no plan |
 | Q4 | medium | each manual check names who does it and why it is not automatic, with the clause of a drafted reading |
 | Q5 | medium | each item of the issue is in the scope of the intent or in its out-of-scope part |
 | Q6 | high | no sentence contradicts the product document, the instruction file, or a decision that an epic or a document records |
@@ -662,11 +665,12 @@ together.
 
 Question 9 checks an intent against the "done" line of its work item. The issue of an intent is an issue
 that the change request links, with a closing keyword or with `Part of`, and that names the intent: with
-the line `Intent:`, or by its number, for the path `intents/work-item-<number>.md` of a planned run. When
-two linked issues name one intent, the first link with an approved line counts, and with no approved line
-the first link. The line is the line `Done:` of the newest
-approval that the account of the workflow wrote on the issue. An issue with no approval has its title of
-today as its line, and code adds the answer `unknown`: the leader did not approve it. For an intent that no
+the line `Intent:`, or by its number, for the path `intents/work-item-<number>.md` of a planned run when
+that path is a file of the change. When two linked issues name one intent, the first link with an approved
+line counts, and with no approved line the first link. The line is the line `Done:` of the newest approval
+that the account of the workflow wrote on the issue. An issue with no approval has its title of today as
+its line, and code adds the answer `unknown`: the leader did not approve it. For an issue in no milestone,
+the reason says that the issue is in no milestone, so no leader approved its line. For an intent that no
 linked issue names, code adds the answer `unknown`, and the reviewer gives no answer. The reviewer answers
 question 9 only for an intent with a line, and the text of the line is data. An answer `holds` names, for
 each part of the line, a check of the intent: `check 3`, or `checks 3 and 4`. So an intent with no open
@@ -686,7 +690,9 @@ for each question, `- Q<n>: <answer>`. Two steps of the workflow call the script
 of the fetched Charter, in this repo the scripts of the base branch, never the code of the change:
 
 - Before the reviewer, a step with the token of the workflow runs `charter-milestone done` and writes the file
-  of the lines. It runs only when the fetched Charter has the command.
+  of the lines. It runs only when the fetched Charter has the command. It runs in the folder of the checkout,
+  which holds the files of the change: the option `--root <folder>` names another folder. Each item holds the
+  title of the milestone of its issue, or null.
 - Before the reviewer, `charter-review before --base <ref> [--done <file>]` answers the part of Q3 that code
   can answer: each automatic check names a test or a command, and each named test file is in the repo when
   the plan of the intent is. Code reads the path of a test without a mark of a sentence at its end, such as a
@@ -792,8 +798,9 @@ names it: code cannot say which file the reviewer meant, so the review stays ope
 other line. A fetched Charter without
 the command posts the report as before. The collecting step writes `code_review_unread`, the list of the
 paths of the newest report, an empty list for `none`; a report with no line, from an older version, gives no
-fact. With one path or more the verdict prints `code review: round <n> of <limit>, <count> changed files not
-read: the review is open, a person decides`.
+fact. A path with `./` at its start is the same file as the path without it, and a path that the line names
+two times counts one time. With one path or more the verdict prints `code review: round <n> of <limit>, <count>
+changed files not read: the review is open, a person decides`, and `1 changed file not read` for one path.
 
 The limit of the turns of the reviewer follows the size of the change: 40, and 2 more for each changed file
 outside `intents/` and `plans/`, at most 120. The step of the tier counts the files from git with
@@ -837,8 +844,9 @@ not hold, and a person merges:
 - `review.code_blocks` is true, so the reviewer of the code is past its shadow period;
 - the facts name the head commit;
 - the text of the change request holds no finding that an agent of a run dropped: a person reads the reason;
-- a change request of a run, on a branch `run/<number>`, links the open issue of that number: the labels and
-  the approval of that issue give the tier, so a text that links another issue must not hide them;
+- a change request on a branch `run/<number>` links the open issue of that number, also when its text holds
+  no block of a run: the labels and the approval of that issue give the tier, so a text that links another
+  issue must not hide them;
 - no file of `checks.test_paths`, by its path or by its earlier path, is removed or renamed, and no line of
   one is deleted: a person reads a change of a test that exists. A test file that the change adds, or adds
   lines to, does not stop the merge. A change of such a file also goes to a person when the facts hold no
