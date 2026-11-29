@@ -246,18 +246,24 @@ jobs:
           SETTINGS=$(cat "$RUN/settings.json")
           claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/brief.md" > "$RUN/agent.json"
 
-      # In an answer of the planner, its answer lines come before the lines of the developer.
+      # In a planned run the commit holds the planned intent, also when a file of the developer tells git to
+      # ignore it. In an answer of the planner, its answer lines come before the lines of the developer.
       - name: Take the result of the agent
         id: result
         env:
           ANSWER_ROUND: ${{ needs.decide.outputs.round }}
           ANSWER: ${{ needs.decide.outputs.start }}
           PLANNER: ${{ steps.planner_brief.outputs.planner }}
+          PLANNED: ${{ steps.ready.outputs.planned }}
+          INTENT: ${{ steps.ready.outputs.intent }}
         run: |
           RUN="$RUNNER_TEMP/run"
           BASE=$(cat "$RUN/base")
+          HELD=()
+          if [ "${PLANNED:-}" = "true" ]; then HELD=(--planned "$INTENT"); fi
           if ! python3 "$CHARTER_SCRIPTS/charter_run.py" result --agent "$RUN/agent.json" --root . --base "$BASE" \
-            --issue "$RUN/issue.json" --git-dir "$RUN/git" --out "$RUN/out" ${ANSWER_ROUND:+--answer-round "$ANSWER_ROUND"} > "$RUN/result.txt"; then
+            --issue "$RUN/issue.json" --git-dir "$RUN/git" --out "$RUN/out" ${ANSWER_ROUND:+--answer-round "$ANSWER_ROUND"} \
+            "${HELD[@]}" > "$RUN/result.txt"; then
             cp "$RUN/result.txt" "$RUN/reason"
             cat "$RUN/result.txt"
             exit 1

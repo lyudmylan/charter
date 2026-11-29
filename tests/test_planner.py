@@ -429,6 +429,29 @@ class Boundary(Temp):
         code, out = self.gate(root, "--root", str(root), "--planned", "src/a.md", "--planned-copy", str(copy))
         self.assertEqual(code, cc.FAIL, out)
         self.assertIn("src/a.md: the planned intent is no path under intents/", out)
+        # The commit of the result holds the planned intent, also when the developer tells git to ignore it.
+        for held in (False, True):
+            with self.subTest(planned=held):
+                repo = self.dir / f"commit-{held}"
+                (repo / "src").mkdir(parents=True)
+                (repo / "src" / "a.py").write_text("a = 1\n")
+                git(repo, "init", "-q", "-b", "main")
+                git(repo, "add", "-A")
+                git(repo, "commit", "-q", "-m", "base")
+                base = git(repo, "rev-parse", "HEAD").strip()
+                shutil.copytree(repo / ".git", self.dir / f"git-{held}", symlinks=True)
+                (repo / "intents").mkdir()
+                (repo / INTENT).write_text(GOOD)
+                (repo / "src" / "a.py").write_text("a = 2\n")
+                (repo / ".gitignore").write_text("intents/\n")
+                agent = self.dir / f"agent-{held}.json"
+                agent.write_text(json.dumps(AGENT))
+                listed = cr.result(agent, repo, base, {"number": 7, "title": TITLE}, self.dir / f"git-{held}",
+                                   self.dir / f"out-{held}", planned=INTENT if held else None)
+                changed = [p.decode() for p in listed.read_bytes().split(b"\0") if p]
+                self.assertEqual(INTENT in changed, held, changed)
+                if held:
+                    self.assertEqual(git(repo, "show", f"HEAD:{INTENT}"), GOOD)
 
 
 class Summary(Temp):

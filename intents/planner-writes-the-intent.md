@@ -27,7 +27,8 @@ from the title of the issue, and a different agent built to it.
   `intents/` stays closed to it.
 - The gate `boundary` of a planned run: the path of the planned intent passes when its content is the file
   that the script put there. Each other path under `boundary.no_write` fails as before, and a planned
-  intent that changed after the script fails too.
+  intent that changed after the script fails too. The commit of a planned run holds the planned intent,
+  also when a file of the developer tells git to ignore it.
 - The link. After the change request is published, the step that writes the outcome adds the line
   `Intent: intents/work-item-<number>.md` to the text of the issue, so that the verdict and the reviewers
   find the intent. It changes no other line of the issue.
@@ -74,7 +75,8 @@ from the title of the issue, and a different agent built to it.
    blocked, with the reason.
    test: `tests/test_planner.py::Planned.test_the_script_takes_the_intent_and_puts_the_folder_back`
 4. The gate `boundary` passes the planned intent with the content that the script put there, fails it with
-   another content, and fails each other closed path as before.
+   another content, and fails each other closed path as before; the commit of the result holds the planned
+   intent also when a rule of git ignores its path.
    test: `tests/test_planner.py::Boundary.test_the_planned_intent_passes_only_with_its_content`
 5. The text of the change request of a planned run: the closing line, the line `Done:` with the title, then
    the section `## For the leader`, then the rest; a text with no such section gets the line alone.

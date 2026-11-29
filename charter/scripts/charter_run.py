@@ -244,7 +244,7 @@ PLANNER_BRIEF = """You write the intent of one work item of this repo, with no p
 developer, builds the work item to your intent after you.
 
 1. Read `AGENTS.md`, the product document `docs/product.md`, the template of an intent
-   `intents/_template.md`, and one or two older intents of `intents/` for the form.
+   `intents/_template.md` when the repo has one, and one or two older intents of `intents/` for the form.
 2. Write the intent of the work item to `{intent_file}`. A script puts it at its path, `{intent}`. Change no
    other file.
 3. The title of the issue is the "done" line of the work item. The goal of the intent says what the title
@@ -527,10 +527,11 @@ def check_stop(stop: Path) -> None:
 
 
 def result(agent: Path, root: Path, base: str, issue: dict, git_copy: Path, out: Path,
-           answer_round: int | None = None) -> Path:
+           answer_round: int | None = None, planned: str | None = None) -> Path:
     """Take the result of the agent. Returns the file of the changed paths; raises Blocked with the reason.
     With the round of an answer, the commit names that round, and no changed path is a result too: the agent
-    can drop each finding."""
+    can drop each finding. With the planned intent of a planned run, its file goes into the commit also when
+    a file of the developer tells git to ignore it: the gate reads the file, and the commit must hold it."""
     if not git_copy.is_dir() or git_copy.is_symlink():
         raise cc.CannotRun(msg("no_git_copy", git=GIT_FOLDER, path=git_copy))
     out.mkdir(parents=True, exist_ok=True)
@@ -548,6 +549,8 @@ def result(agent: Path, root: Path, base: str, issue: dict, git_copy: Path, out:
     check_agent(agent)
     check_stop(out / AGENT_OUT / BLOCKED_FILE)
     git(root, "add", "--all")
+    if planned is not None and intent_target(root, planned).is_file():
+        git(root, "add", "--force", "--", planned)
     if git(root, "diff", "--cached", "--quiet").returncode == 1:
         title = " ".join(str(issue.get(ISSUE_TITLE) or "").split())
         message = (f"{title} (#{issue.get(ISSUE_NUMBER)})" if answer_round is None
@@ -808,7 +811,7 @@ def cmd_join(args) -> int:
 
 def cmd_result(args) -> int:
     issue = load_object(args.issue)
-    listed = result(args.agent, args.root, args.base, issue, args.git_dir, args.out, args.answer_round)
+    listed = result(args.agent, args.root, args.base, issue, args.git_dir, args.out, args.answer_round, args.planned)
     count = len([p for p in listed.read_bytes().split(b"\0") if p])
     print(msg("result_ok", count=count, path=listed))
     return cc.PASS
@@ -880,6 +883,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(f"--{ARG_OUT}", type=Path, required=True)
     p.add_argument(f"--{ARG_ANSWER_ROUND.replace('_', '-')}", dest=ARG_ANSWER_ROUND, type=int, default=None,
                    help="the round of an answer: the commit names it, and no changed path is a result")
+    p.add_argument("--planned", default=None, help="a planned run: the path of the planned intent, which the commit holds")
     p = sub.add_parser(CMD_OUTCOME)
     p.add_argument(f"--{ARG_STATE}", required=True)
     p.add_argument(f"--{ARG_REASON}", default="")
