@@ -699,6 +699,7 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
 The script `tests/probe/reviewer_probe.py` tests the boundary: it starts Claude Code with the flags of the
 template and a local server in the place of the model, which answers with a fixed list of tool calls, and
 it fails when a case that must be refused passes, when a result holds a token, or when a file is written.
+Each run of the reviewer of the code in the template holds the same flags; the probe cannot run when they differ.
 In this repo the workflow `reviewer-boundary` runs it on each change of a reviewer workflow (decision E14).
 
 The script `evals/intent-review/run.py` measures the judgment of the reviewer: the test set of the intent
@@ -789,6 +790,22 @@ read: the review is open, a person decides`.
 The limit of the turns of the reviewer follows the size of the change: 40, and 2 more for each changed file
 outside `intents/` and `plans/`, at most 120. The step of the tier counts the files from git with
 `charter-review turns --changed <file>`; a fetched Charter without the command gives 40.
+
+Before the reviewer, a step with no token runs `charter-review diffs --base <ref> --out <folder>`. The diff
+of each changed file outside `intents/` and `plans/` goes to a file of its own, `001.diff` for the first path
+in the order of the paths, and the list `index.md` names the diff file, the path, and the count of the lines
+of each. The reviewer reads each file of the list with the Read tool, the tests and the scenarios of the
+product test too. With no list, from a fetched Charter without the command, it reads the change file by file
+with `git diff origin/<base>...HEAD -- <path>`, and never the whole change with one command.
+
+After the first run, a step reads the line `Files not read:` of its report with
+`charter-review code --report <file> --changed <file> --not-read <file>`. The option writes each path of the
+line that is a changed file outside `intents/` and `plans/`, one on each line. With one such path or more, the
+reviewer runs a second time in the same round, with the same flags and the same closed list of tools. It
+reads the diff file of each of these files and gives the whole report again. The report of the round is the
+one of the second read when its final answer holds the marker, else the one of the first read. One second
+read at most: a report of the second read that names files again is posted as it is, and the review stays
+open.
 
 The flag `review.code_blocks` ends the shadow period; the leader sets it with a change of the contract.
 Without it, or with `false`, the line blocks nothing. With `true`, the change request is not ready in five

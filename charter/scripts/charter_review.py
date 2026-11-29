@@ -25,13 +25,23 @@ Commands:
                                        line in FILE, and for no other intent.
   severity --report FILE               Print the highest open severity of the answers of FILE, with no check
                                        against a change.
-  code    --report FILE --changed FILE Read the line `Files not read:` of a report of the reviewer of the code. A
+  code    --report FILE --changed FILE [--not-read FILE]
+                                       Read the line `Files not read:` of a report of the reviewer of the code. A
                                        report with no such line before the severity line is not complete: exit 1,
                                        and FILE stays as it is. A changed file under intents/ or plans/ leaves the
                                        line. A path that is no changed file stays in it, so the review stays open;
-                                       a line of the output names each of the two.
+                                       a line of the output names each of the two. With --not-read, write to that
+                                       file each path of the line that is a changed file outside intents/ and
+                                       plans/, one on each line: an empty file for `none` and for a report that is
+                                       not complete.
   turns   --changed FILE               Print the limit of the turns of the reviewer of the code: 40, and 2 more for
                                        each changed file outside intents/ and plans/, at most 120.
+  diffs   --base REF --out DIR [--root DIR]
+                                       Write the diff of each changed file outside intents/ and plans/ against REF
+                                       to a file of its own in DIR, `001.diff` for the first path in the order of
+                                       the paths, and the list `index.md` with one line for each: the diff file,
+                                       the path, and the count of the lines of the diff. Make DIR when it is
+                                       missing; remove no other file of it. Print the count of the files.
 
 FILE of --changed holds the changed paths with a NUL character between them, as `git diff --name-only -z`
 writes them.
@@ -100,6 +110,9 @@ KEY_APPROVED, KEY_BY, KEY_DATE = cm.KEY_APPROVED, cm.KEY_BY, cm.KEY_DATE
 
 # The reviewer of the code: the limit of its turns follows the count of the changed files that it reviews.
 TURNS_BASE, TURNS_PER_FILE, TURNS_MAX = 40, 2, 120
+# The diff of each changed file that the reviewer of the code reviews, one file each, and the list of them.
+DIFF_NAME, DIFF_INDEX = "{number:03d}.diff", "index.md"
+DIFF_LINE = "- {name}: {path} ({count} lines)"
 
 MSG = {
     "git": "git could not list the change against {base}: {detail}",
@@ -139,6 +152,9 @@ MSG = {
     "not_reviewed": "{path}: a changed file under {intents} or {plans}, which this reviewer does not review, so it leaves the line `Files not read:`",
     "not_changed": "{path}: no changed file of the change request; it stays in the line `Files not read:`, and the review stays open",
     "no_changed": "no file of the changed paths: {path}",
+    "diff_title": "The diff of each changed file outside {intents} and {plans} against {base}, one file each, in the order of the paths.",
+    "diffs": "{count} diff files of the changed files in {out}",
+    "no_out": "the folder of the diff files cannot be written: {path}: {detail}",
 }
 
 
@@ -459,6 +475,42 @@ def changed_code(path: Path) -> list[str]:
     return [changed for changed in changed_all(path) if cg.is_code(changed)]
 
 
+def git_bytes(args: list[str], base: str, root: Path) -> bytes:
+    """The output of a git command, as bytes. A path goes to git as one argument, never through a shell, and git
+    reads it as a path and runs no program of the repo for a diff."""
+    try:
+        done = subprocess.run(["git", "--literal-pathspecs", *args], cwd=root, capture_output=True)
+    except OSError as error:
+        raise cc.CannotRun(msg("git", base=base, detail=error))
+    if done.returncode != 0:
+        raise cc.CannotRun(msg("git", base=base, detail=done.stderr.decode(errors="replace").strip()))
+    return done.stdout
+
+
+def changed_code_against(base: str, root: Path) -> list[str]:
+    """The changed paths against the base that the reviewer of the code reviews, in the order of the paths."""
+    names = git_bytes(["diff", "--name-only", "-z", f"{base}...HEAD"], base, root).decode(errors="surrogateescape")
+    return sorted(path for path in cg.changed_paths(names + cg.NUL)[0] if cg.is_code(path))
+
+
+def write_diffs(base: str, out: Path, root: Path) -> int:
+    """Write the diff of each changed file of code to a file of its own in the folder, and the list of them; the
+    count of the files."""
+    paths = changed_code_against(base, root)
+    lines = [msg("diff_title", intents=INTENTS_DIR, plans=PLANS_DIR, base=base)]
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        for number, path in enumerate(paths, start=1):
+            diff = git_bytes(["diff", "--no-color", "--no-ext-diff", "--no-textconv", f"{base}...HEAD", "--", path], base, root)
+            name = DIFF_NAME.format(number=number)
+            (out / name).write_bytes(diff)
+            lines.append(DIFF_LINE.format(name=name, path=path, count=diff.count(b"\n")))
+        (out / DIFF_INDEX).write_text("\n".join(lines) + "\n", errors="surrogateescape")
+    except OSError as error:
+        raise cc.CannotRun(msg("no_out", path=out, detail=error))
+    return len(paths)
+
+
 def turns(changed: list[str]) -> int:
     """The limit of the turns of the reviewer of the code for the changed files that it reviews."""
     return min(TURNS_BASE + TURNS_PER_FILE * len(changed), TURNS_MAX)
@@ -483,16 +535,33 @@ def code_report(report: str, changed: list[str]) -> tuple[str | None, list[str],
     return report[:line.start()] + new + report[line.end():], dropped, unknown
 
 
+def not_read(report: str | None, changed: list[str]) -> list[str]:
+    """The paths of the line of a report that are changed files outside intents/ and plans/; none for a report
+    with no line."""
+    paths = cg.unread_files(report) if report is not None else None
+    return [path for path in paths or [] if path in changed and cg.is_code(path)]
+
+
+def write_not_read(path: Path, report: str | None, changed: list[str]) -> None:
+    paths = not_read(report, changed)
+    try:
+        path.write_text("".join(f"{each}\n" for each in paths))
+    except OSError as error:
+        raise cc.CannotRun(msg("no_out", path=path, detail=error))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for name, needs in (("intents", ("base",)), ("before", ("base",)), ("close", ("report", "base")), ("severity", ("report",)),
-                        ("code", ("report", "changed")), ("turns", ("changed",))):
+                        ("code", ("report", "changed")), ("turns", ("changed",)), ("diffs", ("base", "out"))):
         command = sub.add_parser(name)
         for flag in needs:
             command.add_argument(f"--{flag}", required=True)
         if name in ("before", "close"):
             command.add_argument("--done", default=None, help="the file of the done lines, from charter_milestone.py done")
+        if name == "code":
+            command.add_argument("--not-read", default=None, help="the file of the paths of the line that are changed files of code")
         command.add_argument("--root", default=".")
     args = parser.parse_args(argv)
     root = Path(args.root)
@@ -507,6 +576,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "turns":
             print(turns(changed_code(Path(args.changed))))
             return 0
+        if args.command == "diffs":
+            print(msg("diffs", count=write_diffs(args.base, Path(args.out), root), out=args.out))
+            return 0
         path = Path(args.report)
         if not path.is_file():
             raise cc.CannotRun(msg("no_report", path=path))
@@ -515,7 +587,10 @@ def main(argv: list[str] | None = None) -> int:
             print(SEVERITY_FORM.format(severity=severity_of(report)))
             return 0
         if args.command == "code":
-            text, dropped, unknown = code_report(report, changed_all(Path(args.changed)))
+            changed_files = changed_all(Path(args.changed))
+            text, dropped, unknown = code_report(report, changed_files)
+            if args.not_read:
+                write_not_read(Path(args.not_read), text, changed_files)
             if text is None:
                 print("\n".join([msg("no_unread_line"), msg("not_complete")]))
                 return 1

@@ -107,7 +107,12 @@ def cases(temp: str) -> list:
 
 
 def flags(temp: str) -> list:
-    text = TEMPLATE.read_text()
+    """The flags of the reviewer in the template. Each run of the reviewer there, the first run and the second
+    read, holds the same flags, so the probe of one is the probe of each."""
+    found = re.findall(r"^          claude_args: >-\n((?:            .*\n)+)", TEMPLATE.read_text(), re.M)
+    if not found or any(each != found[0] for each in found):
+        raise SystemExit(f"cannot run: the runs of the reviewer in {TEMPLATE.name} do not hold the same flags")
+    text = found[0]
     args = ["--permission-mode", re.search(r"--permission-mode (\S+)", text).group(1)]
     for name in ("allowedTools", "disallowedTools"):
         value = re.search(rf'--{name} "([^"]+)"', text).group(1)

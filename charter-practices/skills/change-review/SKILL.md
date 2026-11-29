@@ -4,9 +4,9 @@ description: Reviews the code of a change request against its intent and its pla
 ---
 # Change review
 
-You are not the author. Read, in this order: the diff of the change request; the linked issue and its line `Intent:`;
-that intent and its plan `plans/<part>.md`; the results of the checks; `docs/product.md` for the terms. Read the diff of
-each changed file before the report. Run no code of the change request. Change no file. Approve nothing, block nothing.
+You are not the author. Read, in this order: each file of the list of the diff files, or the diff of each changed file when the run gives no list; the linked issue and its line
+`Intent:`; that intent and its plan `plans/<part>.md`; the results of the checks; `docs/product.md` for the terms. Run no code of the change request. Change no file. Approve nothing,
+block nothing. Read the diff of each changed file before the report, the tests and the scenarios of the product test too, file by file, and never the whole change with one command.
 
 ## The checklist
 - An acceptance check of the intent that the change does not meet.
@@ -33,7 +33,7 @@ report, read the line `Commit:` of the newest earlier report, run `git diff <tha
 the findings from that diff; under the line `Commit:` comes the section "Changed since the last report": each changed
 file with its changed lines in a few words. Then one table with one row per item of the checklist: the item, the finding
 in one sentence or "no finding". Then at most five findings in detail, by severity: the severity, the file and the line,
-the fault, the proposed correction. No praise. Under 700 words. The report is a new comment on the change request at each run; change no
-earlier comment. Before the last line: `Files not read: none`, or `Files not read: <path>, <path>` with each changed file whose diff you did
-not read. After the first report, read each file that this line of the newest earlier report names, or name it again. The last line, exactly
-in this form, with the highest severity of the open findings: `Highest open severity: blocker|high|medium|low|none`.
+the fault, the proposed correction. No praise. Under 700 words. The report is a new comment on the change request at each run; change no earlier comment.
+The report covers each file of the list of the diff files, the tests and the scenarios of the product test too, read file by file and never as the whole change with one command.
+Before the last line: `Files not read: none`, or `Files not read: <path>, <path>` with each changed file whose diff you did not read. After the first report, read each file that
+this line of the newest earlier report names, or name it again. The last line, exactly in this form, with the highest severity of the open findings: `Highest open severity: blocker|high|medium|low|none`.

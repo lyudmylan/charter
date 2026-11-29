@@ -372,7 +372,7 @@ class Workflow(Temp):
                 posted.unlink(missing_ok=True)
                 code, out = self.run_step(run_block(FILES["this workflow"], POST_STEP), self.dir,
                                           {"PATH": f"{bin_dir}:{os.environ['PATH']}", "RUNNER_TEMP": str(runner), "PR_NUMBER": "7",
-                                           "EXECUTION_FILE": str(execution), "POSTED": str(posted)})
+                                           "FIRST_FILE": str(execution), "POSTED": str(posted)})
                 self.assertEqual(code, 0, out)
                 if expected is None:
                     self.assertFalse(posted.exists(), out)
