@@ -77,6 +77,8 @@ SMALL_ANSWERS = "Corrected: the name: renamed\nMoved: the log has no time\n"
 UNREAD_FACTS = {**FACTS, "head_commit": HEAD, "code_review_reports": ["low"], "code_review_commit": HEAD}
 UNREAD_REPORT = ("<!-- charter-code-review -->\nCommit: " + HEAD + "\n\n| item | finding |\n\n"
                  f"Files not read: {APP}, src/gone.py\n\nHighest open severity: low\n")
+# The diff of each file: a change of three files, and the diff file of each one in the order of the paths.
+DIFF_FILES = {"src/list.py": "items = []\n", "src/sort.py": "order = 1\n", "tests/test_list.py": "checked = True\n"}
 # The merge by tier: a ready change request of the planned run of issue 1, whose reviewers closed at `low` on the
 # head commit, in a contract with the approver `agent` in the low tier and the flag `review.code_blocks` true.
 MERGE_CONTRACT = "agent.toml"
@@ -195,6 +197,8 @@ def steps(repo: Path, work: Path) -> bool:
     if not small_points(repo, work):
         return False
     if not files_not_read(repo, work):
+        return False
+    if not diff_of_each_file(repo, work):
         return False
     if not merge_by_tier(repo, work):
         return False
@@ -332,6 +336,26 @@ def files_not_read(repo: Path, work: Path) -> bool:
     facts.write_text(json.dumps({**UNREAD_FACTS, "code_review_unread": []}))
     return step("files not read, none", command("charter-gate", *verdict, cwd=repo), 0,
                 "code review: round 1 of 3, highest open severity low: the loop is closed", absent=("not read",))
+
+
+def diff_of_each_file(repo: Path, work: Path) -> bool:
+    """The scenario "diff of each file": in the repo of the setup, for a change of three files against the commit
+    before it, the review script writes one diff file for each, and the list names each one with its path."""
+    subprocess.run(["git", "-C", str(repo), "branch", "diff-base"], check=True, capture_output=True)
+    for path, text in DIFF_FILES.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+    for args in (["add", *DIFF_FILES], ["commit", "-q", "-m", "three files"]):
+        subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
+    out = work / "diff"
+    if not step("diff of each file, the command", command("charter-review", "diffs", "--base", "diff-base", "--out", str(out),
+                                                           cwd=repo), 0, f"3 diff files of the changed files in {out}"):
+        return False
+    lines = [f"- {number:03d}.diff: {path} (" for number, path in enumerate(sorted(DIFF_FILES), start=1)]
+    if not step("diff of each file, the list", file(out / "index.md"), 0, *lines):
+        return False
+    return step("diff of each file, the diff files", file(out / "003.diff"), 0, "+++ b/tests/test_list.py", "+checked = True",
+                absent=("src/list.py",))
 
 
 def merge_by_tier(repo: Path, work: Path) -> bool:
