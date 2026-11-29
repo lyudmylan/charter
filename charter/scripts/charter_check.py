@@ -709,8 +709,8 @@ def read_milestone(text: str) -> tuple[str, list[WorkItem], list[str]]:
         if heading:
             item, continues = WorkItem(int(heading.group(1)), heading.group(2).strip()), False
             items.append(item)
-        elif HEADING.match(line):
-            if len(HEADING.match(line).group(1)) == 3:
+        elif heading := HEADING.match(line):
+            if len(heading.group(1)) == 3:
                 problems.append(msg("plan_bad_heading", line=number))
             item, continues = None, False
         elif not line:

@@ -100,8 +100,8 @@ jobs:
             --allowedTools "Read(./**),Read(/${{ runner.temp }}/charter/**),Read(/${{ runner.temp }}/review/**),Glob(./**),Grep(./**),Bash(git diff:*),Bash(git log:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*)"
             --disallowedTools "Read(//proc/**),Read(./.git/**),Bash(git diff*--ou*),Bash(git log*--ou*),Bash(git diff*--no-i*)"
       # The report is the final answer of the reviewer. This step posts it, so the reviewer needs no command
-      # that writes to the code host. It takes the text from the marker line on; with no marker it posts nothing,
-      # and the next step fails the run.
+      # that writes to the code host. It takes the text from the first marker on, also when a sentence stands
+      # before it on the line; with no marker it posts nothing, and the next step fails the run.
       - name: Post the report of the reviewer
         if: always()
         env:
@@ -115,11 +115,12 @@ jobs:
             exit 0
           fi
           jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$EXECUTION_FILE" \
-            | sed -n '/^<!-- charter-code-review -->/,$p' > "$RUNNER_TEMP/review/report.md"
+            | sed -n '/<!-- charter-code-review -->/,$p' | sed '1s/^.*<!-- charter-code-review -->/<!-- charter-code-review -->/' \
+            > "$RUNNER_TEMP/review/report.md"
           if [ -s "$RUNNER_TEMP/review/report.md" ]; then
             gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/review/report.md"
           else
-            echo "the final answer of the reviewer holds no report: no line starts with the marker"
+            echo "the final answer of the reviewer holds no report: it holds no marker"
           fi
       - name: The run fails when the reviewer posted no report
         if: always()
