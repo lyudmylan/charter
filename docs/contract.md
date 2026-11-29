@@ -46,7 +46,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `limits.refusals` | limit | Refusals in sequence before the agent stops |
 | `review.threshold` | choice | `blocker`, `high`, `medium`, or `low`: the lowest severity of a finding that keeps the review loop open. Without a value: `medium` |
 | `review.code_blocks` | flag | An open finding of the reviewer of the code makes the change request not ready. Without it, or with `false`: the shadow period, the verdict prints the state of the code review and blocks nothing. Needs the version 0.3.10 of the core |
-| `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization sets the value for its repos, and a repo can move it toward `person` |
+| `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization source can set the value for its repos, and a repo can move it toward `person`. When the organization sets none, the contract of the repo holds the line |
 | `build.plan_before_code` | flag | Each work item has its plan, `plans/<part>.md`, before the code; the verdict checks that it exists |
 | `tiers.<tier>.paths` | set | Path patterns of the files in the tier |
 | `tiers.<tier>.review` | choice | `light` or `deep` |
@@ -62,7 +62,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `checks.quality` | set | Commands that must pass before a push. They run on the code of the change. |
 | `checks.product` | set | The product test: the commands that start the product and test it from the outside, as a user or a caller meets it. The gate `product` runs them. Needs the version 0.3.15 of the core |
 | `checks.no_product_reason` | text | Why the repo has no product test yet. A contract that declares code paths has a command in `checks.product` or this reason, not both. Needs the version 0.3.15 of the core |
-| `checks.test_paths` | set | Path patterns of the tests. The verdict does not merge a change that removes or renames a file under one of them, or deletes a line of one: see "The merge by the verdict". Without a value: `tests/**`, `test/**`, `**/tests/**`, `**/test/**`, `**/__tests__/**`, `**/test_*`, `**/*_test.*`, `**/*.test.*`, `**/*.spec.*`. Needs the version 0.3.29 of the core |
+| `checks.test_paths` | set | Path patterns of the tests. The verdict does not merge a change that removes or renames a file under one of them, or deletes a line of one: see "The merge by the verdict". Without a value: `tests/**`, `test/**`, `**/tests/**`, `**/test/**`, `**/__tests__/**`, `**/test_*`, `**/*_test.*`, `**/*.test.*`, `**/*.spec.*`, `**/tests.py`, `**/test.py`. Needs the version 0.3.29 of the core |
 | `charter.version` | text | The version of the core plugin of Charter that the repo uses; the workflows fetch Charter at the tag `charter--v<version>` |
 | `tools.issue_tracker`, `tools.code_host`, `tools.ci` | text | The tools of the repo |
 | `roles.leader`, `roles.team_lead`, `roles.engineer`, `roles.agent` | text | Who holds a role |
@@ -472,7 +472,8 @@ When the planner of an answer gives no whole intent (its file is missing, is no 
 `## Goal` or no line `## Acceptance checks`), the intent of before stays, and the developer answers. The
 answers of the planner are left out, and one line takes their place: `For a person: the intent: the planner
 gave no whole intent (<the reason>), so the intent of before stays`. The log of the step shows the first
-lines of a file with a wrong form. A first run whose planner gives no whole intent ends as blocked.
+lines of a file with a wrong form. Each shown line stands after a fixed start, so that no line is a command
+of the workflow log. A first run whose planner gives no whole intent ends as blocked.
 
 The intent of a planned run gives no tier by its path when the conditions of "The tier of a change request"
 hold, so the change request takes the tier of its other files. In a tier whose approver is `agent` the
@@ -993,7 +994,7 @@ the files.
 charter-update [--target DIR] [--check] [--old-templates DIR]
 ```
 
-- A file that holds no content of the repo gets the text of the new version: the five workflows and the
+- A file that holds no content of the repo gets the text of the new version: the six workflows and the
   templates of an intent and of a plan. The block of the toolchain stays as the repo has it.
 - The command fetches the templates of the version that the contract names, at its tag, and compares each
   such file with them. A file that is the text of the old version is updated with no more words. For a file
@@ -1001,11 +1002,19 @@ charter-update [--target DIR] [--check] [--old-templates DIR]
   that the person puts them back where they still fit. When the old version cannot be fetched, each
   changed file is named as not compared.
 - A file that holds content of the repo is not changed. In the contract only the version line moves. The
-  command names each field that the contract template of the new version adds, and each rule that its
-  rules file cites and the rules file of the repo does not.
+  command names each field that the contract template of the new version adds, and each optional field
+  that the schema of the new version adds, with the note of the schema. It names no field that the contract
+  of the repo holds. It names each paragraph of the rules template of the new version that the rules
+  template of the old version and the rules file of the repo do not hold, with its text. A paragraph is a
+  block of lines between empty lines, and each item of a list is a paragraph of its own.
+- A field that the old version does not know goes into the contract in a change request after the update.
+  The verdict of the update runs with the scripts of the old version, and they refuse a field that they do
+  not know. The command says so in one line.
 - `--check` prints the same lines and writes no file.
 - `--old-templates DIR` gives the folder `charter/templates` of the old version, and the command fetches
-  nothing. It serves a computer with no network, and the tests.
+  nothing. It serves a computer with no network, and the tests. The schema of the old version is read next
+  to it, in `../schema/contract.toml`. When that file is not there, the command says so in one line, and it
+  compares the fields of the contract template alone.
 
 The command refuses a contract that names a newer version than the installed Charter, and a contract
 whose version line it cannot change. A refusal comes before the first write, so a refused update changes
