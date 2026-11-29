@@ -50,7 +50,7 @@ adopter showed are gone.
 ## Out of scope
 
 - A run of the workflow `verdict` that starts while the job `tests` is not finished, and ends as failed.
-  It has its own work item.
+  It has its own work item, #172.
 - The points of #160 that begin with the number of a change request. A later change request takes them.
 - A change of the contract of a repo or of its rules file by the command. It names, and a person changes.
 - A scenario of the product test: the change moves no command of `charter/bin` that the product test runs
