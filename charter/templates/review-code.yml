@@ -166,6 +166,9 @@ jobs:
                 echo "- $FILE: no diff file; read it with git diff origin/$BASE_REF...HEAD -- $FILE" >> "$RUNNER_TEMP/review/not-read.md"
               fi
             done < "$RUNNER_TEMP/review/not-read.txt"
+            # The second read writes its record at the place of this one. The record of the first read moves away, so
+            # that a record at that place after the second read is the one of the second read.
+            mv "$EXECUTION_FILE" "$RUNNER_TEMP/review/first-record.json"
             echo "the first report names $(wc -l < "$RUNNER_TEMP/review/not-read.txt" | tr -d ' ') changed files as not read: a second read starts"
           else
             echo "no second read: the first report names no changed file as not read, or it is not complete"
@@ -217,8 +220,9 @@ jobs:
           SECOND_FILE: ${{ steps.second.outputs.execution_file }}
         run: |
           mkdir -p "$RUNNER_TEMP/review"
-          # The second read can write its record at the place of the record of the first read. So the report of the
-          # first read comes from the file that the step before saved, when that step left one.
+          # The second read writes its record at the place of the record of the first read, and the step before
+          # moved that record away. So a record at that place is the one of the second read, and the report of the
+          # first read comes from the file that the step before saved.
           if [ -n "$SECOND_FILE" ] && [ -f "$SECOND_FILE" ] \
             && jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$SECOND_FILE" 2>/dev/null \
               | grep -q -- "<!-- charter-code-review -->"; then

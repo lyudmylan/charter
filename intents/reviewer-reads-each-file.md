@@ -28,8 +28,8 @@ read, the reviewer reads those files in a second read of the same run.
   `Files not read:`, and the line of the severity.
 - The report of the round. The step that posts takes the report of the second read when the second read
   ran and its final answer holds the marker; else the report of the first read, from the file that the
-  step after the first read saved, because the record of a second read can stand at the place of the
-  record of the first one. One second read at most:
+  step after the first read saved. The second read writes its record at the place of the record of the
+  first one, so the step after the first read moves that record away before a second read starts. One second read at most:
   a report of the second read that names files again is posted as it is, and the review stays open.
 - `docs/contract.md`, the section on the reviewer of the code, `docs/product.md`, and one row in
   `docs/decisions.md`. Both manifests: 0.3.30.

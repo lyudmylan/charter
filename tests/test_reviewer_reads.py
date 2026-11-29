@@ -235,6 +235,9 @@ class Workflow(Temp):
         self.assertEqual(code, 0, out)
         self.assertEqual(outputs, {"second": "true"}, out)
         self.assertIn("a second read starts", out)
+        # The record of the first read moves away: a record at its place after the second read is of the second read.
+        self.assertFalse((self.dir / "first.json").exists())
+        self.assertIn("Here it is.", (runner / "review" / "first-record.json").read_text())
         self.assertEqual((runner / "review" / "first-report.md").read_text().rstrip("\n"), text.rstrip("\n"))
         self.assertEqual((runner / "review" / "not-read.txt").read_text(), "tests/test_a.py\nsrc/b.py\n")
         self.assertEqual((runner / "review" / "not-read.md").read_text(),
@@ -259,6 +262,9 @@ class Workflow(Temp):
                 self.assertEqual(outputs, {"second": "false"}, out)
                 self.assertFalse((runner / "review" / "not-read.md").exists(), out)
                 self.assertIn("no second read", out)
+                # With no second read the record of the first read stays at its place.
+                self.assertFalse((runner / "review" / "first-record.json").exists())
+                self.assertEqual((self.dir / "first.json").exists(), record is not None)
 
     @unittest.skipUnless(shutil.which("jq"), "jq is not on this computer; the runner of the host has it")
     def test_the_report_of_the_second_read_is_posted(self):
