@@ -249,7 +249,8 @@ The steps, in this order:
 1. The checkout of the main branch, with no credential left in the folder. The scripts of Charter and the
    contract of the main branch are copied outside the folder.
 2. `ready`: the issue is open, it names exactly one intent with the line `Intent: intents/<part>.md`, and
-   that intent is a file of the main branch. Else the run ends as blocked, with the reason on the issue.
+   that intent is a file of the main branch. An issue that names no intent is a planned run, as the section
+   below says. Else the run ends as blocked, with the reason on the issue.
 3. The toolchain block of the repo, with the steps of the block of `tests`.
 4. The sandbox of Linux and Claude Code, at the version that the workflow names. The machine is the image
    `ubuntu-24.04`, by its name: on Ubuntu 26.04 the sandbox of Claude Code starts no command.
@@ -347,6 +348,60 @@ charter-run outcome --state answered|blocked --agent agent.json --url URL --answ
 The push starts the reviewers again, and their reports start the next decision. The loop ends when no
 report is open at the threshold, or at the limit of the contract, or when the stop switch is off. A script
 counts the rounds from the reports of the reviewers; the agent does not.
+
+### A planned run
+
+A run on an open issue that names no intent is a planned run. Two agents work in it, one after the other,
+under the same settings of the boundary: the planner writes the intent of the work item, and the developer
+builds it. The title of the issue is the "done" line of the work item. Code fixes the path of the intent
+from the number of the issue, `intents/work-item-<number>.md`, so that the path is known before the planner
+starts. `ready` prints `planned=true` for such an issue, and also for an issue that names the intent of its
+own number while that intent is no file of the main branch: a planned work item.
+
+```
+charter-run brief   --role planner --issue issue.json --intent intents/work-item-<number>.md --out brief.md
+charter-run planned --root . --git-dir <copy> --intent intents/work-item-<number>.md --out <folder> [--answers-out FILE] [--agent planner.json]
+charter-gate boundary --contract charter.toml --changed <file> --root . --planned intents/work-item-<number>.md --planned-copy <folder>/intent.md
+charter-run text    --number <number> --request change-request.md --issue issue.json --planned
+charter-run link    --issue issue.json
+```
+
+1. The step that opens the branch of the run makes the copy of `.git` once, before the first agent.
+2. The planner reads the instruction file, the product document, the template of an intent, and one or two
+   older intents. It writes the intent to one file of the folder of the run, `.charter-run/intent.md`, and
+   changes no other file. The folder `intents/` stays closed to both agents.
+3. `planned` takes that file. A file that is missing, that is no regular file, or that has no line
+   `## Goal` or no line `## Acceptance checks`, a reason of the planner in `.charter-run/blocked.md`, or a
+   planner that ended in an error ends the run as blocked, with the reason. The script puts the folder back
+   to its state before the planner: a copy of the copy of `.git` replaces the `.git` of the folder, each
+   tracked file goes back, and each untracked file that git does not ignore goes. A file that git ignores,
+   such as an installed dependency, stays. Then it puts the intent at its path and keeps a copy of it.
+4. The developer gets the brief of a run, with the path of the planned intent.
+5. `charter-gate boundary` with `--planned` and `--planned-copy`: the planned intent passes when its file is
+   a regular file with the bytes of the copy. Another content, a link, or no file fails. Each other path
+   under `boundary.no_write` fails as before.
+6. The text of the change request begins with the closing line, then the line
+   `Done: <the title of the issue>`, then the section `## For the leader` of the developer, in at most 120
+   words: each acceptance check with its result, and what the leader must look at. The rest of the text
+   follows. A text with no such section gets the line `Done:` alone. The brief of each run asks for the
+   section.
+7. After the change request is published, the step of the outcome adds the line
+   `Intent: intents/work-item-<number>.md` at the end of the text of the issue, after one blank line, so that
+   the verdict and the reviewers find the intent. It changes no other character of the issue.
+8. The block of the run and the outcome count both agents: each of the turns, the duration, and the cost is
+   the sum over the results of the planner and of the developer.
+
+An answer on a planned work item: when the newest report of the reviewer of intents is at the threshold or
+above, or has no severity line, the planner answers first. Its brief holds the intent path, that one report,
+and the issue. It writes the whole corrected intent to `.charter-run/intent.md`, and one line for each
+finding to `.charter-run/answers.md`, in the forms of an answer. `planned` puts the corrected intent at its
+path. Then the developer answers as before; its brief says that the planner corrected the intent, and it
+brings the plan, the code, and the tests in line with the intent. The lines of the planner come first in the
+answers of the run. Below the threshold no planner works, and a change of the planned intent fails the gate
+as a closed path.
+
+A change request of a planned run holds a file under `intents/`, so it is in the high tier, and the leader
+merges it. One merge approves the intent, the plan, and the code.
 
 ## The record of a run
 

@@ -9,6 +9,10 @@
 # `run/<number>`, when the contract lets the factory start it, or when a person names the change request.
 # The agent of an answer works on the branch of the run, under the same settings, and a script pushes its
 # commit to that branch.
+# A planned run: an issue that names no intent. A first agent, the planner, writes the intent to one file of
+# the folder of the run; a script puts it at its path and puts the folder back; then a second agent, the
+# developer, builds to it. In an answer on a planned work item the planner answers the reviewer of intents
+# first, when its newest report is at the threshold or above.
 # The scripts come from the main branch, in a git worktree outside the folder of the agent.
 name: run
 
@@ -138,30 +142,10 @@ jobs:
           python3 "$CHARTER_SCRIPTS/charter_check.py" boundary charter.toml > "$RUN/settings.json"
           rm -rf "${S[3]}"
 
-      - name: Write the brief
+      # The copy of .git is made once, before the first agent of the run starts. An answer works on the branch
+      # of the run, which an earlier step fetched.
+      - name: Open the branch of the run
         env:
-          INTENT: ${{ steps.ready.outputs.intent }}
-          ANSWER: ${{ needs.decide.outputs.start }}
-          THRESHOLD: ${{ needs.decide.outputs.threshold }}
-        run: |
-          RUN="$RUNNER_TEMP/run"
-          if [ "${ANSWER:-}" = "true" ]; then
-            python3 "$CHARTER_SCRIPTS/charter_run.py" brief --issue "$RUN/issue.json" --intent "$INTENT" \
-              --reports "$RUN/comments.json" --threshold "$THRESHOLD" --out "$RUN/brief.md"
-          else
-            python3 "$CHARTER_SCRIPTS/charter_run.py" brief --issue "$RUN/issue.json" --intent "$INTENT" --out "$RUN/brief.md"
-          fi
-
-      # The one secret of this step is the token of the model. The settings reach Claude Code as text, so the
-      # agent cannot change them. The command names no allowed tool: such a list opens a tool for every path,
-      # and the settings keep the file tools inside this folder. The copy of .git, made before the agent starts, replaces the .git of the
-      # folder after it. An answer works on the branch of the run, which an earlier step fetched.
-      - name: Run the agent
-        id: agent
-        continue-on-error: true
-        timeout-minutes: 90
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           BRANCH: ${{ steps.ready.outputs.branch }}
           ANSWER: ${{ needs.decide.outputs.start }}
         run: |
@@ -173,13 +157,101 @@ jobs:
           fi
           git rev-parse HEAD > "$RUN/base"
           cp -a .git "$RUN/git"
+
+      # A planned run. The script decides whether the planner works: always in a first run, and in an answer
+      # only when the newest report of the reviewer of intents is at the threshold or above.
+      - name: Write the brief of the planner
+        id: planner_brief
+        if: steps.ready.outputs.planned == 'true'
+        env:
+          INTENT: ${{ steps.ready.outputs.intent }}
+          ANSWER: ${{ needs.decide.outputs.start }}
+          THRESHOLD: ${{ needs.decide.outputs.threshold }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          if [ "${ANSWER:-}" = "true" ]; then
+            python3 "$CHARTER_SCRIPTS/charter_run.py" brief --role planner --issue "$RUN/issue.json" --intent "$INTENT" \
+              --reports "$RUN/comments.json" --threshold "$THRESHOLD" --out "$RUN/planner-brief.md" > "$RUN/planner.txt"
+          else
+            python3 "$CHARTER_SCRIPTS/charter_run.py" brief --role planner --issue "$RUN/issue.json" --intent "$INTENT" \
+              --out "$RUN/planner-brief.md" > "$RUN/planner.txt"
+          fi
+          cat "$RUN/planner.txt"
+          cat "$RUN/planner.txt" >> "$GITHUB_OUTPUT"
+
+      # The planner works as the developer does: the token of the model is its one secret, and the settings of
+      # the boundary reach Claude Code as text. It writes one file of the folder of the run.
+      - name: Run the planner
+        id: planner
+        if: steps.planner_brief.outputs.planner == 'true'
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          SETTINGS=$(cat "$RUN/settings.json")
+          claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-brief.md" > "$RUN/planner.json"
+
+      # A copy of the copy of .git replaces the .git of the folder, and the folder goes back to its state before
+      # the planner. Then the script puts the intent at its path. The copy of .git stays for the step `result`.
+      - name: Take the intent of the planner
+        id: planned
+        if: steps.planner_brief.outputs.planner == 'true'
+        env:
+          INTENT: ${{ steps.ready.outputs.intent }}
+          ANSWER: ${{ needs.decide.outputs.start }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          ANSWERS=()
+          if [ "${ANSWER:-}" = "true" ]; then ANSWERS=(--answers-out "$RUN/planner-answers.md"); fi
+          if ! python3 "$CHARTER_SCRIPTS/charter_run.py" planned --root . --git-dir "$RUN/git" --intent "$INTENT" \
+            --out "$RUN/planned" --agent "$RUN/planner.json" "${ANSWERS[@]}" > "$RUN/planned.txt"; then
+            cp "$RUN/planned.txt" "$RUN/reason"
+            cat "$RUN/planned.txt"
+            exit 1
+          fi
+          cat "$RUN/planned.txt"
+
+      - name: Write the brief
+        env:
+          INTENT: ${{ steps.ready.outputs.intent }}
+          ANSWER: ${{ needs.decide.outputs.start }}
+          THRESHOLD: ${{ needs.decide.outputs.threshold }}
+          PLANNER: ${{ steps.planner_brief.outputs.planner }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          if [ "${ANSWER:-}" = "true" ]; then
+            CORRECTED=()
+            if [ "${PLANNER:-}" = "true" ]; then CORRECTED=(--corrected); fi
+            python3 "$CHARTER_SCRIPTS/charter_run.py" brief --issue "$RUN/issue.json" --intent "$INTENT" \
+              --reports "$RUN/comments.json" --threshold "$THRESHOLD" --out "$RUN/brief.md" "${CORRECTED[@]}"
+          else
+            python3 "$CHARTER_SCRIPTS/charter_run.py" brief --issue "$RUN/issue.json" --intent "$INTENT" --out "$RUN/brief.md"
+          fi
+
+      # The one secret of this step is the token of the model. The settings reach Claude Code as text, so the
+      # agent cannot change them. The command names no allowed tool: such a list opens a tool for every path,
+      # and the settings keep the file tools inside this folder. The copy of .git, made before the first agent
+      # starts, replaces the .git of the folder after it.
+      - name: Run the agent
+        id: agent
+        continue-on-error: true
+        timeout-minutes: 90
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
           SETTINGS=$(cat "$RUN/settings.json")
           claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/brief.md" > "$RUN/agent.json"
 
+      # In an answer of the planner, its answer lines come before the lines of the developer.
       - name: Take the result of the agent
         id: result
         env:
           ANSWER_ROUND: ${{ needs.decide.outputs.round }}
+          ANSWER: ${{ needs.decide.outputs.start }}
+          PLANNER: ${{ steps.planner_brief.outputs.planner }}
         run: |
           RUN="$RUNNER_TEMP/run"
           BASE=$(cat "$RUN/base")
@@ -190,12 +262,18 @@ jobs:
             exit 1
           fi
           cat "$RUN/result.txt"
+          if [ "${ANSWER:-}" = "true" ] && [ "${PLANNER:-}" = "true" ]; then
+            python3 "$CHARTER_SCRIPTS/charter_run.py" join --first "$RUN/planner-answers.md" --into "$RUN/out/agent/answers.md"
+          fi
 
-      # The gate reads the contract with its organization source, so the source is fetched again here.
+      # The gate reads the contract with its organization source, so the source is fetched again here. When a
+      # planner worked in this run, the planned intent passes only with the text that the script put there.
       - name: Check the result against the boundary
         id: gate
         env:
           CHARTER_ORG_TOKEN: ${{ secrets.CHARTER_ORG_TOKEN }}
+          INTENT: ${{ steps.ready.outputs.intent }}
+          PLANNER: ${{ steps.planner_brief.outputs.planner }}
         run: |
           RUN="$RUNNER_TEMP/run"
           SOURCE=$(python3 "$CHARTER_SCRIPTS/charter_check.py" source "$RUN/charter.toml") || { echo "$SOURCE" | tee "$RUN/reason"; exit 2; }
@@ -203,7 +281,10 @@ jobs:
           rm -rf "${S[3]}"
           git -c core.hooksPath=/dev/null clone --quiet "${S[0]/https:\/\//https://x-access-token:${CHARTER_ORG_TOKEN}@}" "${S[3]}"
           git -c core.hooksPath=/dev/null -C "${S[3]}" remote set-url origin "${S[0]}"
-          if ! python3 "$CHARTER_SCRIPTS/charter_gate.py" boundary --contract "$RUN/charter.toml" --changed "$RUN/out/changed" > "$RUN/gate.txt"; then
+          PLANNED=()
+          if [ "${PLANNER:-}" = "true" ]; then PLANNED=(--root . --planned "$INTENT" --planned-copy "$RUN/planned/intent.md"); fi
+          if ! python3 "$CHARTER_SCRIPTS/charter_gate.py" boundary --contract "$RUN/charter.toml" --changed "$RUN/out/changed" \
+            "${PLANNED[@]}" > "$RUN/gate.txt"; then
             cp "$RUN/gate.txt" "$RUN/reason"
             cat "$RUN/gate.txt"
             exit 1
@@ -212,7 +293,8 @@ jobs:
 
       # The secret CHARTER_RUN_TOKEN is a token that a person creates: a change request that the token of the
       # workflow opens starts no workflow on the code host. After the push, the block of the run, with the commit
-      # that was pushed, goes at the end of the text of the change request.
+      # that was pushed, goes at the end of the text of the change request. In a planned run the text begins
+      # with the line `Done:` and the section for the leader, and the block counts both agents.
       - name: Publish the change request
         id: publish
         if: success() && steps.result.outcome == 'success' && steps.gate.outcome == 'success' && needs.decide.outputs.start != 'true'
@@ -221,6 +303,7 @@ jobs:
           ISSUE: ${{ steps.ready.outputs.number }}
           BRANCH: ${{ steps.ready.outputs.branch }}
           MAIN: ${{ github.event.repository.default_branch }}
+          PLANNED: ${{ steps.ready.outputs.planned }}
         run: |
           RUN="$RUNNER_TEMP/run"
           if [ -z "$GH_TOKEN" ]; then
@@ -228,11 +311,13 @@ jobs:
             exit 1
           fi
           TITLE=$(gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title --jq .title)
-          python3 "$CHARTER_SCRIPTS/charter_run.py" text --number "$ISSUE" --request "$RUN/out/agent/change-request.md" > "$RUN/body.md"
+          DONE=()
+          if [ "${PLANNED:-}" = "true" ]; then DONE=(--issue "$RUN/issue.json" --planned); fi
+          python3 "$CHARTER_SCRIPTS/charter_run.py" text --number "$ISSUE" --request "$RUN/out/agent/change-request.md" "${DONE[@]}" > "$RUN/body.md"
           gh auth setup-git
           git -c core.hooksPath=/dev/null push --quiet origin "HEAD:refs/heads/$BRANCH"
           if COMMIT=$(git -c core.hooksPath=/dev/null rev-parse HEAD) \
-            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --commit "$COMMIT" > "$RUN/block.md"; then
+            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --commit "$COMMIT" > "$RUN/block.md"; then
             echo >> "$RUN/body.md"
             cat "$RUN/block.md" >> "$RUN/body.md"
           else
@@ -267,7 +352,7 @@ jobs:
           gh auth setup-git
           git -c core.hooksPath=/dev/null push --quiet origin "HEAD:refs/heads/$BRANCH"
           if COMMIT=$(git -c core.hooksPath=/dev/null rev-parse HEAD) \
-            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --commit "$COMMIT" > "$RUN/block.md"; then
+            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --commit "$COMMIT" > "$RUN/block.md"; then
             echo >> "$RUN/body.md"
             cat "$RUN/block.md" >> "$RUN/body.md"
           else
@@ -279,7 +364,8 @@ jobs:
 
       # The outcome of a run goes on the issue. The outcome of an answer goes on the change request, and it
       # names the head commit whose reports the agent answered, so that the factory starts no second answer
-      # for the same commit.
+      # for the same commit. After a published planned run, the issue gets the line `Intent:` of its intent,
+      # so that the verdict and the reviewers find it; no other line of the issue changes.
       - name: Write the outcome on the issue
         if: always()
         env:
@@ -289,6 +375,7 @@ jobs:
           ANSWER: ${{ needs.decide.outputs.start }}
           CHANGE_REQUEST: ${{ needs.decide.outputs.number }}
           ANSWER_COMMIT: ${{ needs.decide.outputs.commit }}
+          PLANNED: ${{ steps.ready.outputs.planned }}
         run: |
           RUN="$RUNNER_TEMP/run"
           mkdir -p "$RUN"
@@ -303,7 +390,7 @@ jobs:
             if [ -n "$URL" ]; then STATE=answered; fi
           fi
           if ! python3 "$CHARTER_SCRIPTS/charter_run.py" outcome --state "$STATE" --reason="$REASON" \
-            --agent "$RUN/agent.json" --url="$URL" "${ANSWERED[@]}" > "$RUN/comment.md"; then
+            --agent "$RUN/agent.json" --agent "$RUN/planner.json" --url="$URL" "${ANSWERED[@]}" > "$RUN/comment.md"; then
             echo "<!-- charter-run -->" > "$RUN/comment.md"
             echo "Outcome: $STATE" >> "$RUN/comment.md"
             if [ "${ANSWER:-}" = "true" ]; then echo "Answered commit: $ANSWER_COMMIT" >> "$RUN/comment.md"; fi
@@ -311,6 +398,11 @@ jobs:
           fi
           cat "$RUN/comment.md"
           gh issue comment "$TARGET" --repo "$GITHUB_REPOSITORY" --body-file "$RUN/comment.md"
+          if [ "$STATE" = published ] && [ "${PLANNED:-}" = "true" ]; then
+            gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json number,body > "$RUN/issue-now.json"
+            python3 "$CHARTER_SCRIPTS/charter_run.py" link --issue "$RUN/issue-now.json" > "$RUN/issue-body.md"
+            gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file "$RUN/issue-body.md" > /dev/null
+          fi
 
   # The decision on an answer. It starts no agent: it finds the change request, reads its facts and the
   # contract of the main branch with its organization source, and prints whether an answer starts. After a

@@ -491,7 +491,9 @@ class Texts(unittest.TestCase):
             found = [row for row in rows if all(word in row for word in words)]
             self.assertEqual(len(found), 1, words)
             self.assertTrue(found[0].rstrip().endswith("| 2026-11-29 |"), found[0])
-            self.assertEqual(found[0], [row for row in rows if row.startswith("| ")][-1], "the new row is the last of its group")
+            # The new row came last in its group; planner-writes-the-intent adds the row E16 after it.
+            later = [row for row in rows if row.startswith("| ")]
+            self.assertIn(found[0], later[-2:], "the new row is the last of its group, or before E16")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())

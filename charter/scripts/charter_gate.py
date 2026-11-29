@@ -18,6 +18,10 @@ Commands:
                                        or deleted path, and both names of a rename. With a NUL character
                                        between the paths (`-z` of git) any name is read; else one path
                                        on each line, and a line in the quotes of git fails.
+            [--planned PATH --planned-copy FILE [--root DIR]]   A planned run: the intent at PATH passes
+                                       when the file at PATH under DIR (the folder of the contract by
+                                       default) is a regular file with the bytes of FILE, the intent that the
+                                       script of the run put there. Else it fails.
   verdict   --facts F --contract C     One verdict: ready or not ready, with the reasons.
             [--record FILE] [--scripts-version V]   Also write the evidence record, as JSON.
   tier      --contract C --changed F   The tier of the changed paths in F, and the depth of its review, one on
@@ -63,6 +67,7 @@ CMD_TIER = "tier"
 CMD_ANSWER = "answer"
 ARG_FACTS = "facts"
 ARG_CHANGED = "changed"
+ARG_PLANNED, ARG_PLANNED_COPY, ARG_ROOT = "planned", "planned_copy", "root"
 PARENT_SEGMENT = ".."
 NUL = "\0"                 # between the paths of a list that git wrote with `-z`: no quotes, no escapes
 GIT_QUOTE = '"'            # git starts a path that holds a special character with it, in a list of lines
@@ -271,6 +276,11 @@ MSG = {
     "boundary_quoted": "{line}: git wrote this path in quotes, and the gate cannot read it. Write the list with "
                        "a NUL character between the paths: the option `-z` of git.",
     "boundary_ok": "no changed path is under a pattern of {field} ({count} paths)",
+    "boundary_planned_ok": "{path}: the planned intent holds the text that the script of the run put there",
+    "boundary_planned_changed": "{path}: the planned intent is no regular file with the text that the script of "
+                                "the run put there. Only the planner writes the intent of a planned run.",
+    "boundary_planned_path": "{path}: the planned intent is no path under {dir}",
+    "boundary_planned_args": "--planned and --planned-copy go together",
 }
 
 
@@ -421,22 +431,50 @@ def changed_paths(text: str) -> tuple[list[str], bool]:
     return [line.strip() for line in text.splitlines() if line.strip()], True
 
 
-def gate_boundary(changed: list[str], e: cc.Effective, lines: bool = True) -> GateResult:
+def planned_holds(root: Path, path: str, copy: bytes) -> bool:
+    """The file at the path under the root is a regular file with the bytes of the copy. No link is followed,
+    also not a link to a folder on the way."""
+    place = root
+    for part in path.split(cc.SEGMENT_SEPARATOR):
+        place = place / part
+        if place.is_symlink():
+            return False
+    try:
+        return place.is_file() and place.read_bytes() == copy
+    except OSError:
+        return False
+
+
+def gate_boundary(changed: list[str], e: cc.Effective, lines: bool = True,
+                  planned: tuple[str, Path, bytes] | None = None) -> GateResult:
     """The paths that a run changed, against boundary.no_write. A path is read without its dot segments.
-    In a list of lines, a line in the quotes of git fails: its path cannot be read."""
+    In a list of lines, a line in the quotes of git fails: its path cannot be read. With the planned intent of
+    a planned run, (its path, the root of the folder, the bytes of its copy), that one path passes under a
+    pattern when its file holds the bytes of the copy, and the gate fails when it does not."""
     closed = e.values.get(cc.FIELD_NO_WRITE, []) or []
     reasons: list[str] = []
+    intent = posixpath.normpath(planned[0]) if planned else None
     for line in changed:
         path = posixpath.normpath(line)
         if lines and line.startswith(GIT_QUOTE):
             reasons.append(msg("boundary_quoted", line=line))
         elif line.startswith(cc.SEGMENT_SEPARATOR) or path == PARENT_SEGMENT or path.startswith(PARENT_SEGMENT + cc.SEGMENT_SEPARATOR):
             reasons.append(msg("boundary_outside", path=line))
+        elif path == intent:
+            continue
         elif cc.matches(path, closed):
             reasons.append(msg("boundary_closed", path=path, field=cc.FIELD_NO_WRITE))
+    notes: list[str] = []
+    if planned:
+        if intent != planned[0] or not intent.startswith(INTENTS_DIR) or not intent.endswith(INTENT_SUFFIX):
+            reasons.append(msg("boundary_planned_path", path=planned[0], dir=INTENTS_DIR))
+        elif not planned_holds(planned[1], intent, planned[2]):
+            reasons.append(msg("boundary_planned_changed", path=intent))
+        else:
+            notes.append(msg("boundary_planned_ok", path=intent))
     if reasons:
         return GateResult(CMD_BOUNDARY, False, reasons)
-    return GateResult(CMD_BOUNDARY, True, [msg("boundary_ok", field=cc.FIELD_NO_WRITE, count=len(changed))])
+    return GateResult(CMD_BOUNDARY, True, [msg("boundary_ok", field=cc.FIELD_NO_WRITE, count=len(changed)), *notes])
 
 
 def gate_documents(facts: dict, e: cc.Effective) -> GateResult:
@@ -884,7 +922,16 @@ def cmd_boundary(args) -> int:
     except OSError as error:
         raise cc.CannotRun(cc.msg("no_file", path=args.changed)) from error
     changed, lines = changed_paths(text)
-    return report(gate_boundary(changed, effective(args), lines), args.json)
+    planned = None
+    if (args.planned is None) != (args.planned_copy is None):
+        raise cc.CannotRun(msg("boundary_planned_args"))
+    if args.planned is not None:
+        try:
+            copy = args.planned_copy.read_bytes()
+        except OSError as error:
+            raise cc.CannotRun(cc.msg("no_file", path=args.planned_copy)) from error
+        planned = (args.planned, args.root if args.root is not None else args.contract.parent, copy)
+    return report(gate_boundary(changed, effective(args), lines, planned), args.json)
 
 
 def cmd_tier(args) -> int:
@@ -1035,6 +1082,12 @@ def main(argv: list[str] | None = None) -> int:
         if name in (CMD_BOUNDARY, CMD_TIER):
             p.add_argument(f"--{ARG_CHANGED}", type=Path, required=True,
                            help="a file with the paths that the run changed: with NUL between them, or one on each line")
+        if name == CMD_BOUNDARY:
+            p.add_argument(f"--{ARG_PLANNED}", default=None, help="a planned run: the path of the planned intent")
+            p.add_argument(f"--{ARG_PLANNED_COPY.replace('_', '-')}", dest=ARG_PLANNED_COPY, type=Path, default=None,
+                           help="the copy of the planned intent that the script of the run wrote")
+            p.add_argument(f"--{ARG_ROOT}", type=Path, default=None,
+                           help="the folder of the run; the folder of the contract by default")
         if name in (CMD_QUALITY, CMD_PRODUCT, CMD_TIER):
             p.add_argument(f"--{ARG_REPO_ONLY.replace('_', '-')}", dest=ARG_REPO_ONLY, action="store_true",
                            help="read the repo contract alone, without its organization source")

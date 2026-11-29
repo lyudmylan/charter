@@ -57,6 +57,12 @@ AGENT_ATTRIBUTION = "\U0001F916 Generated with [Claude Code](https://claude.com/
 # A milestone of three work items, each approved by the account of the workflow: the first can start, the
 # second waits for the first, and the title of the third changed after its approval.
 MILESTONE_WORKFLOW = ".github/workflows/milestone.yml"
+# A planned run: an issue with no intent, the intent that a planner wrote, and its path.
+PLANNED_ISSUE = {"number": 1, "title": "A user sees the list", "body": "The list of the app.\n", "state": "OPEN"}
+PLANNED_INTENT = "intents/work-item-1.md"
+PLANNER_TEXT = ("# Intent: the list\n\n## Goal\n\nA user sees the list.\n\n## Acceptance checks\n\n"
+                f"1. The app prints the list.\n   command: `{PRODUCT_COMMAND}`\n")
+GIT_USER = ["-c", "user.name=product", "-c", "user.email=product@example.invalid"]
 WORKFLOW_ACCOUNT = "github-actions[bot]"
 
 
@@ -138,6 +144,8 @@ def steps(repo: Path, work: Path) -> bool:
                 f"fail: boundary: {CLOSED_PATH}: a run without a person cannot change this path",
                 absent=(f"{OPEN_PATH}:",)):
         return False
+    if not planned_run(repo, work):
+        return False
     answer = work / "answer.json"
     answer.write_text(json.dumps(ANSWER_FACTS))
     decision = ["answer", "--facts", str(answer), "--contract", CONTRACT, *SOURCE]
@@ -173,6 +181,39 @@ def steps(repo: Path, work: Path) -> bool:
     return step("verdict", command("charter-gate", "verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE,
                                    cwd=repo), 0, "ready", f"product test: passed: ['{PRODUCT_COMMAND}']",
                 absent=("not ready",))
+
+
+def planned_run(repo: Path, work: Path) -> bool:
+    """The scenario "planned run": an issue with no intent is ready as a planned run, the script puts the file of
+    a planner at its path and puts the rest of the folder back, and the gate `boundary` passes that file and
+    fails a changed one."""
+    issue = work / "planned-issue.json"
+    issue.write_text(json.dumps(PLANNED_ISSUE))
+    if not step("planned run, ready", command("charter-run", "ready", "--issue", str(issue), "--root", ".", cwd=repo), 0,
+                f"intent={PLANNED_INTENT}", "planned=true"):
+        return False
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
+        subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
+    shutil.copytree(repo / ".git", work / "git", symlinks=True)
+    (repo / APP).write_text("a change of the planner\n")
+    (repo / ".charter-run").mkdir()
+    (repo / ".charter-run" / "intent.md").write_text(PLANNER_TEXT)
+    if not step("planned run, the intent of the planner", command(
+            "charter-run", "planned", "--root", ".", "--git-dir", str(work / "git"), "--intent", PLANNED_INTENT,
+            "--out", str(work / "planned"), cwd=repo), 0, f"the intent of the planner is at {PLANNED_INTENT}"):
+        return False
+    if not step("planned run, the folder is back", file(repo / APP), 0, APP_TEXT):
+        return False
+    listed = work / "planned-changed.txt"
+    listed.write_text(f"{PLANNED_INTENT}\n{OPEN_PATH}\n")
+    gate = ["boundary", "--contract", CONTRACT, *SOURCE, "--changed", str(listed), "--planned", PLANNED_INTENT,
+            "--planned-copy", str(work / "planned" / "intent.md")]
+    if not step("planned run, the gate passes the planned intent", command("charter-gate", *gate, cwd=repo), 0,
+                "the planned intent holds the text that the script of the run put there"):
+        return False
+    (repo / PLANNED_INTENT).write_text(PLANNER_TEXT + "A change of the developer.\n")
+    return step("planned run, the gate fails a changed intent", command("charter-gate", *gate, cwd=repo), 1,
+                f"{PLANNED_INTENT}: the planned intent is no regular file with the text")
 
 
 def main() -> int:
