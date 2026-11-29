@@ -98,6 +98,8 @@ CODE_REVIEW_MARKER = "<!-- charter-code-review -->"
 COMMIT_LINE = re.compile(r"^Commit:\s*([0-9a-fA-F]+)\s*$", re.MULTILINE)
 # The comment of an answer of an agent on a change request names the head commit whose reports it answered.
 ANSWERED_LINE = re.compile(r"^Answered commit:\s*([0-9a-fA-F]{7,64})\s*$", re.MULTILINE)
+# The comment of the answer on the small points holds one more line: the counts of what the agent did.
+SMALL_POINTS_LINE = re.compile(r"^Small points:", re.MULTILINE)
 SEVERITY_LINE = re.compile(r"^Highest open severity:\s*(" + "|".join(cg.SEVERITIES) + r")\b", re.IGNORECASE | re.MULTILINE)
 
 # The record comment on a change request.
@@ -283,6 +285,17 @@ def answered_commits(comments: list[dict], author: str) -> list[str]:
     return out
 
 
+def small_points_answered(comments: list[dict], author: str) -> bool:
+    """Whether the answer on the small points ran: a comment of the author with the marker of a run, the line
+    `Answered commit:`, and a line that starts with `Small points:`. A comment of another account is no fact."""
+    for comment in comments:
+        body = comment.get(COMMENT_BODY) or ""
+        if ((comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and cg.RUN_MARKER in body
+                and ANSWERED_LINE.search(body) and SMALL_POINTS_LINE.search(body)):
+            return True
+    return False
+
+
 def newest_report(comments: list[dict], author: str, marker: str) -> str | None:
     """The text of the newest report with the marker, or None before the first report."""
     for comment in reversed(comments):
@@ -376,7 +389,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
                 plans: dict[str, bool] | None = None, removed: set[str] | None = None,
                 code_review: list[str | None] | None = None, code_commit: str | None = None,
                 head: str | None = None, review_commit: str | None = None,
-                answered: list[str] | None = None) -> dict:
+                answered: list[str] | None = None, small: bool | None = None) -> dict:
     """The facts file, from the API data. Numbers that are not issues are left out. The review loop
     facts are written only when the caller named a reviewer workflow: `review` holds the severity line of each
     report, oldest first; the round count and the newest severity come from it; `review_commit` is the line
@@ -387,7 +400,8 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
     holds the severity line of each of its reports, oldest first, and `code_commit` the commit of the newest.
     `head` is the commit that the facts describe. The fact `run` is written only when the text of the change
     request holds a block of an agent run in the right form. `answered` holds the head commits that an answer
-    of an agent handled; it is written when the caller read the comments."""
+    of an agent handled, and `small_points_answered` whether the answer on the small points ran; both are
+    written when the caller read the comments."""
     linked = [
         {cg.ISSUE_NUMBER: number, cg.ISSUE_STATE: issue[ISSUE_STATE]}
         for number, issue in issues.items()
@@ -416,6 +430,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
         **code,
         **({} if run is None else {cg.FACT_RUN: run}),
         **({} if answered is None else {cg.FACT_ANSWERED: answered}),
+        **({} if small is None else {cg.FACT_SMALL_POINTS: small}),
         **branch_facts(pr),
     }
 
@@ -515,10 +530,11 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
     if run_names:
         runs = github.get(f"/repos/{repo}/commits/{commit}/check-runs?per_page={PAGE_SIZE}")
         checks.update(conclusions(runs.get(RUNS, []), run_names))
-    review, review_commit, code_review, code_commit, answered = None, None, None, None, None
+    review, review_commit, code_review, code_commit, answered, small = None, None, None, None, None, None
     if review_workflow or code_review_workflow:
         comments = github.pages(f"/repos/{repo}/issues/{number}/comments")
         answered = answered_commits(comments, author)
+        small = small_points_answered(comments, author)
         if comments_out is not None:
             comments_out.write_text(json.dumps(comments), encoding="utf-8")
         if review_workflow:
@@ -532,7 +548,7 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
                          for place in (cg.plan_of, cg.old_plan_of))
              for intent in intent_paths(issues)}
     return build_facts(pr, files, issues, unresolved, checks, review, plans, removed_paths(files),
-                       code_review, code_commit, commit, review_commit, answered)
+                       code_review, code_commit, commit, review_commit, answered, small)
 
 
 def put_record(repo: str, number: int, record: dict, github: GitHub, author: str) -> str:

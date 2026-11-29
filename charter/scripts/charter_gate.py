@@ -30,7 +30,9 @@ Commands:
             [--by factory|person]      request of a run now. Prints `start=true` or `start=false`, the reason,
                                        and for a start the issue, the branch, the head commit, the round, and
                                        the threshold, one `name=value` on each line. The factory starts an
-                                       answer only when the contract says so, `run.answer_start`.
+                                       answer only when the contract says so, `run.answer_start`. A start
+                                       also prints `small=true` for the answer on the small points, when the
+                                       loops closed below the threshold, and `small=false` for each other one.
 
 Options:
   --schema PATH, --source PATH, --cache-dir DIR   As in charter_check.
@@ -128,13 +130,16 @@ ANSWER_BY_FACTORY, ANSWER_BY_PERSON = "factory", "person"
 # the one writer of such a line.
 AGENT_DROP = "by the agent of a run: "
 FACT_ANSWERED = "answered_commits"   # optional: [commit], the head commits that an answer of an agent already handled
+# The answer on the small points: one time for each change request, after the loops closed below the threshold,
+# when a newest report holds a finding below it. A facts file of an older collector lacks the fact: false.
+FACT_SMALL_POINTS = "small_points_answered"   # optional: true when the comment of such an answer is on the change request
 # Facts on the branch of the change request, for the answer of an agent: all optional.
 FACT_HEAD_BRANCH, FACT_STATE, FACT_FROM_FORK = "head_branch", "state", "from_fork"
 # The branch of a run, `run/<number of the issue>`, and the lines that the command `answer` prints.
 RUN_BRANCH_FORM = "run/{number}"
 RUN_BRANCH = re.compile(r"^run/([1-9][0-9]*)$")
-OUT_START, OUT_REASON, OUT_ISSUE, OUT_BRANCH, OUT_COMMIT, OUT_ROUND, OUT_THRESHOLD = (
-    "start", "reason", "issue", "branch", "commit", "round", "threshold")
+OUT_START, OUT_REASON, OUT_ISSUE, OUT_BRANCH, OUT_COMMIT, OUT_ROUND, OUT_THRESHOLD, OUT_SMALL = (
+    "start", "reason", "issue", "branch", "commit", "round", "threshold", "small")
 
 # The merge by the verdict. Only a tier whose approver is this role is merged by the verdict; a person merges
 # every other tier, and also this one when a condition of the merge does not hold or a fact is missing.
@@ -255,6 +260,9 @@ MSG = {
     "answer_start": "answer: round {rounds} of {limit}, open at {threshold} or above: {reviewers}",
     "answer_start_no_limit": "answer: round {rounds}, no limit in the contract, open at {threshold} or above: {reviewers}",
     "answer_no_limit": "no answer: the contract holds no limit of rounds, {field}, so only a person starts an answer",
+    "answer_small_done": "no answer: the answer on the small points ran on this change request already",
+    "answer_small": "answer on the small points: round {rounds} of {limit}, closed below {threshold}: {reviewers}",
+    "answer_small_no_limit": "answer on the small points: round {rounds}, no limit in the contract, closed below {threshold}: {reviewers}",
     "merge_agent_drop": "an agent of a run dropped a finding, and a person reads the reason",
     "answer_not_open": "no answer: the change request is not open, its state is {state}",
     "answer_fork": "no answer: the change request is not known to come from a branch of this repo",
@@ -369,6 +377,8 @@ def load_facts(path: Path) -> dict:
     answered = facts.get(FACT_ANSWERED, [])
     if not (isinstance(answered, list) and all(isinstance(c, str) for c in answered)):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_ANSWERED, path=path))
+    if not isinstance(facts.get(FACT_SMALL_POINTS, False), bool):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_SMALL_POINTS, path=path))
     return facts
 
 
@@ -624,22 +634,25 @@ def review_loop_state(facts: dict, e: cc.Effective) -> str:
     return msg("review_open", **values)
 
 
-def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, str, int]:
+def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, str, int, bool]:
     """Whether an agent answers the findings of the reviewers on the change request of a run now, the reason,
-    and the round of the answer. A reviewer takes part when the change request changes a file that it reviews.
-    Each reviewer that takes part has its newest report on the head commit; else the answer waits. An answer
-    starts when a report is open at the threshold or has no severity line, no open loop is at the limit of
-    the contract, and no answer handled this head commit before. The factory starts an answer only when the
-    contract says so, and only under a limit of rounds: without one nothing ends the loop. A person can start
-    an answer in each of these cases, also a second one for the same commit."""
+    the round of the answer, and whether it is the answer on the small points. A reviewer takes part when the
+    change request changes a file that it reviews. Each reviewer that takes part has its newest report on the
+    head commit; else the answer waits. An answer starts when a report is open at the threshold or has no
+    severity line, no open loop is at the limit of the contract, and no answer handled this head commit before.
+    The factory starts an answer only when the contract says so, and only under a limit of rounds: without one
+    nothing ends the loop. A person can start an answer in each of these cases, also a second one for the same
+    commit. When no report is open, the answer on the small points starts under the same conditions: a newest
+    report holds a finding below the threshold, each reviewer that takes part is below the limit, and no answer
+    on the small points ran on this change request before, also for a person."""
     start = e.values.get(FIELD_ANSWER_START, ANSWER_BY_PERSON)
     if not by_person and start != ANSWER_BY_FACTORY:
-        return False, msg("answer_not_factory", field=FIELD_ANSWER_START, value=start), 0
+        return False, msg("answer_not_factory", field=FIELD_ANSWER_START, value=start), 0, False
     if facts.get(FACT_RUN) is None:
-        return False, msg("answer_no_run"), 0
+        return False, msg("answer_no_run"), 0, False
     head = facts.get(FACT_HEAD_COMMIT)
     if not head:
-        return False, msg("answer_no_head"), 0
+        return False, msg("answer_no_head"), 0, False
     threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
     limit = e.values.get(FIELD_REVIEW_LOOP)
     changed = facts[FACT_CHANGED_FILES]
@@ -649,26 +662,40 @@ def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, s
     if any(is_code(f) for f in changed):
         reviewers.append((msg("reviewer_code"), FACT_CODE_REVIEW_REPORTS, FACT_CODE_REVIEW_COMMIT))
     if limit is None and not by_person:
-        return False, msg("answer_no_limit", field=FIELD_REVIEW_LOOP), 0
+        return False, msg("answer_no_limit", field=FIELD_REVIEW_LOOP), 0, False
     open_loops: list[tuple[str, int]] = []
+    taking: list[tuple[str, list]] = []
     for name, reports_key, commit_key in reviewers:
         reports = facts.get(reports_key) or []
         if not reports or (facts.get(commit_key) or "").lower() != head.lower():
-            return False, msg("answer_wait", reviewer=name, head=head), 0
+            return False, msg("answer_wait", reviewer=name, head=head), 0, False
+        taking.append((name, reports))
         if reports[-1] is None or SEVERITIES.index(reports[-1]) >= SEVERITIES.index(threshold):
             open_loops.append((name, current_round(reports, threshold)))
-    if not open_loops:
-        return False, msg("answer_closed", threshold=threshold), 0
+    small = not open_loops
+    if small:
+        # Each newest report is below the threshold. A report of the severity `none` holds no small point.
+        named = [name for name, reports in taking if reports[-1] != SEVERITIES[0]]
+        if not named:
+            return False, msg("answer_closed", threshold=threshold), 0, False
+        if facts.get(FACT_SMALL_POINTS) is True:
+            return False, msg("answer_small_done"), 0, False
+        open_loops = [(name, current_round(reports, threshold)) for name, reports in taking]
     for name, rounds in open_loops:
         if limit is not None and rounds >= limit:
-            return False, msg("answer_limit", reviewer=name, rounds=rounds, limit=limit), 0
+            return False, msg("answer_limit", reviewer=name, rounds=rounds, limit=limit), 0, False
     if not by_person and head.lower() in [str(c).lower() for c in facts.get(FACT_ANSWERED) or []]:
-        return False, msg("answer_done", head=head), 0
+        return False, msg("answer_done", head=head), 0, False
     rounds = max(r for _, r in open_loops)
+    if small:
+        names = ", ".join(named)
+        if limit is None:
+            return True, msg("answer_small_no_limit", rounds=rounds, threshold=threshold, reviewers=names), rounds, True
+        return True, msg("answer_small", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds, True
     names = ", ".join(name for name, _ in open_loops)
     if limit is None:
-        return True, msg("answer_start_no_limit", rounds=rounds, threshold=threshold, reviewers=names), rounds
-    return True, msg("answer_start", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds
+        return True, msg("answer_start_no_limit", rounds=rounds, threshold=threshold, reviewers=names), rounds, False
+    return True, msg("answer_start", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds, False
 
 
 def is_code(path: str) -> bool:
@@ -1027,15 +1054,17 @@ def answer_of(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, str,
     if not any(i.get(ISSUE_NUMBER) == number and str(i.get(ISSUE_STATE)).lower() == STATE_OPEN
                for i in facts[FACT_LINKED_ISSUES]):
         return False, msg("answer_no_issue", number=number), {}
-    start, reason, rounds = answer_state(facts, e, by_person)
+    start, reason, rounds, small = answer_state(facts, e, by_person)
     values = {OUT_ISSUE: number, OUT_BRANCH: branch, OUT_COMMIT: facts.get(FACT_HEAD_COMMIT), OUT_ROUND: rounds,
-              OUT_THRESHOLD: e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)}
+              OUT_THRESHOLD: e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD),
+              OUT_SMALL: "true" if small else "false"}
     return start, reason, values if start else {}
 
 
 def cmd_answer(args) -> int:
     """Print the decision as lines `name=value`, for the outputs of a step: `start`, `reason`, and, when the
-    answer starts, the issue, the branch, the head commit, the round, and the threshold. A decision ends with
+    answer starts, the issue, the branch, the head commit, the round, the threshold, and whether it is the
+    answer on the small points. A decision ends with
     0 in both cases; only a command that could not run ends with another code."""
     start, reason, values = answer_of(load_facts(args.facts), effective(args), args.by == ANSWER_BY_PERSON)
     out = {OUT_START: "true" if start else "false", OUT_REASON: reason, **values}

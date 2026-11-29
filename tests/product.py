@@ -70,6 +70,9 @@ DONE_INTENT_TEXT = ("# Intent: the app\n\n## Goal\n\nA user sees the list.\n\n##
 DONE_LINES = {"lines": [{"issue": 1, "intents": [DONE_INTENT, "intents/work-item-1.md"], "line": "A user sees the list",
                          "approved": True, "by": "alice", "date": "2026-11-29"}]}
 WORKFLOW_ACCOUNT = "github-actions[bot]"
+# The small points: the change request of a run whose reviewer of the code closed at `low` on the head commit.
+SMALL_FACTS = {**ANSWER_FACTS, "code_review_reports": ["medium", "low"]}
+SMALL_ANSWERS = "Corrected: the name: renamed\nMoved: the log has no time\n"
 
 
 def approval(title: str) -> dict:
@@ -163,6 +166,8 @@ def steps(repo: Path, work: Path) -> bool:
     if not step("answer to a finding, a person", command("charter-gate", *decision, "--by", "person", cwd=repo), 0,
                 "start=true", "issue=1", "branch=run/1", "round=1", absent=("start=false",)):
         return False
+    if not small_points(repo, work):
+        return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
     review.write_text("<!-- charter-intent-review -->\nCommit: " + HEAD + "\n\n## Answers\n\n### intents/app.md\n"
@@ -246,6 +251,33 @@ def done_line(repo: Path, work: Path) -> bool:
     review.write_text(head + "".join(f"- Q{n}: holds\n" for n in range(1, 9)))
     return step("done line, a report with no answer to Q9", command("charter-review", *close, cwd=repo), 1,
                 f"{DONE_INTENT}: no answer to Q9", "the report is not complete")
+
+
+def small_points(repo: Path, work: Path) -> bool:
+    """The scenario "small points": the decision starts the answer on the small points for a change request of a run
+    with a report at `low`, the comment of that answer holds the line of the counts, and after that comment the
+    decision starts no second one."""
+    facts = work / "small.json"
+    facts.write_text(json.dumps(SMALL_FACTS))
+    decision = ["answer", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, "--by", "person"]
+    if not step("small points, the decision", command("charter-gate", *decision, cwd=repo), 0,
+                "start=true", "small=true", "round=2", "answer on the small points", absent=("start=false",)):
+        return False
+    answers = work / "small-answers.md"
+    answers.write_text(SMALL_ANSWERS)
+    agent = work / "small-agent.json"
+    agent.write_text(json.dumps({"type": "result", "subtype": "success", "num_turns": 3}))
+    if not step("small points, the comment of the answer", command(
+            "charter-run", "outcome", "--state", "answered", "--agent", str(agent), "--url", "https://example.invalid/pull/1",
+            "--answered", HEAD, "--answers", str(answers), "--small", cwd=repo), 0,
+            "Small points: 1 corrected, 0 dropped, 1 moved"):
+        return False
+    if not step("small points, the moved points", command("charter-run", "moved", "--answers", str(answers), cwd=repo), 0,
+                "the log has no time", absent=("the name",)):
+        return False
+    facts.write_text(json.dumps({**SMALL_FACTS, "small_points_answered": True}))
+    return step("small points, no second answer", command("charter-gate", *decision, cwd=repo), 0,
+                "start=false", "the answer on the small points ran on this change request already", absent=("start=true",))
 
 
 def main() -> int:

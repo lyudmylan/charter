@@ -324,7 +324,8 @@ The job `run` then works as for an issue, with these differences:
 2. The brief of an answer: the fixed text, then the newest report of each reviewer and the text of the
    issue, under a line that marks them as data. The agent corrects a finding at the threshold or above, or
    drops it with the reason. A finding that needs a change of a closed path, the intent among them, is for a
-   person. It marks no finding as false. It writes one line for each finding to `.charter-run/answers.md`.
+   person. A finding below the threshold that is more than one line of work is left for the answer on the
+   small points. It marks no finding as false. It writes one line for each finding to `.charter-run/answers.md`.
 3. The step of the agent opens the branch of the run. `result --answer-round <n>` commits with the message
    `Answer the findings of review round <n> (#<number>)`. No changed path is a result too: the agent can
    drop each finding. The gate checks the paths that this answer changed.
@@ -341,13 +342,65 @@ The job `run` then works as for an issue, with these differences:
 
 ```
 charter-run brief  --issue issue.json --intent intents/<part>.md --reports comments.json --threshold <severity> --out brief.md
-charter-run body --body body.md --answers answers.md [--changed <file>]
-charter-run outcome --state answered|blocked --agent agent.json --url URL --answered <commit> --answers answers.md
+charter-run body --body body.md --answers answers.md [--changed <file>] [--small]
+charter-run outcome --state answered|blocked --agent agent.json --url URL --answered <commit> --answers answers.md [--small]
 ```
 
 The push starts the reviewers again, and their reports start the next decision. The loop ends when no
 report is open at the threshold, or at the limit of the contract, or when the stop switch is off. A script
 counts the rounds from the reports of the reviewers; the agent does not.
+
+### The answer on the small points
+
+A small point is a finding below the threshold, or a note, in the newest report of a reviewer on the head
+commit. When the loops end below the threshold, one more answer decides each small point, one time for each
+change request. The decision prints `small=true` for it, and `small=false` for each other answer. It starts
+when each line below holds:
+
+- No reviewer that takes part has an open finding at the threshold, and a newest report has a severity
+  above `none`.
+- Each reviewer that takes part is below `limits.review_loop`. The round of the answer is the highest round of
+  those reviewers.
+- No answer on the small points ran on this change request before, also for a person.
+- The other conditions of an answer hold: the change request of a run, the start by the factory or by a
+  person, and no answer of the factory for the same head commit before.
+
+```
+charter-run brief  --issue issue.json --intent intents/<part>.md --reports comments.json --threshold <severity> --small --out brief.md
+charter-run moved  --answers answers.md
+charter-milestone small --repo owner/name --issue N --change-request M --points points.txt
+```
+
+1. The brief holds the newest reports as data. The agent decides each small point in the order of the
+   reports: it corrects the point when the correction is a few lines inside the scope of the intent; it drops
+   the point when the point contradicts the intent or a fact of the code, with the reason; else it moves the
+   point. A point that needs a change of a closed path, the intent among them, is moved. It writes one line
+   for each point: `Corrected: <the point>: <what changed>`, `Dropped finding: <the point>: <the reason>`, or
+   `Moved: <the point>`. It marks no finding as false.
+2. The planner does not work in this answer: `brief --role planner --small` writes no brief and prints
+   `planner=false`. A small point on the intent of a planned work item is moved or dropped.
+3. `body --small` puts the line `Small points: <n> corrected, <n> dropped, <n> moved` into the text of the
+   change request: as the last line of the section `## For the leader`, or else under the closing line. A
+   text that holds such a line gets it replaced. Each line `Dropped finding:` goes into the text as before.
+4. `outcome --small` puts the same line into the comment of an answer with the state `answered`. The facts
+   collector reads it back into the fact `small_points_answered`: true when a comment of the account of the
+   workflow holds the line `Answered commit:` and a line that starts with `Small points:`. A facts file of an
+   older collector lacks the fact, and the gate reads it as false. The workflow gives `--small` to `outcome`
+   only when the step that moves the points passed. After a move that failed, a person can start the answer
+   again; the factory starts it again only when the answer pushed a commit, because it answers a head commit
+   one time.
+5. After the push and before the comment, one more step writes the moved points to a file with `moved`, and
+   `charter-milestone small` adds each one as a line `- [ ] #<change request>: <the point>`, with the point in
+   marks of code so that a `@` or a `#` in it links nothing, to the issue of
+   the small points: the open issue of the milestone of the work item with the title "Each small point of
+   this milestone is corrected or dropped with a reason". The line goes at the end of its text, before a last
+   line that starts with `Part of`; a line that the text holds already is not added again. With no such
+   issue, the command makes one in that milestone. A work item with no milestone uses an open issue with
+   that title and no milestone. The text of a point reaches the code host only through the file.
+
+A point that a report gives after this answer stays in that report, and a person adds a line to the issue
+by hand. A change request that no run built: a session of a person decides its small points with the skill
+`review-loop`.
 
 ### A planned run
 
@@ -458,13 +511,15 @@ charter-milestone collect --repo owner/name --milestone NAME --out issues.json [
 charter-milestone approve --issues issues.json --by ACCOUNT --date YYYY-MM-DD --out <folder>
 charter-milestone next    --issues issues.json --out <folder>
 charter-milestone done    --repo owner/name --change-request N --out lines.json
+charter-milestone small   --repo owner/name --issue N --change-request M --points points.txt
 ```
 
 `collect` reads the milestone from the code host: each open issue of it, with its title, its labels, its
 comments with their accounts, and the issues that block it with their state, from the "blocked by" links of
 the code host. An unknown name ends it with the code 2. `approve` writes the text of each approval. `next`
 decides. Code decides, no model. `done` writes the "done" line of each issue that a change request links,
-for question 9 of the intent reviewer.
+for question 9 of the intent reviewer. `small` puts the moved points of an answer into the issue of the small
+points.
 
 The workflow writes its comments on the issue of a work item. Each begins with the marker line, and the reader takes
 a comment as an approval or as a start only when the account of the workflow wrote it and it begins with
@@ -494,13 +549,16 @@ approval: its run works on the line of its approval.
 
 The order: a work item can start when it is open, its title is the "done" line of its newest approval, and
 each issue that blocks it is closed. Of those, the one with the lowest number starts, with a start of the
-workflow `run` for its issue and the start comment. While an open work item of the milestone is started, no
+workflow `run` for its issue and the start comment. The issue of the small points, with the title "Each small
+point of this milestone is corrected or dropped with a reason", starts last: only when it is the only open work
+item of the milestone. It needs its approval as each other work item, so an issue that a step made waits
+for a new start of the milestone by the leader. While an open work item of the milestone is started, no
 other one starts. So a work item that stops at a limit holds the milestone until a person merges it, closes
 it, or starts its run again. When an issue closes and holds an approval, the workflow runs again for the
 milestone of that issue; the merge of a change request closes its issue.
 
 What waits, and why: the log names each open work item with its state: started, starts now, waits for an
-issue by its number, title changed after the approval, or not approved. For a changed title the workflow
+issue by its number, waits for the other work items, title changed after the approval, or not approved. For a changed title the workflow
 writes one comment on the issue, with the approved title and the title of today, and it does not start the
 work item. It writes that comment again only when the title changes again.
 
@@ -653,7 +711,8 @@ the list; a finding of the reviewer of the code carries `blocker`, `high`, `medi
 with the line `Highest open severity: <level>`. The author answers each finding at `review.threshold` or above: a
 correction, or a line `Dropped finding: <reason>` in the change request, which closes the finding for the
 next round. The skill `charter-practices/skills/review-loop/SKILL.md` is the author side of the loop, for
-the agent in the session of the author.
+the agent in the session of the author. After the loop, each small point is corrected, dropped with a reason,
+or moved to the issue of the small points of the milestone, one time.
 
 The loop ends when the highest open severity is below the threshold, or when the rounds reach
 `limits.review_loop`; then a person decides, with the merge. A round is a report of the reviewer in the

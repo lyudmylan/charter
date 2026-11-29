@@ -26,7 +26,7 @@ the team owns the skills, and a person stays in control without approving every 
 | `charter/schema/contract.toml` | The schema of a contract: fields, kinds, directions |
 | `charter/scripts/charter_check.py` | The checker. Python 3.11 or later, standard library only. |
 | `charter/scripts/charter_gate.py` | The gates of a change: link, documents, quality, verdict |
-| `charter/scripts/charter_facts_github.py`, `.github/workflows/` | The gates on GitHub. With `done` and `collect` of `charter/scripts/charter_milestone.py`, the only parts that know the code host |
+| `charter/scripts/charter_facts_github.py`, `.github/workflows/` | The gates on GitHub. With `done`, `small`, and `collect` of `charter/scripts/charter_milestone.py`, the only parts that know the code host |
 | `charter/scripts/charter_setup.py`, `charter/templates/` | The setup step: one command sets a repo up, from the templates |
 | `charter/bin/` | The commands of the plugin: `charter-setup`, `charter-update`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, `charter-milestone` |
 | `tests/` | The tests and the sample files |
