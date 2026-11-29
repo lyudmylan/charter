@@ -113,7 +113,7 @@ class Update(unittest.TestCase):
 
     def test_a_file_with_content_of_the_repo_keeps_it(self):
         """update-a-repo, check 3: in the contract only the version line moves; the rules file and the
-        documents stay; the output names the field and the rule that this version adds."""
+        documents stay; the output names the field and the paragraph of the rule that this version adds."""
         before = self.files()
         code, out = run(*self.flags)
         self.assertEqual(code, 0, out)
@@ -127,7 +127,9 @@ class Update(unittest.TestCase):
             self.assertEqual(after[name], before[name], name)
         self.assertIn(f"version: {OLD_VERSION} -> {cs.charter_version()} in {cs.CONTRACT_FILE}", out)
         self.assertIn(f"new field: {NEW_FIELD}.", out)
-        self.assertIn(f"new rule: [{NEW_RULE}].", out)
+        # The paragraph of the rules file that holds the new rule is printed with its text.
+        self.assertIn("changed paragraph of the rules file, against Charter", out)
+        self.assertRegex(out, rf"\n  .*\[{NEW_RULE}\]\n")
         self.assertIn("The contract of this repo is not changed", out)
         self.assertNotIn("new field: charter.version", out)
 

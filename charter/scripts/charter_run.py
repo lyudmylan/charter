@@ -266,7 +266,9 @@ closed: no finding at the severity `{threshold}` or above is open.
    corrected, not dropped. Drop it when it contradicts the intent or a fact of the code, with the reason. A person reads each dropped finding before the merge. Else move it: a
    script puts it into one issue of the milestone, and a person decides it later.
 3. A point that needs a change of a file that the boundary of the contract closes, `boundary.no_write` in
-   `charter.toml`, is moved. The intent is such a file. Change no such file.
+   `charter.toml`, is moved. The intent is such a file. Change no such file. When `{intent}` is the intent of
+   a planned run, a file `intents/work-item-<number>.md`, a small point on that intent is dropped with the
+   reason that no later run can change the intent. It is not moved.
 4. Mark no finding as false. Only a person does that.
 5. Run the quality commands of the contract, `checks.quality` in `charter.toml`, until they pass, and the
    commands of the product test, `checks.product`, when the contract names one. Run them as the contract
@@ -347,7 +349,8 @@ MSG = {
     "not_json": "the file is not a JSON object: {path}",
     "not_open": "the issue is not open, its state is {state}",
     "many_intents": "the issue names more than one intent: {paths}",
-    "no_intent_file": "the intent {path} is no file of the main branch",
+    "no_intent_file": ("the intent {path} is no file of the main branch. Take the line `Intent:` out of the issue, "
+                       "and the planner of the run writes the intent"),
     "no_agent": "the agent left no result: {path}",
     "agent_not_json": "the result of the agent is not JSON: {path}",
     "agent_error": "the agent ended in an error: {subtype}",

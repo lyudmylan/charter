@@ -7,8 +7,10 @@ A file that holds no content of the repo, such as a workflow or a template of an
 this version; the block of the toolchain of the repo stays. The command compares each such file with the
 text of the version that the contract names: a file that the repo changed by hand is written too, and its
 lines are printed, so that no change is lost without notice. A file that holds content of the repo is not
-changed: in the contract only the version line moves, and the command names each field and each rule that
-this version adds. The result is a change of the working folder like any other: a person or an agent
+changed: in the contract only the version line moves. The command names each field that the contract
+template of this version adds, each optional field that the schema of this version adds, with its note, and
+each paragraph of the rules template of this version that the old one does not hold, with its text. The
+schema of the old version is read next to its templates, in `../schema/contract.toml`. The result is a change of the working folder like any other: a person or an agent
 opens the change request.
 
 Exit codes: 0 done, or nothing to change; 1 refused; 2 cannot run.
@@ -33,7 +35,7 @@ GENERATED = {name: path for name, path in cs.WRITTEN.items() if name not in CONT
 TAG = "charter--v{version}"
 TEMPLATES_IN_REPO = Path("charter") / "templates"
 VERSION_LINE = re.compile(r'(?ms)(^\[charter\][^\[]*?^version\s*=\s*)"[^"]*"')
-RULE_ID = re.compile(r"\[([a-z_]+(?:\.[a-z_]+)+)\]")
+SCHEMA_IN_TEMPLATES = Path("..") / "schema" / "contract.toml"   # the schema, from the folder of the templates
 PLACEHOLDER = re.compile(r"%\{([a-z_]+)\}")
 DUMMY = '"a value of the repo"'
 GIT_TIMEOUT_SECONDS = 120
@@ -53,8 +55,12 @@ MSG = {
     "not_compared": "updated, not compared with Charter {old}: {path}. Read its difference before the change request.",
     "no_old": "the templates of Charter {old} are not here: {reason}. No file is compared with the old version.",
     "field": "new field: {key}. The contract template of this version sets it to {value}. The contract of this repo is not changed.",
-    "rule": "new rule: [{key}]. The rules file of this version says: {line}",
-    "rule_absent": "The rules file of this repo, {path}, cites none of the new rules: add them by hand.",
+    "optional_field": "new optional field: {key}. {note}The contract of this repo is not changed.",
+    "after_update": ("A field that Charter {old} does not know goes into the contract in a change request after the update: "
+                     "the verdict of the update runs with the scripts of Charter {old}, and they refuse a field that they do not know."),
+    "no_old_schema": "the schema of Charter {old} is not here, so only the fields of the contract template are compared.",
+    "paragraph": "changed paragraph of the rules file, against Charter {old}:",
+    "rule_absent": "The rules file of this repo, {path}, is not changed: change these paragraphs by hand.",
     "nothing": "nothing to change: the repo is at Charter {new}",
     "check": "check only: no file was written",
     "next": "Next: run `charter-check all {contract}`, then open a change request. The workflows are in the high risk tier.",
@@ -105,6 +111,17 @@ def text_of(templates: Path, name: str, toolchain: str) -> str | None:
     return cs.PercentTemplate(path.read_text()).safe_substitute(charter_address=cs.CHARTER_ADDRESS, toolchain=block)
 
 
+def leaves(table: dict, prefix: str = "") -> dict:
+    """Each value of a table that is no table, as `table.key` -> value."""
+    found: dict = {}
+    for key, value in table.items():
+        if isinstance(value, dict):
+            found.update(leaves(value, f"{prefix}{key}{cc.PATH_SEPARATOR}"))
+        else:
+            found[f"{prefix}{key}"] = value
+    return found
+
+
 def fields_of(templates: Path) -> dict:
     """The fields of the contract template, as `table.key` -> value. A placeholder stands for a value of the repo."""
     path = templates / "charter.toml"
@@ -116,25 +133,42 @@ def fields_of(templates: Path) -> dict:
         data = tomllib.loads("\n".join(lines))
     except tomllib.TOMLDecodeError:
         return {}
-    found: dict = {}
-
-    def walk(table: dict, prefix: str) -> None:
-        for key, value in table.items():
-            if isinstance(value, dict):
-                walk(value, f"{prefix}{key}.")
-            elif not key.startswith("placeholder_"):
-                found[f"{prefix}{key}"] = value
-    walk(data, "")
-    return found
+    return {key: value for key, value in leaves(data).items()
+            if not key.split(cc.PATH_SEPARATOR)[-1].startswith("placeholder_")}
 
 
-def rules_of(text: str) -> dict:
-    """The rule identifiers that a rules file cites, each with the first line that cites it."""
-    found: dict = {}
+def schema_fields(templates: Path) -> dict | None:
+    """The fields of the schema next to the templates, as key -> note; or None when the schema is not there."""
+    path = templates / SCHEMA_IN_TEMPLATES
+    if not path.is_file():
+        return None
+    try:
+        fields = tomllib.loads(path.read_text()).get("fields", {})
+    except tomllib.TOMLDecodeError:
+        return None
+    return {key: str(value.get("note", "")) if isinstance(value, dict) else "" for key, value in fields.items()}
+
+
+def paragraphs_of(text: str) -> list[list[str]]:
+    """The paragraphs of a rules file: each block of lines between empty lines, and each item of a list, a line
+    that starts with `- `, with the lines that follow it. A heading, a line that starts with `#`, is no paragraph."""
+    found: list[list[str]] = []
+    current: list[str] = []
     for line in text.splitlines():
-        for key in RULE_ID.findall(line):
-            found.setdefault(key, line.strip())
+        if not line.strip() or line.startswith("#") or line.startswith("- "):
+            if current:
+                found.append(current)
+            current = [line] if line.startswith("- ") else []
+        else:
+            current.append(line)
+    if current:
+        found.append(current)
     return found
+
+
+def words(paragraph: list[str]) -> str:
+    """The paragraph with each row of spaces and line ends as one space, for the comparison."""
+    return " ".join(" ".join(paragraph).split())
 
 
 def generated(target: Path, new: Path, old: Path | None, old_version: str, write: bool, out) -> bool:
@@ -172,8 +206,9 @@ def generated(target: Path, new: Path, old: Path | None, old_version: str, write
     return changed
 
 
-def additions(target: Path, new: Path, old: Path | None, contract: dict, out) -> None:
-    """Names each field and each rule that this version adds and the repo does not hold. It changes no file."""
+def additions(target: Path, new: Path, old: Path | None, old_version: str, contract: dict, out) -> None:
+    """Names each field and each paragraph of the rules file that this version adds and the repo does not hold.
+    It changes no file."""
     if old is None:
         return
     before, now = fields_of(old), fields_of(new)
@@ -185,17 +220,38 @@ def additions(target: Path, new: Path, old: Path | None, contract: dict, out) ->
                 return False
             table = table[part]
         return True
+    old_schema, new_schema = schema_fields(old), schema_fields(new) or {}
+    if old_schema is None:
+        print(msg("no_old_schema", old=old_version), file=out)
+    unknown = False
+    named: set[str] = set()
     for key, value in now.items():
         if key not in before and not held(key):
             print(msg("field", key=key, value=value if value != DUMMY.strip('"') else "a value of the repo"), file=out)
-    old_rules = rules_of((old / "AGENTS.md").read_text()) if (old / "AGENTS.md").is_file() else {}
-    new_rules = rules_of((new / "AGENTS.md").read_text()) if (new / "AGENTS.md").is_file() else {}
+            named.add(key)
+            unknown = unknown or (old_schema is not None and cc.match_field(key, old_schema) is None)
+    if old_schema is not None:
+        # A key with a part `*` stands for a row of fields: the repo holds it when one key of its contract matches.
+        keys = named | set(leaves(contract))
+        for key, note in new_schema.items():
+            if key in old_schema or any(cc.match_field(name, {key: note}) for name in keys):
+                continue
+            print(msg("optional_field", key=key, note=f"{note} " if note else ""), file=out)
+            unknown = True
+    if unknown:
+        print(msg("after_update", old=old_version), file=out)
     instructions = target / str(contract.get("instructions", {}).get("file", cs.INSTRUCTIONS_FILE))
-    cited = rules_of(instructions.read_text()) if instructions.is_file() else {}
-    added = [(key, line) for key, line in new_rules.items() if key not in old_rules and key not in cited]
-    for key, line in added:
-        print(msg("rule", key=key, line=line), file=out)
-    if added:
+    known = set()
+    for path in (old / "AGENTS.md", instructions):
+        if path.is_file():
+            known.update(words(paragraph) for paragraph in paragraphs_of(path.read_text()))
+    changed = [p for p in paragraphs_of((new / "AGENTS.md").read_text())
+               if words(p) not in known] if (new / "AGENTS.md").is_file() else []
+    for paragraph in changed:
+        print(msg("paragraph", old=old_version), file=out)
+        for line in paragraph:
+            print(f"  {line}", file=out)
+    if changed:
         print(msg("rule_absent", path=instructions.relative_to(target)), file=out)
 
 
@@ -224,7 +280,7 @@ def update(target: Path, new: Path, version: str, old_dir: Path | None, address:
         if old is None:
             print(msg("no_old", old=old_version, reason=reason), file=out)
         changed = generated(target, new, old, old_version, write, out)
-        additions(target, new, old, contract, out)
+        additions(target, new, old, old_version, contract, out)
     if old_version == version:
         print(msg("same_version", new=version), file=out)
     else:
