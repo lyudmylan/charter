@@ -94,10 +94,16 @@ class Lines(unittest.TestCase):
                                    approval("A line of a person", author=PERSON)]}
         other = {cm.KEY_NUMBER: 8, cm.KEY_TITLE: "A user sorts the list", cm.KEY_BODY: "",
                  cm.KEY_COMMENTS: [approval("A line of a person", author=PERSON)]}
-        self.assertEqual(cm.done_lines([issue, other]), {"lines": [
-            {"issue": 7, "intents": ["intents/list.md", "intents/work-item-7.md"], "line": APPROVED, "approved": True,
-             "by": PERSON, "date": "2026-11-29"},
-            {"issue": 8, "intents": ["intents/work-item-8.md"], "line": "A user sorts the list", "approved": False,
+        # points-of-the-reviews: the path of a planned run is named only when it is a file of the folder of the change,
+        # and each item names the milestone of its issue.
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        (Path(folder.name) / "intents").mkdir()
+        (Path(folder.name) / "intents" / "work-item-7.md").write_text("# Intent\n")
+        self.assertEqual(cm.done_lines([{**issue, cm.KEY_MILESTONE: "M1"}, other], Path(folder.name)), {"lines": [
+            {"issue": 7, "milestone": "M1", "intents": ["intents/list.md", "intents/work-item-7.md"], "line": APPROVED,
+             "approved": True, "by": PERSON, "date": "2026-11-29"},
+            {"issue": 8, "milestone": None, "intents": [], "line": "A user sorts the list", "approved": False,
              "by": None, "date": None}]})
         # The command reads the change request and its linked issues; a change request and an absent number are left out.
         host = FakeHost()
@@ -105,18 +111,17 @@ class Lines(unittest.TestCase):
         self.assertFalse(any("/issues/11" in path for path in host.asked), "a mention links nothing")
         with self.assertRaises(cc.CannotRun):
             cm.linked(FakeHost.REPO, 21, FakeHost())
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
         out = Path(folder.name) / "lines.json"
         with mock.patch.object(cf, "GitHub", lambda token: FakeHost()), mock.patch.dict(os.environ, {cf.ENV_TOKEN: "x"}):
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
-                code = cm.main(["done", "--repo", FakeHost.REPO, "--change-request", "20", "--out", str(out)])
+                code = cm.main(["done", "--repo", FakeHost.REPO, "--change-request", "20", "--out", str(out),
+                                "--root", folder.name])
         self.assertEqual(code, cc.PASS, printed.getvalue())
         self.assertEqual(json.loads(out.read_text()), {"lines": [
-            {"issue": 7, "intents": ["intents/list.md", "intents/work-item-7.md"], "line": APPROVED, "approved": True,
-             "by": PERSON, "date": "2026-11-28"},
-            {"issue": 8, "intents": ["intents/work-item-8.md"], "line": "A user sorts the list", "approved": False,
+            {"issue": 7, "milestone": None, "intents": ["intents/list.md", "intents/work-item-7.md"], "line": APPROVED,
+             "approved": True, "by": PERSON, "date": "2026-11-28"},
+            {"issue": 8, "milestone": None, "intents": [], "line": "A user sorts the list", "approved": False,
              "by": None, "date": None}]})
         with mock.patch.dict(os.environ, {cf.ENV_TOKEN: ""}), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cm.main(["done", "--repo", FakeHost.REPO, "--change-request", "20", "--out", str(out)]), cc.CANNOT_RUN)

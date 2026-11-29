@@ -21,12 +21,14 @@ Commands:
                                        comment of the work item that starts, and the notice of a title that
                                        changed after the approval, to DIR/<number>.md. With --failed, write
                                        there the comment for a start of the run that failed.
-  done    --repo owner/name --change-request N --out FILE
+  done    --repo owner/name --change-request N --out FILE [--root DIR]
                                        Read the change request N and each issue that it links, with a closing
                                        keyword or with `Part of`, from the code host. Write to FILE as JSON the
-                                       "done" line of each issue: its number, the intents that it names, also
-                                       the path of a planned run, its line, and whether the leader approved the
-                                       line, with the account and the date of the approval. The intent reviewer
+                                       "done" line of each issue: its number, the title of its milestone or
+                                       null, the intents that it names, also the path of a planned run when
+                                       that path is a file of the folder DIR of the change (default: the
+                                       current folder), its line, and whether the leader approved the line,
+                                       with the account and the date of the approval. The intent reviewer
                                        reads the file for question 9.
   small   --repo owner/name --issue N --change-request M --points FILE
                                        Put each point of FILE, one on each line, into the issue of the small
@@ -68,7 +70,7 @@ import charter_run as cr  # noqa: E402
 CMD_COLLECT, CMD_APPROVE, CMD_NEXT, CMD_DONE, CMD_SMALL = "collect", "approve", "next", "done", "small"
 ARG_REPO, ARG_MILESTONE, ARG_OUT, ARG_CLOSED = "repo", "milestone", "out", "closed"
 ARG_CHANGE_REQUEST, ARG_ISSUE, ARG_POINTS = "change_request", "issue", "points"
-ARG_ISSUES, ARG_BY, ARG_DATE, ARG_FAILED = "issues", "by", "date", "failed"
+ARG_ISSUES, ARG_BY, ARG_DATE, ARG_FAILED, ARG_ROOT = "issues", "by", "date", "failed", "root"
 
 # The file of `collect`.
 KEY_MILESTONE, KEY_ISSUES, KEY_CLOSED = "milestone", "issues", "closed"
@@ -77,6 +79,7 @@ KEY_AUTHOR, KEY_BODY, KEY_STATE, KEY_APPROVED = "author", "body", "state", "appr
 STATE_OPEN = "open"
 
 # The file of `done`: one item for each linked issue, in the order of the links. The intent reviewer reads it.
+# The key of the milestone holds the title of the milestone of the issue, or null for an issue in no milestone.
 KEY_LINES = "lines"
 KEY_ISSUE, KEY_INTENTS, KEY_LINE, KEY_BY, KEY_DATE = "issue", "intents", "line", "by", "date"
 
@@ -213,19 +216,20 @@ def approval_of(comments: list[dict]) -> dict | None:
     return {KEY_LINE: approval[1], KEY_BY: by.group(1).strip() if by else None, KEY_DATE: date.group(1).strip() if date else None}
 
 
-def done_lines(issues: list[dict]) -> dict:
-    """The content of the file of `done`, from the linked issues, each with its number, title, text, and
-    comments. The line of an issue is the line `Done:` of its newest approval; with no approval, its title of
-    today, not approved. An issue names the intents of its lines `Intent:` and the planned intent of its number."""
+def done_lines(issues: list[dict], root: Path = Path(".")) -> dict:
+    """The content of the file of `done`, from the linked issues, each with its number, title, text, milestone,
+    and comments. The line of an issue is the line `Done:` of its newest approval; with no approval, its title of
+    today, not approved. An issue names the intents of its lines `Intent:`, and the planned intent of its number
+    when that intent is a file of the folder of the change."""
     lines = []
     for issue in issues:
         number = issue[KEY_NUMBER]
         intents = list(dict.fromkeys(cf.INTENT_LINE.findall(issue.get(KEY_BODY) or "")))
         planned = cr.planned_path_of(number)
-        if planned and planned not in intents:
+        if planned and planned not in intents and (root / planned).is_file():
             intents.append(planned)
         approval = approval_of(issue.get(KEY_COMMENTS) or [])
-        item = {KEY_ISSUE: number, KEY_INTENTS: intents}
+        item = {KEY_ISSUE: number, KEY_MILESTONE: issue.get(KEY_MILESTONE), KEY_INTENTS: intents}
         if approval is None:
             item.update({KEY_LINE: title_of(issue), KEY_APPROVED: False, KEY_BY: None, KEY_DATE: None})
         else:
@@ -454,7 +458,8 @@ def small(repo: str, number: int, change_request: int, points: list[str], github
 
 def linked(repo: str, number: int, github: cf.GitHub) -> list[dict]:
     """The issues that the change request links, in the order of the links, each with its number, title, text,
-    and comments. A linked number that is a change request, or that the code host does not have, is left out."""
+    the title of its milestone or None, and comments. A linked number that is a change request, or that the code
+    host does not have, is left out."""
     pull = github.get(API_PULL.format(repo=repo, number=number), optional=True)
     if pull is None:
         raise cc.CannotRun(msg("no_pr", repo=repo, number=number))
@@ -463,7 +468,9 @@ def linked(repo: str, number: int, github: cf.GitHub) -> list[dict]:
         issue = github.get(API_ISSUE.format(repo=repo, number=linked_number), optional=True)
         if issue is None or cf.ISSUE_IS_PR in issue:
             continue
+        milestone = issue.get(ISSUE_MILESTONE)
         issues.append({KEY_NUMBER: linked_number, KEY_TITLE: issue.get(cf.PR_TITLE) or "",
+                       KEY_MILESTONE: milestone.get(MILESTONE_TITLE) if isinstance(milestone, dict) else None,
                        KEY_BODY: issue.get(cf.ISSUE_BODY) or "", KEY_COMMENTS: comments_of(github, repo, linked_number)})
     return issues
 
@@ -507,7 +514,7 @@ def cmd_done(args) -> int:
     token = os.environ.get(cf.ENV_TOKEN)
     if not token:
         raise cc.CannotRun(msg("no_token"))
-    data = done_lines(linked(args.repo, args.change_request, cf.GitHub(token)))
+    data = done_lines(linked(args.repo, args.change_request, cf.GitHub(token)), args.root)
     args.out.write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(msg("lines", count=len(data[KEY_LINES]), number=args.change_request))
     return cc.PASS
@@ -569,6 +576,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(f"--{ARG_REPO}", required=True, help="owner/name")
     p.add_argument("--change-request", dest=ARG_CHANGE_REQUEST, type=int, required=True, help="the number of the change request")
     p.add_argument(f"--{ARG_OUT}", type=Path, required=True, help="the file of the lines")
+    p.add_argument(f"--{ARG_ROOT}", type=Path, default=Path("."), help="the folder of the change")
     p = sub.add_parser(CMD_SMALL)
     p.add_argument(f"--{ARG_REPO}", required=True, help="owner/name")
     p.add_argument(f"--{ARG_ISSUE}", type=int, required=True, help="the number of the issue of the work item")

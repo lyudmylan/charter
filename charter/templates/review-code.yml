@@ -136,7 +136,8 @@ jobs:
           : > "$RUNNER_TEMP/review/first-report.md"
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
             jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$EXECUTION_FILE" \
-              | sed -n '/<!-- charter-code-review -->/,$p' | sed '1s/^.*<!-- charter-code-review -->/<!-- charter-code-review -->/' \
+              | awk -v m='<!-- charter-code-review -->' '{ l[NR] = $0 } !f && index($0, m) { f = NR } NR > 1 && /^Commit:/ && index(l[NR - 1], m) { s = NR - 1 }
+                  END { if (!s) s = f; if (!s) exit; k = 0; while ((i = index(substr(l[s], k + 1), m)) > 0) k += i; print substr(l[s], k); for (n = s + 1; n <= NR; n++) print l[n] }' \
               > "$RUNNER_TEMP/review/first-report.md"
           fi
           SECOND=false
@@ -204,8 +205,10 @@ jobs:
             --allowedTools "Read(./**),Read(/${{ runner.temp }}/charter/**),Read(/${{ runner.temp }}/review/**),Glob(./**),Grep(./**),Bash(git diff:*),Bash(git log:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*)"
             --disallowedTools "Read(//proc/**),Read(./.git/**),Bash(git diff*--ou*),Bash(git log*--ou*),Bash(git diff*--no-i*)"
       # The report is the final answer of the reviewer. This step posts it, so the reviewer needs no command
-      # that writes to the code host. It takes the text from the first marker on, also when a sentence stands
-      # before it on the line; with no marker it posts nothing, and the next step fails the run.
+      # that writes to the code host. It takes the text from the last marker line that a line `Commit:` follows
+      # directly, so that a marker in a sentence before the report is left out; with no such line, from the first
+      # line with a marker on. A sentence before the last marker of the line is left out. With no marker it posts nothing, and the
+      # next step fails the run.
       # Code reads the line of the files that the reviewer did not read: a report with no such line is not
       # complete, and it is not posted. A version of Charter without the command posts the report as before.
       # The report of the round is the one of the second read when the second read left a final answer with the
@@ -228,7 +231,8 @@ jobs:
               | grep -q -- "<!-- charter-code-review -->"; then
             echo "the report of the round is the report of the second read"
             jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$SECOND_FILE" \
-              | sed -n '/<!-- charter-code-review -->/,$p' | sed '1s/^.*<!-- charter-code-review -->/<!-- charter-code-review -->/' \
+              | awk -v m='<!-- charter-code-review -->' '{ l[NR] = $0 } !f && index($0, m) { f = NR } NR > 1 && /^Commit:/ && index(l[NR - 1], m) { s = NR - 1 }
+                  END { if (!s) s = f; if (!s) exit; k = 0; while ((i = index(substr(l[s], k + 1), m)) > 0) k += i; print substr(l[s], k); for (n = s + 1; n <= NR; n++) print l[n] }' \
               > "$RUNNER_TEMP/review/report.md"
           elif [ -s "$RUNNER_TEMP/review/first-report.md" ]; then
             cp "$RUNNER_TEMP/review/first-report.md" "$RUNNER_TEMP/review/report.md"
@@ -237,7 +241,8 @@ jobs:
             exit 0
           else
             jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$FIRST_FILE" \
-              | sed -n '/<!-- charter-code-review -->/,$p' | sed '1s/^.*<!-- charter-code-review -->/<!-- charter-code-review -->/' \
+              | awk -v m='<!-- charter-code-review -->' '{ l[NR] = $0 } !f && index($0, m) { f = NR } NR > 1 && /^Commit:/ && index(l[NR - 1], m) { s = NR - 1 }
+                  END { if (!s) s = f; if (!s) exit; k = 0; while ((i = index(substr(l[s], k + 1), m)) > 0) k += i; print substr(l[s], k); for (n = s + 1; n <= NR; n++) print l[n] }' \
               > "$RUNNER_TEMP/review/report.md"
           fi
           if [ -s "$RUNNER_TEMP/review/report.md" ] && python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --help >/dev/null 2>&1; then

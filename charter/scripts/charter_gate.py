@@ -137,6 +137,7 @@ UNREAD_LINE = re.compile(r"^Files not read:[ \t]*(\S.*?)[ \t]*$", re.MULTILINE)
 UNREAD_NONE = "none"
 UNREAD_FORM = "Files not read: {paths}"
 UNREAD_MARKS = "`"   # marks of code around a path
+UNREAD_HERE = "./"   # a path with this start names the same file as the path without it
 REPORT_SEVERITY = re.compile(r"^Highest open severity:", re.IGNORECASE | re.MULTILINE)
 # The answer to the findings of the reviewers on the change request of a run. The factory starts it only when
 # the contract says so; without a value a person starts each answer.
@@ -269,6 +270,7 @@ MSG = {
     "code_review_stale": "{line}; the newest report names the commit {commit}, not the head commit {head}: a push after the last report is not reviewed yet",
     "code_review_shadow": "{line} (shadow period: {field} is not true, so the code review blocks nothing)",
     "code_review_unread": "code review: {where}, {count} changed files not read: the review is open, a person decides",
+    "code_review_unread_one": "code review: {where}, 1 changed file not read: the review is open, a person decides",
     "merge_verdict": "merge: the verdict merges: the approver of the tier is {approver}, and the reviews by agents closed on the head commit {head}",
     "merge_person": "merge: a person merges: {reason}",
     "merge_not_ready": "the verdict is not ready",
@@ -511,10 +513,15 @@ def unread_line(report: str) -> re.Match | None:
 
 def unread_paths(value: str) -> list[str]:
     """The paths of the value of the line: an empty list for `none`. The paths are split at commas, and the
-    blanks and the marks of code around a path are removed."""
+    blanks and the marks of code around a path are removed. A `./` at the start of a path is removed, and a
+    path that the line names two times counts one time. The word `none` is read before that, so `./none` is
+    the path of a file."""
     paths = [part.strip().strip(UNREAD_MARKS).strip() for part in value.split(",")]
     paths = [path for path in paths if path]
-    return [] if len(paths) == 1 and paths[0].lower() == UNREAD_NONE else paths
+    if len(paths) == 1 and paths[0].lower() == UNREAD_NONE:
+        return []
+    paths = [path[len(UNREAD_HERE):] if path.startswith(UNREAD_HERE) else path for path in paths]
+    return list(dict.fromkeys(path for path in paths if path))
 
 
 def unread_files(report: str) -> list[str] | None:
@@ -916,7 +923,8 @@ def code_review_state(facts: dict, e: cc.Effective) -> tuple[str, bool]:
             line, blocks = msg("code_review_open", **values), True
         unread = facts.get(FACT_CODE_REVIEW_UNREAD) or []
         if unread:
-            line, blocks = msg("code_review_unread", where=where, count=len(unread)), True
+            message_id = "code_review_unread_one" if len(unread) == 1 else "code_review_unread"
+            line, blocks = msg(message_id, where=where, count=len(unread)), True
         commit, head = facts.get(FACT_CODE_REVIEW_COMMIT), facts.get(FACT_HEAD_COMMIT)
         if commit != head:
             line, blocks = msg("code_review_stale", line=line, commit=commit, head=head), True
@@ -982,11 +990,13 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
     if any(str(reason).lower().startswith(AGENT_DROP.strip().lower()) for reason in facts.get(FACT_DROPPED_FINDINGS) or []):
         return person("merge_agent_drop")
     # The change request of a run links the open issue of its branch: the labels and the approval of that issue
-    # give the tier, so a text that links another issue must not hide them.
+    # give the tier, so a text that links another issue must not hide them. The rule holds for each branch
+    # `run/<number>`, also when the text of the change request holds no block of a run.
     branch = facts.get(FACT_HEAD_BRANCH)
-    of_run = RUN_BRANCH.match(branch) if facts.get(FACT_RUN) is not None and isinstance(branch, str) else None
-    if of_run and not any(i.get(ISSUE_NUMBER) == int(of_run.group(1)) and is_open(i) for i in facts[FACT_LINKED_ISSUES]):
-        return person("merge_run_issue", branch=branch, number=int(of_run.group(1)))
+    of_run = RUN_BRANCH.match(branch) if isinstance(branch, str) else None
+    number = int(of_run.group(1)) if of_run else None
+    if of_run and not any(i.get(ISSUE_NUMBER) == number and is_open(i) for i in facts[FACT_LINKED_ISSUES]):
+        return person("merge_run_issue", branch=branch, number=number)
     threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
     changed = facts[FACT_CHANGED_FILES]
     test = test_change(facts, e)
