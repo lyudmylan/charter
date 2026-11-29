@@ -25,6 +25,7 @@ The intent, the plan, and the code reach the leader together, and the merge of t
 - `charter/templates/milestone.yml`, `.github/workflows/milestone.yml`
 - `charter-practices/skills/tracker/SKILL.md`
 - `docs/contract.md`, `docs/product.md`, `docs/decisions.md`, `AGENTS.md`, `charter/templates/AGENTS.md`
+- `README.md` and the first lines of `charter/scripts/charter_facts_github.py`: the list of the commands, and which parts know the code host
 - `tests/test_milestone.py`, `tests/product.py`, and each test that holds the list of the written files
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`
 - `intents/start-of-a-milestone.md`, `plans/start-of-a-milestone.md`
