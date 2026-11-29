@@ -108,7 +108,7 @@ NUMBER = re.compile(r"\d+")
 
 # The file of the lines, from `charter_milestone.py done`.
 KEY_LINES, KEY_ISSUE, KEY_INTENTS, KEY_LINE = cm.KEY_LINES, cm.KEY_ISSUE, cm.KEY_INTENTS, cm.KEY_LINE
-KEY_APPROVED, KEY_BY, KEY_DATE = cm.KEY_APPROVED, cm.KEY_BY, cm.KEY_DATE
+KEY_APPROVED, KEY_BY, KEY_DATE, KEY_MILESTONE = cm.KEY_APPROVED, cm.KEY_BY, cm.KEY_DATE, cm.KEY_MILESTONE
 
 # The reviewer of the code: the limit of its turns follows the count of the changed files that it reviews.
 TURNS_BASE, TURNS_PER_FILE, TURNS_MAX = 40, 2, 120
@@ -144,9 +144,12 @@ MSG = {
                      "intent.",
     "done_not_approved": "- Q{question}: the leader did not approve a \"done\" line of #{issue}; its title of today is \"{line}\". "
                          "Answer Q{question} for this intent.",
+    "done_no_milestone": "- Q{question}: the issue #{issue} is in no milestone, so no leader approved its \"done\" line; its title of today "
+                         "is \"{line}\". Answer Q{question} for this intent.",
     "done_none": "- Q{question}: no linked issue names this intent, so it has no \"done\" line. You give no answer to Q{question}.",
     "code_unknown": '- Q{question}: {unknown}: "{reason}" ({by})',
     "reason_not_approved": "the leader did not approve the \"done\" line of #{issue}: the line is its title of today",
+    "reason_no_milestone": "the issue #{issue} is in no milestone, so no leader approved its \"done\" line",
     "reason_none": "no linked issue names this intent, so it has no \"done\" line",
     "no_done_answer": "{intent}: Q{number} names no check of the intent: {text}",
     "no_line": "{intent}: Q{number} has no \"done\" line for this intent, so the reviewer gives no answer to it",
@@ -244,12 +247,19 @@ def line_of(intent: str, lines: list[dict]) -> dict | None:
     return next((item for item in named if item.get(KEY_APPROVED)), named[0] if named else None)
 
 
+def in_no_milestone(item: dict) -> bool:
+    """The item says that its issue is in no milestone. A file of an older form has no key of the milestone."""
+    return KEY_MILESTONE in item and item[KEY_MILESTONE] is None
+
+
 def done_reason(item: dict | None) -> str | None:
     """The reason of the answer `unknown` of code to question 9: for an issue with no approval, and for an intent
     that no linked issue names. None for an approved line."""
     if item is None:
         return msg("reason_none")
-    return None if item.get(KEY_APPROVED) else msg("reason_not_approved", issue=item.get(KEY_ISSUE))
+    if item.get(KEY_APPROVED):
+        return None
+    return msg("reason_no_milestone" if in_no_milestone(item) else "reason_not_approved", issue=item.get(KEY_ISSUE))
 
 
 def code_unknown(reason: str) -> str:
@@ -262,7 +272,7 @@ def text_on_the_line(item: dict | None) -> str:
     values = {"question": DONE_QUESTION, "issue": item.get(KEY_ISSUE), "line": item.get(KEY_LINE)}
     if item.get(KEY_APPROVED):
         return msg("done_approved", by=item.get(KEY_BY), date=item.get(KEY_DATE), **values)
-    return msg("done_not_approved", **values)
+    return msg("done_no_milestone" if in_no_milestone(item) else "done_not_approved", **values)
 
 
 def is_built(intent: str, root: Path) -> bool:

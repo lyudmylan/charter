@@ -127,12 +127,14 @@ class Report(Temp):
         self.assertIn("src/other.py: no changed file of the change request; it stays in the line", out)
         self.assertIn("intents/app.md: a changed file under intents/ or plans/, which this reviewer does not review", out)
         self.assertNotIn("src/store.py:", out)
-        for unknown in ("src/other.py", "./src/app.py"):
-            path.write_text(report(f"Files not read: {unknown}"))
+        # points-of-the-reviews: a path with `./` at its start is the changed file without it.
+        for written, read in (("src/other.py", "src/other.py"), ("./src/app.py", "src/app.py")):
+            path.write_text(report(f"Files not read: {written}"))
             code, out = self.review("code", "--report", str(path), "--changed", str(changed))
             self.assertEqual(code, cc.PASS, out)
-            self.assertEqual(path.read_text(), report(f"Files not read: {unknown}"))
-            self.assertEqual(cg.unread_files(path.read_text()), [unknown])
+            self.assertEqual(path.read_text(), report(f"Files not read: {written}"))
+            self.assertEqual(cg.unread_files(path.read_text()), [read])
+            self.assertEqual("no changed file of the change request" in out, written == "src/other.py", out)
         path.write_text(report("Files not read: plans/app.md"))
         code, out = self.review("code", "--report", str(path), "--changed", str(changed))
         self.assertEqual(code, cc.PASS, out)

@@ -330,7 +330,7 @@ def files_not_read(repo: Path, work: Path) -> bool:
     verdict = ["verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE]
     facts.write_text(json.dumps({**UNREAD_FACTS, "code_review_unread": [APP]}))
     if not step("files not read, the verdict", command("charter-gate", *verdict, cwd=repo), 0,
-                "code review: round 1 of 3, 1 changed files not read: the review is open, a person decides",
+                "code review: round 1 of 3, 1 changed file not read: the review is open, a person decides",
                 absent=("the loop is closed",)):
         return False
     facts.write_text(json.dumps({**UNREAD_FACTS, "code_review_unread": []}))
