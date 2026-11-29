@@ -130,6 +130,7 @@ GOAL_LINE = re.compile(r"^## Goal[ \t]*$", re.MULTILINE)
 CHECKS_LINE = re.compile(r"^## Acceptance checks[ \t]*$", re.MULTILINE)
 GOAL_HEADING, CHECKS_HEADING = "## Goal", "## Acceptance checks"
 PLANNER_SHOWN_LINES = 12   # lines of a file of the planner with a wrong form that the log shows
+PLANNER_SHOWN_START = "  | "
 
 # The folder of the agent in the repo. It holds the text of the change request or the reason of a stop,
 # and it is never committed.
@@ -299,8 +300,9 @@ developer, builds the work item to your intent after you.
 4. Keep the sections of the template, with the lines `## Goal` and `## Acceptance checks`: the goal, in
    scope, out of scope, and the acceptance checks.
 5. Each acceptance check is automatic by default, and each automatic check names a test or a command, in
-   the form of the template and in marks of code: `test: \`<file>::<name>\``, or `command: \`<command>\``. A
-   manual check names who does it and why it is not automatic.
+   the form of the template, with the name in marks of code. The line of a test: test: `<file>::<name>`.
+   The line of a command: command: `<command>`. A manual check names who does it and why it is not
+   automatic.
 6. When the contract names a product test, `checks.product` in `charter.toml`, the intent names the
    scenario of the product test that shows the change.
 7. Commit nothing. This run has no network and no code host.
@@ -324,8 +326,8 @@ tests to it. The developer answers after you.
    when it is one line of work; else leave it for the answer on the small points.
 3. Write the whole corrected intent to `{intent_file}`, also when you correct nothing: each section of the
    intent with its text, from the title to the last check, and not the changed lines alone. A script puts
-   it at its path, `{intent}`. Change no other file. Keep the form of each check: `test: \`<file>::<name>\``,
-   or `command: \`<command>\``.
+   it at its path, `{intent}`. Change no other file. Keep the form of each check, with the name in marks of
+   code. The line of a test: test: `<file>::<name>`. The line of a command: command: `<command>`.
 4. Mark no finding as false. Only a person does that.
 5. Commit nothing. This run has no network and no code host.
 6. Write your answers to `{answers}`, one line for each finding that you decided, in one of these forms:
@@ -672,7 +674,9 @@ def planned(root: Path, git_copy: Path, intent: str, out: Path, answers_out: Pat
     elif not (GOAL_LINE.search(text) and CHECKS_LINE.search(text)):
         fault = msg("planned_form", goal=GOAL_HEADING, checks=CHECKS_HEADING)
         # The first lines of the file go to the log, not to the reason: the log shows what the planner wrote.
-        print(msg("planner_wrote"), *text.splitlines()[:PLANNER_SHOWN_LINES], sep="\n", file=sys.stderr)
+        # Each line gets a fixed start, so that no line of the planner is a command of the workflow log.
+        shown = [PLANNER_SHOWN_START + line for line in text.splitlines()[:PLANNER_SHOWN_LINES]]
+        print(msg("planner_wrote"), *shown, sep="\n", file=sys.stderr)
     target = intent_target(root, intent)
     if fault is not None:
         # In an answer the intent of the first run is on the branch. It stays, the developer answers, and one

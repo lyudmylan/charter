@@ -13,8 +13,8 @@ after it.
 - The path of a test. Code reads the path after `test:` without a comma, a semicolon, or a full stop at its
   end. So `test: tests/a.py, the case "x"` names the file `tests/a.py`.
 - The brief of the planner, in a first run and in an answer: each automatic check has the form of the
-  template, in marks of code: `test: \`<file>::<name>\``, or `command: \`<command>\``. The brief of an
-  answer says that the planner writes each section of the intent, and not the changed lines alone.
+  template, with the name in marks of code. The brief of an answer says that the planner writes each
+  section of the intent, and not the changed lines alone.
 - An answer whose planner gives no whole intent. When the file of the planner is missing, is no regular
   file, or has no line `## Goal` or no line `## Acceptance checks`, and the intent of the first run is a
   file of the branch, that intent stays as it is. The developer answers. The answers of the planner are
@@ -22,8 +22,9 @@ after it.
   (<the reason>), so the intent of before stays`. The gate `boundary` gets the intent of before as the
   planned intent.
 - A first run whose planner gives no whole intent ends as blocked, as today: no intent of before exists.
-- The log of the step shows the first lines of a file of the planner that has a wrong form. They do not go
-  into the reason, which goes on the issue.
+- The log of the step shows the first lines of a file of the planner that has a wrong form, each after a
+  fixed start, so that no line of the planner is a command of the workflow log. They do not go into the
+  reason, which goes on the issue.
 - The brief of the answer on the small points says that a point that is right and small is corrected, not
   dropped.
 - `docs/contract.md`. Both manifests: 0.3.31.
@@ -49,7 +50,7 @@ after it.
 3. In an answer, with the intent of the first run on the branch: a file of the planner with no line
    `## Goal`, a missing file, and a link in its place leave that intent as it is, the command passes, the
    copy for the gate is that intent, the answers hold the one line for a person and no line of the planner,
-   and the log shows the first lines of a file with a wrong form. In a first run the same files end as
+   and the log shows the first lines of a file with a wrong form, each after a fixed start. In a first run the same files end as
    blocked.
    test: `tests/test_first_runs.py::Answer.test_the_intent_of_before_stays`
 4. The brief of the answer on the small points tells the agent to correct a point that is right and small.

@@ -51,8 +51,8 @@ class Briefs(unittest.TestCase):
         check in marks of code, and the brief of the answer tells the planner to write each section of the intent."""
         for brief in (cr.PLANNER_BRIEF, cr.PLANNER_ANSWER_BRIEF):
             text = " ".join(brief.split())
-            self.assertIn("`test: \\`<file>::<name>\\``".replace("\\\\", "\\"), text)
-            self.assertIn("`command: \\`<command>\\``".replace("\\\\", "\\"), text)
+            self.assertIn("with the name in marks of code. The line of a test: test: `<file>::<name>`. "
+                          "The line of a command: command: `<command>`.", text)
         answer = " ".join(cr.PLANNER_ANSWER_BRIEF.split())
         self.assertIn("each section of the intent with its text, from the title to the last check, and not the changed lines alone", answer)
 
@@ -90,7 +90,7 @@ class Answer(Planned):
         file, and a link in its place leave the intent of the first run as it is; the command passes, the copy for
         the gate is that intent, the answers hold the one line for a person and no line of the planner, and the log
         shows the first lines of a file with a wrong form. In a first run the same files end as blocked."""
-        wrong = "Only check 7 changes.\n\n7. The grep finds the phrase.\n"
+        wrong = "Only check 7 changes.\n::error::a command of the log\n\n7. The grep finds the phrase.\n"
         cases = {"no goal": (wrong, "has no line `## Goal` or no line `## Acceptance checks`"),
                  "a missing file": (None, "the planner wrote no intent"),
                  "a link": ("link", "is no regular file")}
@@ -109,7 +109,10 @@ class Answer(Planned):
                 self.assertNotIn("Corrected:", answers)
                 self.assertEqual(cr.answer_lines(self.dir / "planner-answers.md"), [answers.strip()])
                 if name == "no goal":
-                    self.assertIn("the file of the planner begins with:\nOnly check 7 changes.", log)
+                    self.assertIn("the file of the planner begins with:\n  | Only check 7 changes.", log)
+                    # No line of the planner starts a line of the log: `::error::` would be a command of the workflow log.
+                    self.assertIn("\n  | ::error::a command of the log\n", log)
+                    self.assertNotIn("\n::error::", log)
                     self.assertNotIn("Only check 7", out)
         # A whole corrected intent takes the place of the one of before, as today.
         corrected = GOOD.replace("A user adds the store.", "A user adds the store and sees it.")
