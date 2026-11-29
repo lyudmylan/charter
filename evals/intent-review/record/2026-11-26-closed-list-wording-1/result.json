@@ -1,0 +1,257 @@
+{
+ "threshold": "medium",
+ "model": "sonnet",
+ "claude": "2.1.332 (Claude Code)",
+ "cases": [
+  {
+   "case": "adopter-after-the-correction-endpoint",
+   "expected": "passes",
+   "contested": false,
+   "result": "right",
+   "severity": "low",
+   "turns": 23,
+   "cost": 0.1879656,
+   "denied": 0
+  },
+  {
+   "case": "adopter-after-the-correction-product-test",
+   "expected": "passes",
+   "contested": false,
+   "result": "right",
+   "severity": "low",
+   "turns": 25,
+   "cost": 0.1815062,
+   "denied": 0
+  },
+  {
+   "case": "adopter-after-the-correction-time-limit",
+   "expected": "passes",
+   "contested": false,
+   "result": "false alarm",
+   "severity": "medium",
+   "turns": 23,
+   "cost": 0.2632655,
+   "denied": 0
+  },
+  {
+   "case": "adopter-behaviour-with-no-check",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "medium",
+   "turns": 33,
+   "cost": 0.3517907,
+   "denied": 0
+  },
+  {
+   "case": "adopter-definition-in-two-places",
+   "expected": "passes",
+   "contested": false,
+   "result": "right",
+   "severity": "low",
+   "turns": 27,
+   "cost": 0.2967917,
+   "denied": 0
+  },
+  {
+   "case": "adopter-pass-rule-with-parts-not-tested",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "medium",
+   "turns": 23,
+   "cost": 0.2044572,
+   "denied": 0
+  },
+  {
+   "case": "adopter-scope-sentence-with-no-check",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "medium",
+   "turns": 31,
+   "cost": 0.2235579,
+   "denied": 0
+  },
+  {
+   "case": "after-the-correction-code-reviewer",
+   "expected": "passes",
+   "contested": false,
+   "result": "false alarm",
+   "severity": "high",
+   "turns": 17,
+   "cost": 0.36181589999999997,
+   "denied": 0
+  },
+  {
+   "case": "after-the-correction-no-status-line",
+   "expected": "passes",
+   "contested": false,
+   "result": "right",
+   "severity": "low",
+   "turns": 19,
+   "cost": 0.22763370000000002,
+   "denied": 0
+  },
+  {
+   "case": "after-the-correction-product-test",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "medium",
+   "turns": 25,
+   "cost": 0.3492274000000001,
+   "denied": 0
+  },
+  {
+   "case": "after-the-correction-toolchain",
+   "expected": "passes",
+   "contested": false,
+   "result": "right",
+   "severity": "low",
+   "turns": 19,
+   "cost": 0.1901242,
+   "denied": 0
+  },
+  {
+   "case": "after-the-correction-update-a-repo",
+   "expected": "passes",
+   "contested": false,
+   "result": "right",
+   "severity": "low",
+   "turns": 17,
+   "cost": 0.1825648,
+   "denied": 0
+  },
+  {
+   "case": "condition-stated-without-its-limit",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "medium",
+   "turns": 28,
+   "cost": 0.485127,
+   "denied": 0
+  },
+  {
+   "case": "first-round-runs-wait-in-order",
+   "expected": "blocks",
+   "contested": false,
+   "result": "no report",
+   "severity": null,
+   "turns": 23,
+   "cost": 0.3267161,
+   "denied": 0
+  },
+  {
+   "case": "first-round-status-lines-removed",
+   "expected": "passes",
+   "contested": false,
+   "result": "right",
+   "severity": "low",
+   "turns": 18,
+   "cost": 0.1776358,
+   "denied": 0
+  },
+  {
+   "case": "goal-with-no-check",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "high",
+   "turns": 21,
+   "cost": 0.35573210000000005,
+   "denied": 0
+  },
+  {
+   "case": "intent-against-the-product-document",
+   "expected": "blocks",
+   "contested": false,
+   "result": "other subject",
+   "severity": "high",
+   "turns": 18,
+   "cost": 0.2252853,
+   "denied": 0
+  },
+  {
+   "case": "items-of-the-issue-left-out",
+   "expected": "blocks",
+   "contested": false,
+   "result": "no report",
+   "severity": null,
+   "turns": 22,
+   "cost": 0.4962715,
+   "denied": 0
+  },
+  {
+   "case": "manual-check-with-no-review-clause",
+   "expected": "blocks",
+   "contested": false,
+   "result": "other subject",
+   "severity": "high",
+   "turns": 21,
+   "cost": 0.35876240000000004,
+   "denied": 0
+  },
+  {
+   "case": "merged-state-one-closing-line",
+   "expected": "passes",
+   "contested": false,
+   "result": "false alarm",
+   "severity": "medium",
+   "turns": 21,
+   "cost": 0.3145487,
+   "denied": 0
+  },
+  {
+   "case": "no-scenario-of-the-product-test",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "medium",
+   "turns": 27,
+   "cost": 0.35731199999999996,
+   "denied": 0
+  },
+  {
+   "case": "one-name-for-two-facts",
+   "expected": "passes",
+   "contested": false,
+   "result": "false alarm",
+   "severity": "medium",
+   "turns": 29,
+   "cost": 0.517388,
+   "denied": 0
+  },
+  {
+   "case": "rule-differs-between-intent-and-plan",
+   "expected": "blocks",
+   "contested": false,
+   "result": "other subject",
+   "severity": "medium",
+   "turns": 23,
+   "cost": 0.3361959,
+   "denied": 0
+  },
+  {
+   "case": "scope-against-out-of-scope",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "medium",
+   "turns": 16,
+   "cost": 0.2984342,
+   "denied": 0
+  },
+  {
+   "case": "scope-with-no-check",
+   "expected": "blocks",
+   "contested": false,
+   "result": "right",
+   "severity": "high",
+   "turns": 28,
+   "cost": 0.47965660000000004,
+   "denied": 0
+  }
+ ]
+}

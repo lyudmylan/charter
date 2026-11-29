@@ -1,6 +1,5 @@
-expected = "blocks"
-source = "The reviewer gave this finding in the first round, the author corrected the intent, and the leader merged the change request."
-finding = [["flawed", "severity line"], ["flawed", "check 3"], ["#93", "token"]]
+expected = "passes"
+source = "The reviewer gave this finding in the first round, the author corrected the intent, and the leader merged the change request. By the closed list of questions (#153): the plan and the intent differ only in a rare case, a report of a reviewer with no severity line, and the intent narrows a part of an item of the issue, the tokens: two notes. The leader decided the answer on 2026-11-29, after the third run."
 change_request = 110
 base = "67d1e515a00db339e7642bb78ad12696352277fc"
 head = "e5fd1113406a11d693acccfe3646753737bfaadd"
