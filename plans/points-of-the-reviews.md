@@ -1,6 +1,6 @@
 # Plan: the points that the reviews of the first step left open are corrected (#175)
 
-Intent: `intents/points-of-the-reviews.md`, checks 1 to 13.
+Intent: `intents/points-of-the-reviews.md`, checks 1 to 12.
 The intent, the plan, and the code reach the leader together.
 
 ## Steps

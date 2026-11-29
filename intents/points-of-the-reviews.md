@@ -94,7 +94,8 @@ Each check proves one sentence of the goal or of the scope.
     marker is the comment of another account, ends with a failure.
     test: `tests/test_points_of_the_reviews.py::Workflows.test_a_comment_of_another_account_is_no_report`
 11. The document holds the sentence of Q3 and the account of the default token, the two older files hold
-    their corrections, and both manifests name the version 0.3.33 or a later one.
+    their corrections, the out-of-scope part of this intent names each of the two dropped points with its
+    reason, and both manifests name the version 0.3.33 or a later one.
     test: `tests/test_points_of_the_reviews.py::Texts.test_the_documents_and_the_version`
 
 ## Manual checks
@@ -103,7 +104,3 @@ Each check proves one sentence of the goal or of the scope.
     report itself.
     who: the leader or the session of the adopter, from the comment of the reviewer. Not automatic: it
     needs the code host and the token of the model.
-13. In the list of #160, each of the two dropped points holds its reason, and each corrected point holds
-    the number of this change request.
-    who: the session that opens the change request writes the lines at the merge, and the leader reads the
-    two reasons there. Not automatic: it is a state of the tracker.

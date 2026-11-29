@@ -306,7 +306,8 @@ class Texts(Temp):
 
     def test_the_documents_and_the_version(self):
         """points-of-the-reviews, check 11: the document holds the sentence of Q3 and the account of the default token,
-        the two older files hold their corrections, and both manifests name the version 0.3.33 or a later one."""
+        the two older files hold their corrections, the out-of-scope part of this intent names each of the two
+        dropped points with its reason, and both manifests name the version 0.3.33 or a later one."""
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
         self.assertIn("A named test may be absent while the work item has no plan", contract)
         self.assertIn("the account of the default token of a workflow, `github-actions[bot]`", contract)
@@ -320,6 +321,15 @@ class Texts(Temp):
         choices = one_line(plan[plan.index("## Choices"):])
         self.assertIn("A change with no file outside `intents/` and `plans/` keeps the tier of the path of its intent", choices)
         self.assertIn("the Plan phase of a person", choices)
+        intent = (ROOT / "intents" / "points-of-the-reviews.md").read_text()
+        out_of_scope = one_line(intent[intent.index("## Out of scope"):intent.index("## Acceptance checks")])
+        for point, reason in (("reads a file that its earlier report named as not read\" is dropped.",
+                               "the workflow starts a second read of each such file in the same run"),
+                              ("the line `Intent:` of its issue is dropped.",
+                               "They know the planned intent by the number of the issue")):
+            with self.subTest(point=point):
+                self.assertIn(point, out_of_scope)
+                self.assertIn(reason, out_of_scope)
         for plugin in ("charter", "charter-practices"):
             with self.subTest(plugin=plugin):
                 self.assertGreaterEqual(version(plugin), (0, 3, 33))
