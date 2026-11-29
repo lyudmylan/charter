@@ -275,6 +275,7 @@ MSG = {
     "merge_approver": "the approver of the tier is {approver}, not {agent}",
     "merge_shadow": "{field} is not true, so the code review is in its shadow period",
     "merge_no_head": "the facts name no head commit",
+    "merge_run_issue": "the change request of the branch {branch} does not link the open issue #{number} of its run",
     "merge_intent": "a file under {intents} changed, and a person approves an intent",
     "merge_path_approver": "the approver of the tier of the changed paths, {tier}, is {approver}, not {agent}",
     "merge_planned_none": "the intent of the planned run {path} changed, and the facts hold no report of the intent reviewer",
@@ -701,9 +702,12 @@ def is_open(issue: dict) -> bool:
 def is_planned_intent(path: str, facts: dict) -> bool:
     """Whether the path is the intent of the planned run of this change request: the facts hold the fact `run`, the
     head commit is the commit of that run, the change request comes from a branch of this repo, its branch is
-    `run/<number>`, it links the open issue of that number, the issue holds an approval of a milestone, and the
-    path is `intents/work-item-<number>.md`. After a push that is no commit of a run, the gate `boundary` did not
-    read the head commit, so the path is an intent as each other one."""
+    `run/<number>`, it links the open issue of that number, the issue holds an approval of a milestone, the path
+    is `intents/work-item-<number>.md`, the change adds that file, and the change holds a file outside intents/
+    and plans/. After a push that is no commit of a run, the gate `boundary` did not read the head commit, so the
+    path is an intent as each other one. An intent that the change removes, renames, or changes on the main
+    branch is no intent of a planned run: the planner adds its file. A change with no file outside the two
+    folders built nothing, and a person reads it."""
     run, head = facts.get(FACT_RUN), facts.get(FACT_HEAD_COMMIT)
     if run is None or facts.get(FACT_FROM_FORK) is not False:
         return False
@@ -717,7 +721,10 @@ def is_planned_intent(path: str, facts: dict) -> bool:
     if not any(i.get(ISSUE_NUMBER) == number and is_open(i) and i.get(ISSUE_APPROVED) is True
                for i in facts[FACT_LINKED_ISSUES]):
         return False
-    return path == planned_path_of(number)
+    if path != planned_path_of(number):
+        return False
+    added = any(d.get(DETAIL_PATH) == path and d.get(DETAIL_STATUS) == STATUS_ADDED for d in facts.get(FACT_CHANGED_DETAILS) or [])
+    return added and any(is_code(f) for f in facts[FACT_CHANGED_FILES])
 
 
 def label_tier(label: object) -> str | None:
@@ -974,6 +981,12 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
         return person("merge_no_head")
     if any(str(reason).lower().startswith(AGENT_DROP.strip().lower()) for reason in facts.get(FACT_DROPPED_FINDINGS) or []):
         return person("merge_agent_drop")
+    # The change request of a run links the open issue of its branch: the labels and the approval of that issue
+    # give the tier, so a text that links another issue must not hide them.
+    branch = facts.get(FACT_HEAD_BRANCH)
+    of_run = RUN_BRANCH.match(branch) if facts.get(FACT_RUN) is not None and isinstance(branch, str) else None
+    if of_run and not any(i.get(ISSUE_NUMBER) == int(of_run.group(1)) and is_open(i) for i in facts[FACT_LINKED_ISSUES]):
+        return person("merge_run_issue", branch=branch, number=int(of_run.group(1)))
     threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
     changed = facts[FACT_CHANGED_FILES]
     test = test_change(facts, e)

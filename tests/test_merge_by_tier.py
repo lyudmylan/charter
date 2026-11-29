@@ -195,8 +195,9 @@ class Tier(Temp):
     def test_the_intent_of_a_planned_run(self):
         """merge-by-tier, check 3: the intent of a planned run gives no tier by its path when the issue is linked,
         open, and approved, the branch is the branch of its run, and the head commit is the commit of the run; without
-        the approval, on another branch, for another number, after a push that is no commit of the run, and for each
-        other file under `intents/`, the path gives its tier."""
+        the approval, on another branch, for another number, after a push that is no commit of the run, when the change
+        does not add that file, for a change request with no file outside intents/ and plans/, and for each other file
+        under `intents/`, the path gives its tier."""
         e = self.effective(high='"contract.toml", "scripts/**", "intents/**"')
         self.assertEqual(cr.planned_path_of(7), cg.planned_path_of(7))
         self.assertEqual(cg.planned_path_of(7), INTENT)
@@ -218,6 +219,9 @@ class Tier(Temp):
             "another number": {cg.FACT_CHANGED_FILES: ["src/app.py", "intents/work-item-9.md"]},
             "another intent": {cg.FACT_CHANGED_FILES: ["src/app.py", "intents/app.md"]},
             "a plan at the old place": {cg.FACT_CHANGED_FILES: ["src/app.py", "intents/work-item-7.plan.md"]},
+            "the change does not add the file": {cg.FACT_CHANGED_DETAILS: [detail("src/app.py"), detail(INTENT, "modified")]},
+            "no status of the file": {cg.FACT_CHANGED_DETAILS: ...},
+            "no file outside intents/ and plans/": {cg.FACT_CHANGED_FILES: [INTENT, "plans/work-item-7.md"]},
         }
         for name, changes in cases.items():
             with self.subTest(case=name):
@@ -331,11 +335,33 @@ class Merge(Temp):
         intent = PERSON_MERGES + "a file under intents/ changed, and a person approves an intent"
         renamed = {cg.FACT_CHANGED_FILES: [*CHANGED, "docs/app.md"],
                    cg.FACT_CHANGED_DETAILS: [*PLANNED[cg.FACT_CHANGED_DETAILS], detail("docs/app.md", "renamed", previous="intents/app.md")]}
-        for changes in ({cg.FACT_LINKED_ISSUES: [issue(approved=False)]}, {cg.FACT_HEAD_BRANCH: "run/9"},
-                        {cg.FACT_CHANGED_FILES: [*CHANGED, "intents/app.md"]}, renamed):
+        # The planner adds its file: an intent of that path that the change removes, renames away, or changes on the
+        # main branch is an intent as each other one. So is the intent of a change with no file outside intents/ and
+        # plans/: such a run built nothing.
+        others = [d for d in PLANNED[cg.FACT_CHANGED_DETAILS] if d[cg.DETAIL_PATH] != INTENT]
+        removed = {cg.FACT_CHANGED_DETAILS: [*others, detail(INTENT, "removed", deleted=30)]}
+        moved_away = {cg.FACT_CHANGED_FILES: [f for f in CHANGED if f != INTENT] + ["docs/old.md"],
+                      cg.FACT_CHANGED_DETAILS: [*others, detail("docs/old.md", "renamed", previous=INTENT)]}
+        modified = {cg.FACT_CHANGED_DETAILS: [*others, detail(INTENT, "modified")]}
+        no_details = {cg.FACT_CHANGED_DETAILS: ...}
+        no_code = {cg.FACT_CHANGED_FILES: [INTENT, "plans/work-item-7.md"],
+                   cg.FACT_CHANGED_DETAILS: [detail(INTENT, "added"), detail("plans/work-item-7.md", "added")]}
+        for changes in ({cg.FACT_LINKED_ISSUES: [issue(approved=False)]},
+                        {cg.FACT_CHANGED_FILES: [*CHANGED, "intents/app.md"]}, renamed, removed, moved_away, modified, no_details,
+                        no_code):
             with self.subTest(changes=changes):
-                code, out = self.verdict({**PLANNED, **changes})
+                facts = {key: value for key, value in {**PLANNED, **changes}.items() if value is not ...}
+                code, out = self.verdict(facts)
                 self.assertEqual(self.merge_line(out), intent)
+        # The change request of a run links the open issue of its branch, or a person merges: a text that links
+        # another issue must not hide the label of the leader on the issue of the run.
+        for changes, number in (({cg.FACT_HEAD_BRANCH: "run/9"}, 9), ({cg.FACT_LINKED_ISSUES: [issue(9)]}, 7),
+                                ({cg.FACT_LINKED_ISSUES: [issue(state="closed"), issue(9)]}, 7)):
+            with self.subTest(changes=changes):
+                facts = {**PLANNED, **changes}
+                code, out = self.verdict(facts)
+                self.assertEqual(self.merge_line(out), PERSON_MERGES + f"the change request of the branch {facts[cg.FACT_HEAD_BRANCH]} "
+                                                                         f"does not link the open issue #{number} of its run")
         # A push after the run: the head commit is no commit of the run, so the intent goes to a person.
         code, out = self.verdict({**PLANNED, cg.FACT_RUN: {**PLANNED[cg.FACT_RUN], cg.RUN_COMMIT: OTHER}})
         self.assertEqual(self.merge_line(out), intent)

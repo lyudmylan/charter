@@ -19,10 +19,15 @@ of a work item that the leader marked comes to the leader for the merge, whateve
   after the approval lowers nothing.
 - The intent of a planned run. The path `intents/work-item-<number>.md` gives no tier by its path when the
   change request links the open issue of that number, the branch of the change request is the branch of
-  the run of that issue, the issue holds an approval of the leader, and the head commit is the commit of
-  the run. After a push that is no commit of a run, the gate `boundary` did not read the head commit, so
-  the path is an intent as each other one. A change request whose only changed file is that intent keeps
-  the tier of its path. Each other file under `intents/` gives the tier of its path as today.
+  the run of that issue, the issue holds an approval of the leader, the head commit is the commit of the
+  run, the change adds that file, and the change holds a file outside `intents/` and `plans/`. After a push
+  that is no commit of a run, the gate `boundary` did not read the head commit, so the path is an intent as
+  each other one. So is an intent of that path that the change removes, renames, or changes on the main
+  branch: the planner adds its file. A change request with no file outside the two folders built nothing,
+  and its intent keeps the tier of its path. Each other file under `intents/` gives the tier of its path as
+  today.
+- A change request of a run links the open issue of its branch, or a person merges: the labels and the
+  approval of that issue give the tier, so a text that links another issue must not hide them.
 - A renamed file counts with its earlier path too, for the tier, so a rename takes no file out of a tier.
 - The condition of the merge by the verdict on intents. Today a change of a file under `intents/` goes to a
   person. Now the intent of a planned run, as above, passes this condition when the newest report of the
@@ -76,13 +81,16 @@ of a work item that the leader marked comes to the leader for the merge, whateve
    test: `tests/test_merge_by_tier.py::Approval.test_the_approval_keeps_the_tier`
 3. The intent of a planned run gives no tier by its path when the issue is linked, open, and approved, the
    branch is the branch of its run, and the head commit is the commit of the run; without the approval, on
-   another branch, for another number, after a push that is no commit of the run, for a change request
-   with no other changed file, and for each other file under `intents/`, the path gives its tier.
+   another branch, for another number, after a push that is no commit of the run, when the change does not
+   add that file, for a change request with no file outside `intents/` and `plans/`, and for each other
+   file under `intents/`, the path gives its tier.
    test: `tests/test_merge_by_tier.py::Tier.test_the_intent_of_a_planned_run`
 4. The verdict merges a ready change request of a run in a tier of the approver `agent` that holds the
    intent of its planned run, when the newest report of the intent reviewer is below the threshold on the
    head commit; with that report at the threshold, on another commit, or missing, a person merges, and the
-   line says why.
+   line says why. A person merges too when the change removes, renames, or changes that intent and does not
+   add it, when the change holds no file outside `intents/` and `plans/`, and when the change request of a
+   run does not link the open issue of its branch.
    test: `tests/test_merge_by_tier.py::Merge.test_the_planned_intent_and_the_report_of_the_intent_reviewer`
 5. A change that removes or renames a file of the test paths, or deletes a line of one, goes to a person;
    one that only adds lines to a test file, or adds a test file, does not; the field `checks.test_paths` of
