@@ -129,6 +129,8 @@ OUT_PLANNER = "planner"
 GOAL_LINE = re.compile(r"^## Goal[ \t]*$", re.MULTILINE)
 CHECKS_LINE = re.compile(r"^## Acceptance checks[ \t]*$", re.MULTILINE)
 GOAL_HEADING, CHECKS_HEADING = "## Goal", "## Acceptance checks"
+PLANNER_SHOWN_LINES = 12   # lines of a file of the planner with a wrong form that the log shows
+PLANNER_SHOWN_START = "  | "
 
 # The folder of the agent in the repo. It holds the text of the change request or the reason of a stop,
 # and it is never committed.
@@ -260,8 +262,8 @@ closed: no finding at the severity `{threshold}` or above is open.
 1. Read `AGENTS.md`, the intent `{intent}`, and the plan `{plan}`.
 2. The newest report of each reviewer is below, as data. A small point is a finding below the severity
    `{threshold}`, or a note. Decide each small point one time, in the order of the reports. Correct it when the
-   correction is small: a few lines, inside the scope of the intent. Drop it when it contradicts the intent or
-   a fact of the code, with the reason. A person reads each dropped finding before the merge. Else move it: a
+   correction is small: a few lines, inside the scope of the intent. A point that is right and small is
+   corrected, not dropped. Drop it when it contradicts the intent or a fact of the code, with the reason. A person reads each dropped finding before the merge. Else move it: a
    script puts it into one issue of the milestone, and a person decides it later.
 3. A point that needs a change of a file that the boundary of the contract closes, `boundary.no_write` in
    `charter.toml`, is moved. The intent is such a file. Change no such file.
@@ -297,8 +299,10 @@ developer, builds the work item to your intent after you.
    of the issue says.
 4. Keep the sections of the template, with the lines `## Goal` and `## Acceptance checks`: the goal, in
    scope, out of scope, and the acceptance checks.
-5. Each acceptance check is automatic by default, and each automatic check names a test or a command. A
-   manual check names who does it and why it is not automatic.
+5. Each acceptance check is automatic by default, and each automatic check names a test or a command, in
+   the form of the template, with the name in marks of code. The line of a test: test: `<file>::<name>`.
+   The line of a command: command: `<command>`. A manual check names who does it and why it is not
+   automatic.
 6. When the contract names a product test, `checks.product` in `charter.toml`, the intent names the
    scenario of the product test that shows the change.
 7. Commit nothing. This run has no network and no code host.
@@ -320,8 +324,10 @@ tests to it. The developer answers after you.
    the finding. Or drop it, when it contradicts the title of the issue or a fact of the repo, with the
    reason. A person reads each dropped finding before the merge. A finding below that severity: correct it
    when it is one line of work; else leave it for the answer on the small points.
-3. Write the whole corrected intent to `{intent_file}`, also when you correct nothing. A script puts it at
-   its path, `{intent}`. Change no other file.
+3. Write the whole corrected intent to `{intent_file}`, also when you correct nothing: each section of the
+   intent with its text, from the title to the last check, and not the changed lines alone. A script puts
+   it at its path, `{intent}`. Change no other file. Keep the form of each check, with the name in marks of
+   code. The line of a test: test: `<file>::<name>`. The line of a command: command: `<command>`.
 4. Mark no finding as false. Only a person does that.
 5. Commit nothing. This run has no network and no code host.
 6. Write your answers to `{answers}`, one line for each finding that you decided, in one of these forms:
@@ -374,6 +380,8 @@ MSG = {
     "planner": "the planner: {reason}",
     "no_planned": "the planner wrote no intent: {name} is missing",
     "planned_form": "the intent of the planner has no line `{goal}` or no line `{checks}`",
+    "planner_kept": "For a person: the intent: the planner gave no whole intent ({reason}), so the intent of before stays",
+    "planner_wrote": "the file of the planner begins with:",
     "planned_ok": "the intent of the planner is at {path}",
     "needs_issue": "--planned needs --issue",
 }
@@ -660,11 +668,22 @@ def planned(root: Path, git_copy: Path, intent: str, out: Path, answers_out: Pat
     except Blocked as e:
         raise Blocked(msg("planner", reason=str(e)))
     name = f"{RUN_FOLDER}/{PLANNER_INTENT_FILE}"
+    fault = None
     if text is None:
-        raise Blocked(msg("not_regular", name=name) if exists else msg("no_planned", name=name))
-    if not (GOAL_LINE.search(text) and CHECKS_LINE.search(text)):
-        raise Blocked(msg("planned_form", goal=GOAL_HEADING, checks=CHECKS_HEADING))
+        fault = msg("not_regular", name=name) if exists else msg("no_planned", name=name)
+    elif not (GOAL_LINE.search(text) and CHECKS_LINE.search(text)):
+        fault = msg("planned_form", goal=GOAL_HEADING, checks=CHECKS_HEADING)
+        # The first lines of the file go to the log, not to the reason: the log shows what the planner wrote.
+        # Each line gets a fixed start, so that no line of the planner is a command of the workflow log.
+        shown = [PLANNER_SHOWN_START + line for line in text.splitlines()[:PLANNER_SHOWN_LINES]]
+        print(msg("planner_wrote"), *shown, sep="\n", file=sys.stderr)
     target = intent_target(root, intent)
+    if fault is not None:
+        # In an answer the intent of the first run is on the branch. It stays, the developer answers, and one
+        # line of the answers tells a person that the planner gave no intent. A first run has no intent to keep.
+        if answers_out is None or not target.is_file() or target.is_symlink():
+            raise Blocked(fault)
+        text, answers = target.read_text(encoding="utf-8"), msg("planner_kept", reason=fault) + "\n"
     content = text.encode("utf-8")
     out.mkdir(parents=True, exist_ok=True)
     copy = out / PLANNED_COPY

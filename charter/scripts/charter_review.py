@@ -99,6 +99,8 @@ CHECK_LINE = re.compile(r"^(\d+)\. ")
 # The name of a proof: the word, then a value in marks of code, a place to fill in, or a path.
 NAMES_A_PROOF = re.compile(r"(?:^|\s)(?:test|command):\s*(?:[`<]|\S*[/.]\S)", re.MULTILINE)
 TEST_FILE = re.compile(r"\btest:\s*`?([^\s`:]+)")
+# A mark of a sentence after the path, as in `test: tests/a.py, the case "x"`, is no part of the path.
+AFTER_A_PATH = ",;."
 ACCEPTANCE = re.compile(r"^#{1,6}\s*Acceptance checks\b", re.I)
 # The checks that an answer `holds` to question 9 names: `check 3`, `checks 3 and 4`, `checks 3, 4`.
 NAMED_CHECKS = re.compile(r"\bchecks?\s+(\d+(?:\s*(?:,|and|&)\s*\d+)*)", re.I)
@@ -282,6 +284,7 @@ def answers_of_code(intent: str, root: Path) -> list[str] | None:
         if not NAMES_A_PROOF.search(block):
             reasons.append(msg("no_proof", number=number))
         for file in TEST_FILE.findall(block) if built else ():
+            file = file.rstrip(AFTER_A_PATH)
             if ("/" in file or "." in file) and not (root / file).is_file():
                 reasons.append(msg("no_file", number=number, file=file))
     return reasons

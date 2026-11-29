@@ -468,6 +468,12 @@ brings the plan, the code, and the tests in line with the intent. The lines of t
 answers of the run. Below the threshold no planner works, and a change of the planned intent fails the gate
 as a closed path.
 
+When the planner of an answer gives no whole intent (its file is missing, is no regular file, or has no line
+`## Goal` or no line `## Acceptance checks`), the intent of before stays, and the developer answers. The
+answers of the planner are left out, and one line takes their place: `For a person: the intent: the planner
+gave no whole intent (<the reason>), so the intent of before stays`. The log of the step shows the first
+lines of a file with a wrong form. A first run whose planner gives no whole intent ends as blocked.
+
 The intent of a planned run gives no tier by its path when the conditions of "The tier of a change request"
 hold, so the change request takes the tier of its other files. In a tier whose approver is `agent` the
 verdict merges it under the conditions of "The merge by the verdict"; else the leader merges it. One merge
@@ -682,7 +688,8 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
   of the lines. It runs only when the fetched Charter has the command.
 - Before the reviewer, `charter-review before --base <ref> [--done <file>]` answers the part of Q3 that code
   can answer: each automatic check names a test or a command, and each named test file is in the repo when
-  the plan of the intent is. With the file of the lines, it gives the line of each intent for Q9. The
+  the plan of the intent is. Code reads the path of a test without a mark of a sentence at its end, such as a
+  comma. With the file of the lines, it gives the line of each intent for Q9. The
   reviewer gets these answers as a file.
 - After the reviewer, `charter-review close --report <file> --base <ref> [--done <file>]` checks that the
   report answers each question for each intent that the change adds and for the intent of each plan that it
