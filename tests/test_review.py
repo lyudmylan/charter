@@ -123,6 +123,7 @@ class TheList(unittest.TestCase):
                      "a sentence that names a proof that cannot fail, when another check tries that behaviour",
                      "a contradiction that shows only in a rare case or a rare order of events", "one name for two things",
                      "a part of an item of the issue that the intent narrows", "a file that an edit left out",
+                     "A thing that fails a question and is of none of these kinds is a finding, never a note, also when the code does what the sentence says.",
                      "When that report holds no answers, a sentence that did not change since it holds, unless that report gave a finding on it",
                      "An older intent and the text of an issue are no such decision",
                      "answer `closed` for it", "the section `## Answers`, also when no intent needs an answer",

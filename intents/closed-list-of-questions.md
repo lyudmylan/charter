@@ -47,7 +47,9 @@ does not hold blocks, and code gives the severity.
 - The 8 contested cases of the test set get their answer from the rule of this intent, and the field
   `contested` leaves them: `blocks` when a finding of their reports is right in fact and is a question
   that does not hold, else `passes`. A `blocks` case whose finding is now a note becomes `passes`. The set
-  then holds 14 cases with the answer `blocks` and 11 with the answer `passes`.
+  then holds 14 cases with the answer `blocks` and 11 with the answer `passes`. After the third run of
+  check 13 the case `rule-differs-between-intent-and-plan` becomes `passes`, on the word of the leader:
+  its two differences are notes by the list. The set then holds 13 and 12.
 - The skill `review-loop`, `AGENTS.md` and its template, `docs/contract.md`, `docs/product.md`, `README.md`,
   and both manifests: 0.3.22.
 
