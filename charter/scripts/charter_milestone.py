@@ -97,7 +97,8 @@ SMALL_TITLE = "Each small point of this milestone is corrected or dropped with a
 # The point stands in marks of code, so that a name with `@` or a number with `#` in it links nothing.
 POINT_LINE = "- [ ] #{change_request}: `{point}`"
 CODE_MARK, IN_A_POINT = "`", "'"
-PART_OF_LINE = re.compile(r"^Part of\b")
+# The trailing block of the text of an issue: its last lines that start with `Part of` or with `Intent:`.
+TRAILING_LINE = re.compile(r"^(?:Part of\b|Intent:)")
 SMALL_TEXT = ("Each point below is a small point of a review that an agent of a run moved here. Correct it, or drop it "
               "with a reason.\n\n## The points\n\n")
 
@@ -299,19 +300,25 @@ def point_lines(change_request: int, points: list[str]) -> list[str]:
 
 
 def with_points(text: str, lines: list[str]) -> str:
-    """The text of the issue with each line that it does not hold yet at its end, before a last line that starts
-    with `Part of`. No other line of the text changes."""
+    """The text of the issue with each line that it does not hold yet at its end, before the trailing block: the
+    last lines that start with `Part of` or with `Intent:`, with the empty lines between them. One empty line
+    stands between the new lines and that block. No other line of the text changes."""
     old = text.rstrip("\n").split("\n") if text.strip() else []
     held = {line.strip() for line in old}
     new = [line for line in dict.fromkeys(lines) if line not in held]
     if not new:
         return text
-    last = next((i for i in range(len(old) - 1, -1, -1) if old[i].strip()), None)
-    if last is not None and PART_OF_LINE.match(old[last].strip()):
-        before = old[:last]
+    start = len(old)
+    for i in range(len(old) - 1, -1, -1):
+        if TRAILING_LINE.match(old[i].strip()):
+            start = i
+        elif old[i].strip():
+            break
+    if start < len(old):
+        before = old[:start]
         while before and not before[-1].strip():
             before.pop()
-        return "\n".join([*before, *new, "", *old[last:]]) + "\n"
+        return "\n".join([*before, *new, "", *old[start:]]) + "\n"
     return "\n".join([*old, *new]) + "\n" if old else "\n".join(new) + "\n"
 
 

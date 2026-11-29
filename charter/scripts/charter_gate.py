@@ -173,7 +173,7 @@ PLANNED_INTENT = INTENTS_DIR + "work-item-{number}" + INTENT_SUFFIX
 # person. Without a value in the contract, the default list holds the common forms.
 FIELD_TEST_PATHS = "checks.test_paths"
 DEFAULT_TEST_PATHS = ["tests/**", "test/**", "**/tests/**", "**/test/**", "**/__tests__/**", "**/test_*", "**/*_test.*",
-                      "**/*.test.*", "**/*.spec.*"]
+                      "**/*.test.*", "**/*.spec.*", "**/tests.py", "**/test.py"]
 
 # The record of an agent run. The publishing step of the workflow `run` writes a block at the end of the text of
 # the change request: the marker line, then one line `Run:` with the four values `name=value`. A value that

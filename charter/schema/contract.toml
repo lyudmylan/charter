@@ -152,7 +152,7 @@ note = "Commands that start the product and test it from the outside, as a user 
 
 [fields."checks.test_paths"]
 kind = "set"
-note = "Path patterns of the tests. A change that removes or renames a file under one of them, or deletes a line of one, goes to a person, also in a tier whose approver is agent. Without a value: tests/**, test/**, **/tests/**, **/test/**, **/__tests__/**, **/test_*, **/*_test.*, **/*.test.*, **/*.spec.*."
+note = "Path patterns of the tests. A change that removes or renames a file under one of them, or deletes a line of one, goes to a person, also in a tier whose approver is agent. Without a value: tests/**, test/**, **/tests/**, **/test/**, **/__tests__/**, **/test_*, **/*_test.*, **/*.test.*, **/*.spec.*, **/tests.py, **/test.py."
 
 [fields."checks.no_product_reason"]
 kind = "text"
