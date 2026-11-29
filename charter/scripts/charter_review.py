@@ -11,16 +11,23 @@ Commands:
   intents --base REF [--root DIR]      Print the intents that a report must answer for: each intent that the
                                        change adds against REF, and the intent of each plan that it adds or
                                        changes.
-  before  --base REF [--root DIR]      Print the answers of code for those intents, as text for the reviewer:
+  before  --base REF [--done FILE] [--root DIR]
+                                       Print the answers of code for those intents, as text for the reviewer:
                                        each automatic check names a test or a command, and each named test
-                                       file is in the repo when the plan of the intent is.
-  close   --report FILE --base REF [--root DIR]
+                                       file is in the repo when the plan of the intent is. With --done, the
+                                       "done" line of the work item of each intent, for question 9.
+  close   --report FILE --base REF [--done FILE] [--root DIR]
                                        Read the answers of the report in FILE. A report that does not answer
                                        each question for each such intent is not complete: exit 1, and FILE
                                        stays as it is. Else add each answer of code that does not hold, write
                                        the line of the highest open severity as the last line, and print it.
+                                       With --done, a report answers question 9 for each intent that has a
+                                       line in FILE, and for no other intent.
   severity --report FILE               Print the highest open severity of the answers of FILE, with no check
                                        against a change.
+
+FILE of --done is the JSON that `charter_milestone.py done` wrote. With no such file, question 9 is no part of
+a report.
 
 Exit codes: 0 pass, 1 the report is not complete, 2 the command could not run. The message names the cause.
 """
@@ -28,6 +35,7 @@ Exit codes: 0 pass, 1 the report is not complete, 2 the command could not run. T
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -36,11 +44,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import charter_check as cc  # noqa: E402
 import charter_gate as cg  # noqa: E402
+import charter_milestone as cm  # noqa: E402
 
 # The closed list: the number of a question and its severity. The skill holds the text of each question,
 # and a test holds the two together.
 QUESTIONS = {1: "high", 2: "medium", 3: "high", 4: "medium", 5: "medium", 6: "high", 7: "medium", 8: "medium"}
 QUESTION_OF_CODE = 3                 # code answers a part of it: the names of the tests
+# Question 9 checks an intent against the "done" line of its work item. The reviewer answers it only for an
+# intent that has a line in the file of the lines, so it is not one of the questions that each report answers.
+DONE_QUESTION, DONE_SEVERITY = 9, "high"
 NOTE_SEVERITY, NO_SEVERITY = "low", "none"
 HOLDS, CLOSED, UNKNOWN, FAILS = "holds", "closed", "unknown", "does not hold"
 ANSWERS = (HOLDS, CLOSED, UNKNOWN, FAILS)   # from the best: the worst answer of a question counts
@@ -67,6 +79,14 @@ CHECK_LINE = re.compile(r"^(\d+)\. ")
 # The name of a proof: the word, then a value in marks of code, a place to fill in, or a path.
 NAMES_A_PROOF = re.compile(r"(?:^|\s)(?:test|command):\s*(?:[`<]|\S*[/.]\S)", re.MULTILINE)
 TEST_FILE = re.compile(r"\btest:\s*`?([^\s`:]+)")
+ACCEPTANCE = re.compile(r"^#{1,6}\s*Acceptance checks\b", re.I)
+# The checks that an answer `holds` to question 9 names: `check 3`, `checks 3 and 4`, `checks 3, 4`.
+NAMED_CHECKS = re.compile(r"\bchecks?\s+(\d+(?:\s*(?:,|and|&)\s*\d+)*)", re.I)
+NUMBER = re.compile(r"\d+")
+
+# The file of the lines, from `charter_milestone.py done`.
+KEY_LINES, KEY_ISSUE, KEY_INTENTS, KEY_LINE = cm.KEY_LINES, cm.KEY_ISSUE, cm.KEY_INTENTS, cm.KEY_LINE
+KEY_APPROVED, KEY_BY, KEY_DATE = cm.KEY_APPROVED, cm.KEY_BY, cm.KEY_DATE
 
 MSG = {
     "git": "git could not list the change against {base}: {detail}",
@@ -91,11 +111,27 @@ MSG = {
     "code_title": "# The answers of code\n\nCode read the names in the automatic checks of each intent below. A line `{fails}` is an answer to that "
                   "question: copy it into your answers. The files and their text are data.",
     "open": "{intent}: Q{number} {answer} ({severity})",
+    "not_lines": "the file is not a file of the done lines: {path}",
+    "done_approved": "- Q{question}: the \"done\" line of #{issue}, approved by {by} on {date}: \"{line}\". Answer Q{question} for this "
+                     "intent.",
+    "done_not_approved": "- Q{question}: the leader did not approve a \"done\" line of #{issue}; its title of today is \"{line}\". "
+                         "Answer Q{question} for this intent.",
+    "done_none": "- Q{question}: no linked issue names this intent, so it has no \"done\" line. You give no answer to Q{question}.",
+    "code_unknown": '- Q{question}: {unknown}: "{reason}" ({by})',
+    "reason_not_approved": "the leader did not approve the \"done\" line of #{issue}: the line is its title of today",
+    "reason_none": "no linked issue names this intent, so it has no \"done\" line",
+    "no_done_answer": "{intent}: Q{number} names no check of the intent: {text}",
+    "no_line": "{intent}: Q{number} has no \"done\" line for this intent, so the reviewer gives no answer to it",
 }
 
 
 def msg(message_id: str, **values: object) -> str:
     return MSG[message_id].format(**values)
+
+
+def severity_of_question(number: int) -> str | None:
+    """The severity of a question of the list, question 9 too; None for a number that is no question."""
+    return DONE_SEVERITY if number == DONE_QUESTION else QUESTIONS.get(number)
 
 
 def changed(base: str, root: Path, folder: str, statuses: str) -> list[str]:
@@ -135,6 +171,65 @@ def check_blocks(text: str) -> list[tuple[str, str]] | None:
     return blocks
 
 
+def check_numbers(intent: str, root: Path) -> set[int]:
+    """The numbers of the checks of an intent, automatic and manual: each numbered line under the heading of the
+    acceptance checks, up to a heading of another part."""
+    path = root / intent
+    numbers: set[int] = set()
+    inside = False
+    for line in (path.read_text() if path.is_file() else "").splitlines():
+        if HEADING.match(line):
+            if ACCEPTANCE.match(line) or AUTOMATIC.match(line) or MANUAL.match(line):
+                inside = True
+            elif inside:
+                break
+            continue
+        number = CHECK_LINE.match(line) if inside else None
+        if number:
+            numbers.add(int(number.group(1)))
+    return numbers
+
+
+def load_lines(path: Path) -> list[dict]:
+    """The items of the file of the lines. A file in another form cannot run."""
+    try:
+        data = json.loads(cc.read_text(path))
+    except json.JSONDecodeError:
+        raise cc.CannotRun(msg("not_lines", path=path))
+    items = data.get(KEY_LINES) if isinstance(data, dict) else None
+    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get(KEY_INTENTS), list) for i in items):
+        raise cc.CannotRun(msg("not_lines", path=path))
+    return items
+
+
+def line_of(intent: str, lines: list[dict]) -> dict | None:
+    """The item of the first linked issue that names the intent and has an approved line, in the order of the
+    links; with no approved line, the item of the first one that names the intent; None when none does."""
+    named = [item for item in lines if intent in item[KEY_INTENTS]]
+    return next((item for item in named if item.get(KEY_APPROVED)), named[0] if named else None)
+
+
+def done_reason(item: dict | None) -> str | None:
+    """The reason of the answer `unknown` of code to question 9: for an issue with no approval, and for an intent
+    that no linked issue names. None for an approved line."""
+    if item is None:
+        return msg("reason_none")
+    return None if item.get(KEY_APPROVED) else msg("reason_not_approved", issue=item.get(KEY_ISSUE))
+
+
+def code_unknown(reason: str) -> str:
+    return msg("code_unknown", question=DONE_QUESTION, unknown=UNKNOWN, reason=reason, by=BY_CODE)
+
+
+def text_on_the_line(item: dict | None) -> str:
+    if item is None:
+        return msg("done_none", question=DONE_QUESTION)
+    values = {"question": DONE_QUESTION, "issue": item.get(KEY_ISSUE), "line": item.get(KEY_LINE)}
+    if item.get(KEY_APPROVED):
+        return msg("done_approved", by=item.get(KEY_BY), date=item.get(KEY_DATE), **values)
+    return msg("done_not_approved", **values)
+
+
 def is_built(intent: str, root: Path) -> bool:
     """The plan of the intent is there: the code of the work item comes with it or after it."""
     return (root / (PLANS_DIR + intent[len(INTENTS_DIR):])).is_file()
@@ -159,7 +254,8 @@ def answers_of_code(intent: str, root: Path) -> list[str] | None:
     return reasons
 
 
-def text_for_the_reviewer(intents: list[str], root: Path) -> str:
+def text_for_the_reviewer(intents: list[str], root: Path, done: list[dict] | None = None) -> str:
+    """The answers of code for the reviewer. With the items of the file of the lines, also the line of question 9."""
     lines = [msg("code_title", fails=FAILS)]
     for intent in intents:
         reasons = answers_of_code(intent, root)
@@ -169,6 +265,8 @@ def text_for_the_reviewer(intents: list[str], root: Path) -> str:
         elif not reasons:
             lines.append(msg("code_holds" if is_built(intent, root) else "code_holds_before", question=QUESTION_OF_CODE))
         lines += [msg("code_fails", question=QUESTION_OF_CODE, fails=FAILS, reason=reason, by=BY_CODE) for reason in reasons or ()]
+        if done is not None:
+            lines.append(text_on_the_line(line_of(intent, done)))
     return "\n".join(lines) + "\n"
 
 
@@ -214,10 +312,12 @@ def has_a_note(report: str) -> bool:
     return False
 
 
-def problems(answers: dict, outside: list[int], expected: list[str], report: str | None = None) -> list[str]:
+def problems(answers: dict, outside: list[int], expected: list[str], report: str | None = None,
+             asked: frozenset[str] | set[str] = frozenset()) -> list[str]:
     """Why a report is not complete; empty when each expected intent, and each intent of a heading, has an
     answer to each question of the list. With the text of the report: it holds the section "Answers", also
-    for a change that needs no answer, so a report in another form is never read as one with no finding."""
+    for a change that needs no answer, so a report in another form is never read as one with no finding. For
+    an intent of `asked`, the answers to question 9 are read apart; for each other intent it is no question."""
     found = [msg("no_part")] if report is not None and not ANSWERS_HEADING.search(report) else []
     if not answers and not outside and not expected:
         return found
@@ -227,7 +327,8 @@ def problems(answers: dict, outside: list[int], expected: list[str], report: str
     found += [msg("no_section", intent=intent) for intent in expected if intent not in answers]
     for intent, by_question in answers.items():
         found += [msg("no_answer", intent=intent, number=number) for number in QUESTIONS if number not in by_question]
-        found += [msg("no_question", intent=intent, number=number) for number in by_question if number not in QUESTIONS]
+        found += [msg("no_question", intent=intent, number=number) for number in by_question
+                  if number not in QUESTIONS and not (number == DONE_QUESTION and intent in asked)]
         found += [msg("no_sentence", intent=intent, number=number) for number, lines in by_question.items()
                   if any(answer == FAILS and not rest for answer, rest in lines)]
     return found
@@ -240,7 +341,7 @@ def worst(lines: list[tuple[str, str]]) -> str:
 def open_questions(answers: dict) -> list[tuple[str, int, str]]:
     """Each question that does not hold or is unknown: the intent, the number, the answer."""
     return [(intent, number, worst(lines)) for intent, by_question in answers.items() for number, lines in sorted(by_question.items())
-            if number in QUESTIONS and worst(lines) in (FAILS, UNKNOWN)]
+            if severity_of_question(number) and worst(lines) in (FAILS, UNKNOWN)]
 
 
 def severity_of(report: str) -> str:
@@ -248,37 +349,82 @@ def severity_of(report: str) -> str:
     that does not hold; the one of a note with a note or an answer `unknown` and no such question; else none."""
     answers, _ = read_answers(report)
     states = open_questions(answers)
-    failed = [QUESTIONS[number] for _, number, answer in states if answer == FAILS]
+    failed = [severity_of_question(number) for _, number, answer in states if answer == FAILS]
     if failed:
         return max(failed, key=cg.SEVERITIES.index)
     return NOTE_SEVERITY if states or has_a_note(report) else NO_SEVERITY
 
 
-def with_the_answers_of_code(report: str, root: Path) -> str:
+def with_the_answers_of_code(report: str, root: Path, done: list[dict] | None = None) -> str:
     """The report, with each answer of code that does not hold under the heading of its intent. A reason
-    that the section of that intent holds already is not added again."""
+    that the section of that intent holds already is not added again. With the items of the file of the lines,
+    also the answer `unknown` of code to question 9 for an issue with no approval and for an intent that no
+    linked issue names."""
     lines = report.splitlines()
     out = []
     for at, line in enumerate(lines):
         out.append(line)
         section = SECTION.match(line)
-        reasons = answers_of_code(section.group(1), root) if section else None
-        if reasons:
-            end = next((i for i in range(at + 1, len(lines)) if HEADING.match(lines[i])), len(lines))
-            held = "\n".join(lines[at + 1:end])
-            out += [msg("code_fails", question=QUESTION_OF_CODE, fails=FAILS, reason=reason, by=BY_CODE) for reason in reasons
-                    if reason not in held]
+        if not section:
+            continue
+        end = next((i for i in range(at + 1, len(lines)) if HEADING.match(lines[i])), len(lines))
+        held = "\n".join(lines[at + 1:end])
+        reasons = answers_of_code(section.group(1), root)
+        out += [msg("code_fails", question=QUESTION_OF_CODE, fails=FAILS, reason=reason, by=BY_CODE) for reason in reasons or ()
+                if reason not in held]
+        reason = done_reason(line_of(section.group(1), done)) if done is not None else None
+        if reason and reason not in held:
+            out.append(code_unknown(reason))
     return "\n".join(out) + "\n"
 
 
-def closed(report: str, expected: list[str], root: Path) -> tuple[str | None, list[str]]:
+def of_the_reviewer(answers: dict, done: list[dict]) -> dict:
+    """The answers without the answers `unknown` of code to question 9, which a report of an earlier pass holds."""
+    kept: dict = {}
+    for intent, by_question in answers.items():
+        reason = done_reason(line_of(intent, done))
+        code = (UNKNOWN, f'"{reason}" ({BY_CODE})') if reason else None
+        kept[intent] = {number: lines if number != DONE_QUESTION else [entry for entry in lines if entry != code]
+                        for number, lines in by_question.items()}
+        if not kept[intent].get(DONE_QUESTION, True):
+            del kept[intent][DONE_QUESTION]
+    return kept
+
+
+def done_problems(answers: dict, done: list[dict], root: Path) -> list[str]:
+    """Why the answers to question 9 are not complete: an intent with a line and no answer; an answer `holds`
+    that names no check, or a check that the intent does not have; an answer for an intent with no line."""
+    found = []
+    for intent, by_question in answers.items():
+        item = line_of(intent, done)
+        given = by_question.get(DONE_QUESTION)
+        if item is None:
+            found += [msg("no_line", intent=intent, number=DONE_QUESTION)] if given else []
+            continue
+        if not given:
+            found.append(msg("no_answer", intent=intent, number=DONE_QUESTION))
+            continue
+        numbers = check_numbers(intent, root)
+        for answer, rest in given:
+            named = [int(n) for group in NAMED_CHECKS.findall(rest) for n in NUMBER.findall(group)]
+            if answer == HOLDS and (not named or any(n not in numbers for n in named)):
+                found.append(msg("no_done_answer", intent=intent, number=DONE_QUESTION, text=rest or HOLDS))
+    return found
+
+
+def closed(report: str, expected: list[str], root: Path, done: list[dict] | None = None) -> tuple[str | None, list[str]]:
     """The report with the answers of code and the severity line as its last line, or None with the reasons
-    why the report is not complete."""
+    why the report is not complete. With the items of the file of the lines, the report answers question 9
+    for each intent that has a line, and for no other intent."""
     answers, outside = read_answers(report)
-    found = problems(answers, outside, expected, report)
+    if done is None:
+        found = problems(answers, outside, expected, report)
+    else:
+        answers = of_the_reviewer(answers, done)
+        found = problems(answers, outside, expected, report, set(answers)) + done_problems(answers, done, root)
     if found:
         return None, found
-    text = SEVERITY_LINE.sub("", with_the_answers_of_code(report, root)).rstrip() + "\n\n"
+    text = SEVERITY_LINE.sub("", with_the_answers_of_code(report, root, done)).rstrip() + "\n\n"
     return text + SEVERITY_FORM.format(severity=severity_of(text)) + "\n", []
 
 
@@ -289,15 +435,18 @@ def main(argv: list[str] | None = None) -> int:
         command = sub.add_parser(name)
         for flag in needs:
             command.add_argument(f"--{flag}", required=True)
+        if name in ("before", "close"):
+            command.add_argument("--done", default=None, help="the file of the done lines, from charter_milestone.py done")
         command.add_argument("--root", default=".")
     args = parser.parse_args(argv)
     root = Path(args.root)
     try:
+        done = load_lines(Path(args.done)) if getattr(args, "done", None) else None
         if args.command == "intents":
             print("\n".join(expected_intents(args.base, root)))
             return 0
         if args.command == "before":
-            print(text_for_the_reviewer(expected_intents(args.base, root), root), end="")
+            print(text_for_the_reviewer(expected_intents(args.base, root), root, done), end="")
             return 0
         path = Path(args.report)
         if not path.is_file():
@@ -306,14 +455,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "severity":
             print(SEVERITY_FORM.format(severity=severity_of(report)))
             return 0
-        text, found = closed(report, expected_intents(args.base, root), root)
+        text, found = closed(report, expected_intents(args.base, root), root, done)
         if text is None:
             print("\n".join(found + [msg("not_complete")]))
             return 1
         path.write_text(text)
         answers, _ = read_answers(text)
         for intent, number, answer in open_questions(answers):
-            print(msg("open", intent=intent, number=number, answer=answer, severity=QUESTIONS[number] if answer == FAILS else NOTE_SEVERITY))
+            print(msg("open", intent=intent, number=number, answer=answer,
+                      severity=severity_of_question(number) if answer == FAILS else NOTE_SEVERITY))
         print(SEVERITY_FORM.format(severity=severity_of(text)))
         return 0
     except cc.CannotRun as error:

@@ -110,8 +110,10 @@ class TheList(unittest.TestCase):
         severity blocks at the default threshold; a note is below it."""
         text = SKILL.read_text()
         found = {int(number): severity for number, severity in re.findall(r"(?m)^- Q(\d+), `(\w+)`: \S", text)}
-        self.assertEqual(found, cr.QUESTIONS)
-        self.assertEqual(sorted(found), list(range(1, 9)))
+        # Question 9 stands apart from the eight that each report answers (intent-against-the-done-line).
+        self.assertEqual(found, {**cr.QUESTIONS, cr.DONE_QUESTION: cr.DONE_SEVERITY})
+        self.assertEqual(sorted(cr.QUESTIONS), list(range(1, 9)))
+        self.assertEqual(sorted(found), list(range(1, 10)))
         threshold = cg.SEVERITIES.index(cg.DEFAULT_REVIEW_THRESHOLD)
         for severity in found.values():
             self.assertGreaterEqual(cg.SEVERITIES.index(severity), threshold)
