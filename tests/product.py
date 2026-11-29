@@ -63,6 +63,12 @@ PLANNED_INTENT = "intents/work-item-1.md"
 PLANNER_TEXT = ("# Intent: the list\n\n## Goal\n\nA user sees the list.\n\n## Acceptance checks\n\n"
                 f"1. The app prints the list.\n   command: `{PRODUCT_COMMAND}`\n")
 GIT_USER = ["-c", "user.name=product", "-c", "user.email=product@example.invalid"]
+# The "done" line: an intent of a change, and the file of the lines that `charter-milestone done` writes.
+DONE_INTENT = "intents/app.md"
+DONE_INTENT_TEXT = ("# Intent: the app\n\n## Goal\n\nA user sees the list.\n\n## Acceptance checks\n\n## Automatic checks\n\n"
+                    f"1. The app prints the list.\n   command: `{PRODUCT_COMMAND}`\n")
+DONE_LINES = {"lines": [{"issue": 1, "intents": [DONE_INTENT, "intents/work-item-1.md"], "line": "A user sees the list",
+                         "approved": True, "by": "alice", "date": "2026-11-29"}]}
 WORKFLOW_ACCOUNT = "github-actions[bot]"
 
 
@@ -146,6 +152,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not planned_run(repo, work):
         return False
+    if not done_line(repo, work):
+        return False
     answer = work / "answer.json"
     answer.write_text(json.dumps(ANSWER_FACTS))
     decision = ["answer", "--facts", str(answer), "--contract", CONTRACT, *SOURCE]
@@ -214,6 +222,30 @@ def planned_run(repo: Path, work: Path) -> bool:
     (repo / PLANNED_INTENT).write_text(PLANNER_TEXT + "A change of the developer.\n")
     return step("planned run, the gate fails a changed intent", command("charter-gate", *gate, cwd=repo), 1,
                 f"{PLANNED_INTENT}: the planned intent is no regular file with the text")
+
+
+def done_line(repo: Path, work: Path) -> bool:
+    """The scenario "done line": the answers of code hold the line of a linked issue, a report that names a check
+    of the intent for it is complete, and a report with no answer to question 9 is not."""
+    (repo / DONE_INTENT).write_text(DONE_INTENT_TEXT)
+    for args in (["checkout", "-q", "-b", "done-line"], ["add", DONE_INTENT], ["commit", "-q", "-m", "the intent"]):
+        subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
+    lines = work / "done-lines.json"
+    lines.write_text(json.dumps(DONE_LINES))
+    if not step("done line, the answers of code", command("charter-review", "before", "--base", "main", "--done", str(lines),
+                                                          cwd=repo), 0,
+                f'### {DONE_INTENT}\n', '- Q9: the "done" line of #1, approved by alice on 2026-11-29: "A user sees the list".'):
+        return False
+    review = work / "done-review.md"
+    head = "<!-- charter-intent-review -->\nCommit: " + HEAD + f"\n\n## Answers\n\n### {DONE_INTENT}\n"
+    review.write_text(head + "".join(f"- Q{n}: holds\n" for n in range(1, 9)) + '- Q9: holds: "sees the list": check 1\n')
+    close = ["close", "--report", str(review), "--base", "main", "--done", str(lines)]
+    if not step("done line, a report that names a check", command("charter-review", *close, cwd=repo), 0,
+                "Highest open severity: none"):
+        return False
+    review.write_text(head + "".join(f"- Q{n}: holds\n" for n in range(1, 9)))
+    return step("done line, a report with no answer to Q9", command("charter-review", *close, cwd=repo), 1,
+                f"{DONE_INTENT}: no answer to Q9", "the report is not complete")
 
 
 def main() -> int:

@@ -21,11 +21,18 @@ Commands:
                                        comment of the work item that starts, and the notice of a title that
                                        changed after the approval, to DIR/<number>.md. With --failed, write
                                        there the comment for a start of the run that failed.
+  done    --repo owner/name --change-request N --out FILE
+                                       Read the change request N and each issue that it links, with a closing
+                                       keyword or with `Part of`, from the code host. Write to FILE as JSON the
+                                       "done" line of each issue: its number, the intents that it names, also
+                                       the path of a planned run, its line, and whether the leader approved the
+                                       line, with the account and the date of the approval. The intent reviewer
+                                       reads the file for question 9.
 
 FILE of --issues is the JSON that `collect` wrote. A comment counts only when the account of the workflow
 wrote it and it begins with the marker line.
 
-The token of `collect` comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
+The token of `collect` and of `done` comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
 
 Exit codes: 0 done, 2 the command could not run. The message names the cause.
 """
@@ -42,13 +49,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import charter_check as cc  # noqa: E402
 import charter_facts_github as cf  # noqa: E402
+import charter_run as cr  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Configuration. Every name, key, and message lives here, once.
 # ---------------------------------------------------------------------------
 
-CMD_COLLECT, CMD_APPROVE, CMD_NEXT = "collect", "approve", "next"
+CMD_COLLECT, CMD_APPROVE, CMD_NEXT, CMD_DONE = "collect", "approve", "next", "done"
 ARG_REPO, ARG_MILESTONE, ARG_OUT, ARG_CLOSED = "repo", "milestone", "out", "closed"
+ARG_CHANGE_REQUEST = "change_request"
 ARG_ISSUES, ARG_BY, ARG_DATE, ARG_FAILED = "issues", "by", "date", "failed"
 
 # The file of `collect`.
@@ -57,11 +66,17 @@ KEY_NUMBER, KEY_TITLE, KEY_LABELS, KEY_COMMENTS, KEY_BLOCKED_BY = "number", "tit
 KEY_AUTHOR, KEY_BODY, KEY_STATE, KEY_APPROVED = "author", "body", "state", "approved"
 STATE_OPEN = "open"
 
+# The file of `done`: one item for each linked issue, in the order of the links. The intent reviewer reads it.
+KEY_LINES = "lines"
+KEY_ISSUE, KEY_INTENTS, KEY_LINE, KEY_BY, KEY_DATE = "issue", "intents", "line", "by", "date"
+
 # The code host. The "blocked by" links of an issue are its dependencies.
 API_MILESTONES = "/repos/{repo}/milestones"
 API_ISSUES = "/repos/{repo}/issues"
 API_COMMENTS = "/repos/{repo}/issues/{number}/comments"
 API_BLOCKED_BY = "/repos/{repo}/issues/{number}/dependencies/blocked_by"
+API_PULL = "/repos/{repo}/pulls/{number}"
+API_ISSUE = "/repos/{repo}/issues/{number}"
 MILESTONE_TITLE, MILESTONE_NUMBER, LABEL_NAME = "title", "number", "name"
 
 # The comments of the workflow. Only the account of the workflow writes them, and each begins with the marker.
@@ -70,6 +85,8 @@ MARKER = "<!-- charter-milestone -->"
 EPIC_LABEL = "epic"
 APPROVAL = MARKER + "\nApproved by: {account}\nDate: {date}\nDone: {title}\n"
 DONE_LINE = re.compile(r"^Done: (.*)$", re.MULTILINE)
+BY_LINE = re.compile(r"^Approved by: (.*)$", re.MULTILINE)
+DATE_LINE = re.compile(r"^Date: (.*)$", re.MULTILINE)
 STARTED_LINE = "Started: the run of this work item"
 START = f"{MARKER}\n{STARTED_LINE}\n"
 # The workflow posts this comment when the start of the run failed: the work item is not started then.
@@ -93,6 +110,8 @@ MSG = {
     "not_issues": "the file is not a list of the issues of a milestone: {path}",
     "bad_date": "the date must be YYYY-MM-DD: {date}",
     "collected": "collected: {count} open issues of the milestone {name}",
+    "no_pr": "the repo {repo} has no change request {number}",
+    "lines": "done lines: {count} linked issues of the change request {number}",
     "approved": "#{number} approved: {title}",
     "has_approval": "#{number} has its approval: {title}",
     "keeps_approval": "#{number} is started and keeps the approval of its start: {title}",
@@ -125,6 +144,37 @@ def newest_approval(comments: list[dict]) -> tuple[int, str] | None:
         if match:
             found = (place, match.group(1).strip())
     return found
+
+
+def approval_of(comments: list[dict]) -> dict | None:
+    """The newest approval: its line, and the account and the date of the same comment; None with no approval."""
+    approval = newest_approval(comments)
+    if approval is None:
+        return None
+    body = own(comments)[approval[0]]
+    by, date = BY_LINE.search(body), DATE_LINE.search(body)
+    return {KEY_LINE: approval[1], KEY_BY: by.group(1).strip() if by else None, KEY_DATE: date.group(1).strip() if date else None}
+
+
+def done_lines(issues: list[dict]) -> dict:
+    """The content of the file of `done`, from the linked issues, each with its number, title, text, and
+    comments. The line of an issue is the line `Done:` of its newest approval; with no approval, its title of
+    today, not approved. An issue names the intents of its lines `Intent:` and the planned intent of its number."""
+    lines = []
+    for issue in issues:
+        number = issue[KEY_NUMBER]
+        intents = list(dict.fromkeys(cf.INTENT_LINE.findall(issue.get(KEY_BODY) or "")))
+        planned = cr.planned_path_of(number)
+        if planned and planned not in intents:
+            intents.append(planned)
+        approval = approval_of(issue.get(KEY_COMMENTS) or [])
+        item = {KEY_ISSUE: number, KEY_INTENTS: intents}
+        if approval is None:
+            item.update({KEY_LINE: title_of(issue), KEY_APPROVED: False, KEY_BY: None, KEY_DATE: None})
+        else:
+            item.update({KEY_LINE: approval[KEY_LINE], KEY_APPROVED: True, KEY_BY: approval[KEY_BY], KEY_DATE: approval[KEY_DATE]})
+        lines.append(item)
+    return {KEY_LINES: lines}
 
 
 def is_started(comments: list[dict]) -> bool:
@@ -271,6 +321,22 @@ def collect(repo: str, name: str, github: cf.GitHub, closed: int | None = None) 
     return data
 
 
+def linked(repo: str, number: int, github: cf.GitHub) -> list[dict]:
+    """The issues that the change request links, in the order of the links, each with its number, title, text,
+    and comments. A linked number that is a change request, or that the code host does not have, is left out."""
+    pull = github.get(API_PULL.format(repo=repo, number=number), optional=True)
+    if pull is None:
+        raise cc.CannotRun(msg("no_pr", repo=repo, number=number))
+    issues = []
+    for linked_number in cf.issue_numbers(pull.get(cf.PR_BODY) or ""):
+        issue = github.get(API_ISSUE.format(repo=repo, number=linked_number), optional=True)
+        if issue is None or cf.ISSUE_IS_PR in issue:
+            continue
+        issues.append({KEY_NUMBER: linked_number, KEY_TITLE: issue.get(cf.PR_TITLE) or "",
+                       KEY_BODY: issue.get(cf.ISSUE_BODY) or "", KEY_COMMENTS: comments_of(github, repo, linked_number)})
+    return issues
+
+
 # ---------------------------------------------------------------------------
 # Commands
 # ---------------------------------------------------------------------------
@@ -301,6 +367,18 @@ def cmd_collect(args) -> int:
     data = collect(args.repo, args.milestone, cf.GitHub(token), args.closed)
     args.out.write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(msg("collected", count=len(data[KEY_ISSUES]), name=args.milestone))
+    return cc.PASS
+
+
+def cmd_done(args) -> int:
+    if "/" not in args.repo:
+        raise cc.CannotRun(msg("bad_repo", repo=args.repo))
+    token = os.environ.get(cf.ENV_TOKEN)
+    if not token:
+        raise cc.CannotRun(msg("no_token"))
+    data = done_lines(linked(args.repo, args.change_request, cf.GitHub(token)))
+    args.out.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    print(msg("lines", count=len(data[KEY_LINES]), number=args.change_request))
     return cc.PASS
 
 
@@ -342,7 +420,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(f"--{ARG_ISSUES}", type=Path, required=True)
     p.add_argument(f"--{ARG_OUT}", type=Path, required=True, help="the folder of the comments")
     p.add_argument(f"--{ARG_FAILED}", type=Path, default=None, help="the file of the comment for a start that failed")
-    commands = {CMD_COLLECT: cmd_collect, CMD_APPROVE: cmd_approve, CMD_NEXT: cmd_next}
+    p = sub.add_parser(CMD_DONE)
+    p.add_argument(f"--{ARG_REPO}", required=True, help="owner/name")
+    p.add_argument("--change-request", dest=ARG_CHANGE_REQUEST, type=int, required=True, help="the number of the change request")
+    p.add_argument(f"--{ARG_OUT}", type=Path, required=True, help="the file of the lines")
+    commands = {CMD_COLLECT: cmd_collect, CMD_APPROVE: cmd_approve, CMD_NEXT: cmd_next, CMD_DONE: cmd_done}
     args = parser.parse_args(argv)
     try:
         return commands[args.command](args)

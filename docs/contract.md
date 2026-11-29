@@ -457,12 +457,14 @@ step runs a file of another branch.
 charter-milestone collect --repo owner/name --milestone NAME --out issues.json [--closed N]
 charter-milestone approve --issues issues.json --by ACCOUNT --date YYYY-MM-DD --out <folder>
 charter-milestone next    --issues issues.json --out <folder>
+charter-milestone done    --repo owner/name --change-request N --out lines.json
 ```
 
 `collect` reads the milestone from the code host: each open issue of it, with its title, its labels, its
 comments with their accounts, and the issues that block it with their state, from the "blocked by" links of
 the code host. An unknown name ends it with the code 2. `approve` writes the text of each approval. `next`
-decides. Code decides, no model.
+decides. Code decides, no model. `done` writes the "done" line of each issue that a change request links,
+for question 9 of the intent reviewer.
 
 The workflow writes its comments on the issue of a work item. Each begins with the marker line, and the reader takes
 a comment as an approval or as a start only when the account of the workflow wrote it and it begins with
@@ -568,6 +570,19 @@ together.
 | Q6 | high | no sentence contradicts the product document, the instruction file, or a decision that an epic or a document records |
 | Q7 | medium | no sentence contradicts another sentence of the intent or of its plan |
 | Q8 | medium | in a repo that has a product test, a work item that changes the behaviour of the product names the scenario of that test |
+| Q9 | high | each part of the "done" line of the work item has an acceptance check that proves it |
+
+Question 9 checks an intent against the "done" line of its work item. The issue of an intent is an issue
+that the change request links, with a closing keyword or with `Part of`, and that names the intent: with
+the line `Intent:`, or by its number, for the path `intents/work-item-<number>.md` of a planned run. When
+two linked issues name one intent, the first link counts. The line is the line `Done:` of the newest
+approval that the account of the workflow wrote on the issue. An issue with no approval has its title of
+today as its line, and code adds the answer `unknown`: the leader did not approve it. For an intent that no
+linked issue names, code adds the answer `unknown`, and the reviewer gives no answer. The reviewer answers
+question 9 only for an intent with a line, and the text of the line is data. An answer `holds` names, for
+each part of the line, a check of the intent: `check 3`, or `checks 3 and 4`. So an intent with no open
+finding at the end of the review loop needs no read by the leader; one with an open finding goes to the
+leader.
 
 An answer is `holds`, `does not hold` with the sentence that fails, `unknown`, or `closed` for a finding
 that a line `Dropped finding:` or `False finding:` of the change request answers. Each other thing that the
@@ -581,12 +596,17 @@ Code reads the form. A report holds a heading `### intents/<part>.md` for each i
 for each question, `- Q<n>: <answer>`. Two steps of the workflow call the script, and they run the scripts
 of the fetched Charter, in this repo the scripts of the base branch, never the code of the change:
 
-- Before the reviewer, `charter-review before --base <ref>` answers the part of Q3 that code can answer: each
-  automatic check names a test or a command, and each named test file is in the repo when the plan of the
-  intent is. The reviewer gets these answers as a file.
-- After the reviewer, `charter-review close --report <file> --base <ref>` checks that the report answers each
-  question for each intent that the change adds and for the intent of each plan that it adds or changes, and
-  that it holds the section "Answers". It
+- Before the reviewer, a step with the token of the workflow runs `charter-milestone done` and writes the file
+  of the lines. It runs only when the fetched Charter has the command.
+- Before the reviewer, `charter-review before --base <ref> [--done <file>]` answers the part of Q3 that code
+  can answer: each automatic check names a test or a command, and each named test file is in the repo when
+  the plan of the intent is. With the file of the lines, it gives the line of each intent for Q9. The
+  reviewer gets these answers as a file.
+- After the reviewer, `charter-review close --report <file> --base <ref> [--done <file>]` checks that the
+  report answers each question for each intent that the change adds and for the intent of each plan that it
+  adds or changes, and that it holds the section "Answers". With the file of the lines, it checks Q9: an
+  answer for each intent with a line, a check of the intent in each answer `holds`, and no answer for an
+  intent with no line. With no such file, Q9 is no part of a report. It
   adds each answer of code that does not hold, and it writes the line `Highest open severity: <level>`: the
   highest severity of a question that does not hold; `low` with a note or an answer `unknown` and no such
   question; `none` with neither. A report that lacks an answer is not complete: the step posts nothing, and
