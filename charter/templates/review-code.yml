@@ -217,20 +217,25 @@ jobs:
           SECOND_FILE: ${{ steps.second.outputs.execution_file }}
         run: |
           mkdir -p "$RUNNER_TEMP/review"
-          EXECUTION_FILE="$FIRST_FILE"
+          # The second read can write its record at the place of the record of the first read. So the report of the
+          # first read comes from the file that the step before saved, when that step left one.
           if [ -n "$SECOND_FILE" ] && [ -f "$SECOND_FILE" ] \
             && jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$SECOND_FILE" 2>/dev/null \
               | grep -q -- "<!-- charter-code-review -->"; then
-            EXECUTION_FILE="$SECOND_FILE"
             echo "the report of the round is the report of the second read"
-          fi
-          if [ -z "$EXECUTION_FILE" ] || [ ! -f "$EXECUTION_FILE" ]; then
+            jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$SECOND_FILE" \
+              | sed -n '/<!-- charter-code-review -->/,$p' | sed '1s/^.*<!-- charter-code-review -->/<!-- charter-code-review -->/' \
+              > "$RUNNER_TEMP/review/report.md"
+          elif [ -s "$RUNNER_TEMP/review/first-report.md" ]; then
+            cp "$RUNNER_TEMP/review/first-report.md" "$RUNNER_TEMP/review/report.md"
+          elif [ -z "$FIRST_FILE" ] || [ ! -f "$FIRST_FILE" ]; then
             echo "the run of the reviewer left no record: no report to post"
             exit 0
+          else
+            jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$FIRST_FILE" \
+              | sed -n '/<!-- charter-code-review -->/,$p' | sed '1s/^.*<!-- charter-code-review -->/<!-- charter-code-review -->/' \
+              > "$RUNNER_TEMP/review/report.md"
           fi
-          jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$EXECUTION_FILE" \
-            | sed -n '/<!-- charter-code-review -->/,$p' | sed '1s/^.*<!-- charter-code-review -->/<!-- charter-code-review -->/' \
-            > "$RUNNER_TEMP/review/report.md"
           if [ -s "$RUNNER_TEMP/review/report.md" ] && python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --help >/dev/null 2>&1; then
             if ! python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --report "$RUNNER_TEMP/review/report.md" --changed "$RUNNER_TEMP/changed"; then
               : > "$RUNNER_TEMP/review/report.md"

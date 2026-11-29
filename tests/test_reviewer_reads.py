@@ -225,7 +225,8 @@ class Workflow(Temp):
         post = run_block(FILES["this workflow"], POST_STEP)
         for line in run_block(FILES["this workflow"], FIRST_STEP).splitlines():
             if line.strip().startswith(("jq ", "| sed ")):
-                self.assertIn(line.strip().replace('"$EXECUTION_FILE"', ""), post.replace('"$EXECUTION_FILE"', ""))
+                same = post.replace('"$FIRST_FILE"', "").replace('"$SECOND_FILE"', "")
+                self.assertIn(line.strip().replace('"$EXECUTION_FILE"', ""), same)
         index = ("The diff of each changed file outside intents/ and plans/ against origin/main, one file each, in the order of "
                  "the paths.\n- 001.diff: src/a.py (4 lines)\n- 002.diff: src/b.py (9 lines)\n- 003.diff: tests/test_a.py (5 lines)\n")
         runner = self.runner()
@@ -319,6 +320,21 @@ class Workflow(Temp):
                                            "POSTED": str(posted)})
                 self.assertEqual(code, 0, out)
                 self.assertEqual(posted.read_text().rstrip("\n"), expected.rstrip("\n"), out)
+        # The two runs can leave their record at one place: the record of a second read with no marker then stands
+        # where the record of the first read stood. The report of the first read comes from the file that the step
+        # before saved.
+        runner = self.runner()
+        (runner / "changed").write_bytes("src/a.py\0src/b.py".encode())
+        (runner / "review").mkdir(parents=True, exist_ok=True)
+        (runner / "review" / "first-report.md").write_text(first_text)
+        one = self.dir / "one.json"
+        one.write_text(json.dumps([{"type": "result", "result": "I read the files."}]))
+        posted.unlink(missing_ok=True)
+        code, out = self.run_step(run_block(FILES["this workflow"], POST_STEP), self.dir,
+                                  {"PATH": f"{bin_dir}:{os.environ['PATH']}", "RUNNER_TEMP": str(runner), "PR_NUMBER": "7",
+                                   "FIRST_FILE": str(one), "SECOND_FILE": str(one), "POSTED": str(posted)})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(posted.read_text().rstrip("\n"), first_text.rstrip("\n"), out)
 
 
 class Texts(unittest.TestCase):
