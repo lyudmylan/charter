@@ -131,3 +131,8 @@ does not hold blocks, and code gives the severity.
     11 cases that have the answer `passes` today had three runs: 14 of these 27 runs were blocked, and 3 of
     the 9 cases got two different answers. Code writes the record, `evals/intent-review/record/`. Not
     automatic: no test may call the model.
+    The result, in `evals/intent-review/record/README.md`: four runs, each with another wording of the
+    skill. In the last one, of 2026-11-29, 1 of the 13 `blocks` cases was a miss, so the first point of the
+    bar is not met; 1 of the 12 `passes` cases was blocked; each report was complete. The misses moved from
+    case to case between the runs. The two more runs of the `passes` cases did not run for this wording, so
+    the third point is not measured. The leader merges with this result, by her word of 2026-11-29.
