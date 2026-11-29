@@ -270,6 +270,17 @@ CODE_SECRETS = {"GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}   # the two secrets o
 RUNS_CODE = re.compile(r"\b(pip|npm|yarn|pnpm|make|pytest|unittest|tox|cargo|go|mvn|gradle|bundle|setup\.py)\b|\./|python3? -m\b|\bsh |\bbash ")
 
 
+def reviewer_runs(text: str) -> list[str]:
+    """The text of each step of a workflow that runs the reviewer, from its line `uses:` to the next step."""
+    parts = text.split("      - uses: anthropics/claude-code-action@")[1:]
+    return [part.split("\n      - ", 1)[0].split("\n      # ", 1)[0] + "\n" for part in parts]
+
+
+def reviewer_args(run: str) -> str:
+    """The flags of a run of the reviewer: the text from `claude_args` to the end of its step."""
+    return run[run.index("          claude_args: >-\n"):]
+
+
 def steps_with_run(text: str) -> dict[str, str]:
     """Each named step of a workflow that has a `run: |` script, with the script."""
     steps = {}
@@ -365,7 +376,8 @@ class CodeReviewer(unittest.TestCase):
         the change request; a value of the code host comes to a script through `env:`; two secrets only."""
         for name, text in self.files.items():
             with self.subTest(file=name):
-                tools = re.search(r'--allowedTools "([^"]+)"', text).group(1).split(",")
+                tools = [tool for found in re.findall(r'--allowedTools "([^"]+)"', text) for tool in found.split(",")]
+                self.assertTrue(tools)
                 for tool in tools:
                     self.assertTrue(tool in READ_ONLY or ALLOWED_COMMANDS.match(tool), f"tool not read-only: {tool}")
                 self.assertIn("gh pr comment", run_block(text, POST_STEP))
@@ -432,8 +444,9 @@ class CodeReviewer(unittest.TestCase):
         skill = ("Follow ${{ runner.temp }}/charter/charter-practices/skills/change-review/SKILL.md",
                  "Follow charter-practices/skills/change-review/SKILL.md")
         expected = self.template
-        for old, new in ((fetch, base), header, skill):
-            self.assertEqual(expected.count(old), 1, old)
+        # reviewer-reads-each-file: the first run and the second read each follow the skill.
+        for (old, new), count in (((fetch, base), 1), (header, 1), (skill, 2)):
+            self.assertEqual(expected.count(old), count, old)
             expected = expected.replace(old, new)
         self.assertEqual(self.text, expected)
         self.assertTrue((ROOT / "charter-practices" / "skills" / "change-review" / "SKILL.md").is_file())
@@ -486,24 +499,32 @@ class ReviewerBoundary(unittest.TestCase):
 
     def test_the_list_of_tools_is_closed(self):
         """reviewer-boundary, check 1: no question is answered with yes, each read tool names its folder, and
-        the shell has the five commands that read. No allowed command writes to the code host or takes a file."""
+        the shell has the five commands that read. No allowed command writes to the code host or takes a file.
+        reviewer-reads-each-file, check 4: each run of a reviewer holds the same flags and the same two secrets."""
         for name, text in self.files.items():
             with self.subTest(file=name):
-                args = text[text.index("          claude_args: >-\n"):text.index("      - name: " + POST_STEP)]
-                self.assertIn("            --permission-mode dontAsk\n", args)
-                tools = re.search(r'--allowedTools "([^"]+)"', args).group(1).split(",")
-                self.assertEqual({tool for tool in tools if not tool.startswith("Bash(")}, READ_ONLY)
-                self.assertEqual(tuple(tool for tool in tools if tool.startswith("Bash(")), SHELL)
-                for word in ("comment", "api", "review", "merge", "edit", "close", "create", "push", "commit"):
-                    self.assertFalse([tool for tool in tools if tool.startswith("Bash(") and word in tool], word)
+                runs = reviewer_runs(text)
+                self.assertEqual(len(runs), 2 if name.endswith("review-code.yml") else 1, name)
+                for run in runs:
+                    args = reviewer_args(run)
+                    self.assertEqual(args, reviewer_args(runs[0]))
+                    self.assertEqual(set(re.findall(r"secrets\.(\w+)", run)), CODE_SECRETS)
+                    self.assertIn("            --permission-mode dontAsk\n", args)
+                    tools = re.search(r'--allowedTools "([^"]+)"', args).group(1).split(",")
+                    self.assertEqual({tool for tool in tools if not tool.startswith("Bash(")}, READ_ONLY)
+                    self.assertEqual(tuple(tool for tool in tools if tool.startswith("Bash(")), SHELL)
+                    for word in ("comment", "api", "review", "merge", "edit", "close", "create", "push", "commit"):
+                        self.assertFalse([tool for tool in tools if tool.startswith("Bash(") and word in tool], word)
 
     def test_the_ways_to_write_a_file_are_refused(self):
         """reviewer-boundary, check 2: the output file of `git diff` and `git log` and the form with no index,
         each from the first letters that git can take for the flag; `--oneline` stays open."""
         for name, text in self.files.items():
             with self.subTest(file=name):
-                refused = re.search(r'--disallowedTools "([^"]+)"', text).group(1).split(",")
-                self.assertEqual(tuple(refused), REFUSED)
+                found = re.findall(r'--disallowedTools "([^"]+)"', text)
+                self.assertTrue(found)
+                for refused in found:
+                    self.assertEqual(tuple(refused.split(",")), REFUSED)
         patterns = [re.compile("^" + ".*".join(re.escape(part) for part in rule[5:-1].split("*")) + "$", re.S)
                     for rule in REFUSED if rule.startswith("Bash(")]
         for command in ("git diff --output=x HEAD", "git diff HEAD --output x", "git diff --outpu=x HEAD", "git diff --ou=x",
@@ -554,8 +575,11 @@ class ReviewerBoundary(unittest.TestCase):
                         execution = folder / "execution.json"
                         if record is not None:
                             execution.write_text(record)
+                        # reviewer-reads-each-file: the step of the reviewer of the code reads the record of the
+                        # first run from FIRST_FILE; here no second read ran.
                         env = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "RUNNER_TEMP": str(folder / "temp"),
-                               "PR_NUMBER": "7", "EXECUTION_FILE": str(execution), "CALLS": str(folder / "calls"),
+                               "PR_NUMBER": "7", "EXECUTION_FILE": str(execution), "FIRST_FILE": str(execution),
+                               "CALLS": str(folder / "calls"),
                                "POSTED": str(folder / "posted")}
                         result = subprocess.run(["bash", "-e", "-c", step], cwd=folder, capture_output=True, text=True, env=env)
                         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
