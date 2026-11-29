@@ -442,10 +442,15 @@ class Merge(Temp):
 class Texts(unittest.TestCase):
     def test_the_skill_the_documents_and_the_version(self):
         """merge-by-tier, check 7: the skill `tracker` and the documents hold the label, the five questions, the
-        conditions, and the scope of the token, and both manifests name the version 0.3.29 or a later one."""
+        conditions, and the scope of the token; the skill `change-review` tells the reviewer to read each file that its
+        newest earlier report names as not read, or to name it again; both manifests name the version 0.3.29 or a later one."""
         def one_line(text: str) -> str:
             return " ".join(text.split())
 
+        review = (ROOT / "charter-practices" / "skills" / "change-review" / "SKILL.md").read_text()
+        self.assertLess(len(review.splitlines()), 40)
+        self.assertIn("After the first report, read each file that this line of the newest earlier report names, or name it again.",
+                      one_line(review))
         text = (ROOT / "charter-practices" / "skills" / "tracker" / "SKILL.md").read_text()
         self.assertLess(len(text.splitlines()), 40)
         skill = one_line(text)

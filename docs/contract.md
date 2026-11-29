@@ -771,7 +771,9 @@ facts describe. The verdict counts the round as for the intents and prints one l
 `code review: round <n> of <limit>, highest open severity <level>: ...`.
 
 A report holds one line before the severity line: `Files not read: none`, or `Files not read: <path>, <path>`
-with each changed file outside `intents/` and `plans/` whose diff the reviewer did not read. The line is what
+with each changed file outside `intents/` and `plans/` whose diff the reviewer did not read. After the first
+report, the reviewer reads each file that the line of its newest earlier report names, or names it again: a
+later round starts from the diff of the round, and such a file would stay unread. The line is what
 the reviewer says; code checks its form and its paths. After the reviewer, the step that posts the report runs
 `charter-review code --report <file> --changed <file>`, where the second file holds the changed paths as
 `git diff --name-only -z` writes them. A report with no such line is not complete: the step posts nothing, and

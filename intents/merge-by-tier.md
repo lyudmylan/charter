@@ -21,8 +21,8 @@ of a work item that the leader marked comes to the leader for the merge, whateve
   change request links the open issue of that number, the branch of the change request is the branch of
   the run of that issue, the issue holds an approval of the leader, and the head commit is the commit of
   the run. After a push that is no commit of a run, the gate `boundary` did not read the head commit, so
-  the path is an intent as each other one. Each other file under `intents/` gives the tier of its path as
-  today.
+  the path is an intent as each other one. A change request whose only changed file is that intent keeps
+  the tier of its path. Each other file under `intents/` gives the tier of its path as today.
 - A renamed file counts with its earlier path too, for the tier, so a rename takes no file out of a tier.
 - The condition of the merge by the verdict on intents. Today a change of a file under `intents/` goes to a
   person. Now the intent of a planned run, as above, passes this condition when the newest report of the
@@ -36,6 +36,10 @@ of a work item that the leader marked comes to the leader for the merge, whateve
   `agent`; `review.code_blocks` is true; no agent dropped a finding; the newest report of the code review
   is closed on the head commit and names no file that it did not read. A change that stays not ready at a
   limit waits for the leader in each tier.
+- A file that a report of the reviewer of the code names as not read. In its next round the reviewer reads
+  the diff of the round, so such a file would stay unread while the newest report says `none`. The skill
+  `change-review` now tells the reviewer to read each file that the line of its newest earlier report
+  names, or to name it again.
 - The facts. The collector gives, for each linked issue, its labels and the tier of its newest approval,
   and for each changed file its status and the count of its deleted lines.
 - The skill `tracker`: when an agent drafts a milestone, it proposes the label for each work item with a
@@ -72,8 +76,8 @@ of a work item that the leader marked comes to the leader for the merge, whateve
    test: `tests/test_merge_by_tier.py::Approval.test_the_approval_keeps_the_tier`
 3. The intent of a planned run gives no tier by its path when the issue is linked, open, and approved, the
    branch is the branch of its run, and the head commit is the commit of the run; without the approval, on
-   another branch, for another number, after a push that is no commit of the run, and for each other file
-   under `intents/`, the path gives its tier.
+   another branch, for another number, after a push that is no commit of the run, for a change request
+   with no other changed file, and for each other file under `intents/`, the path gives its tier.
    test: `tests/test_merge_by_tier.py::Tier.test_the_intent_of_a_planned_run`
 4. The verdict merges a ready change request of a run in a tier of the approver `agent` that holds the
    intent of its planned run, when the newest report of the intent reviewer is below the threshold on the
@@ -88,7 +92,8 @@ of a work item that the leader marked comes to the leader for the merge, whateve
    of today: a person merges a change of a file under `intents/`.
    test: `tests/test_merge_by_tier.py::Merge.test_the_facts_of_an_older_collector`
 7. The skill `tracker` and the documents hold the label, the five questions, the conditions, and the scope
-   of the token, and both manifests name the version 0.3.29 or a later one.
+   of the token; the skill `change-review` tells the reviewer to read each file that its newest earlier
+   report names as not read, or to name it again; and both manifests name the version 0.3.29 or a later one.
    test: `tests/test_merge_by_tier.py::Texts.test_the_skill_the_documents_and_the_version`
 8. The product test, scenario "merge by tier": in a new repo after the setup with the approver `agent` in
    the low tier and the flag true, the verdict on the facts of a ready planned run says that the verdict

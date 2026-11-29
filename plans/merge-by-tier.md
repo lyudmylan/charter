@@ -14,7 +14,8 @@ The intent, the plan, and the code reach the leader together, and the merge appr
    approvals, in the verdict; the intent of a planned run in the tier and in the decision on the merge; the
    test that exists in the decision on the merge. The command `tier` with `--repo-only` stays as it is.
 5. `charter-practices/skills/tracker/SKILL.md`: the label and the five questions, at the draft of a
-   milestone.
+   milestone. `charter-practices/skills/change-review/SKILL.md`: one sentence on a file that an earlier
+   report named as not read.
 6. `docs/contract.md`, `docs/product.md`, `docs/decisions.md`, `AGENTS.md`, `charter/templates/AGENTS.md`,
    and the template of the contract when it lists the fields of `[checks]`.
 7. `tests/product.py`: the scenario "merge by tier".
@@ -24,8 +25,9 @@ The intent, the plan, and the code reach the leader together, and the merge appr
 
 - `charter/schema/contract.toml`, `charter/templates/charter.toml`
 - `charter/scripts/charter_milestone.py`, `charter/scripts/charter_facts_github.py`,
-  `charter/scripts/charter_gate.py`
-- `charter-practices/skills/tracker/SKILL.md`
+  `charter/scripts/charter_gate.py`, and `charter/scripts/charter_run.py`, which takes the path of a planned
+  intent from the gate script, so that the gate script holds its form one time
+- `charter-practices/skills/tracker/SKILL.md`, `charter-practices/skills/change-review/SKILL.md`
 - `docs/contract.md`, `docs/product.md`, `docs/decisions.md`, `AGENTS.md`, `charter/templates/AGENTS.md`
 - `tests/test_merge_by_tier.py`, `tests/product.py`, and each older test that pins a line which this change
   moves
