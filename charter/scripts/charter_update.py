@@ -217,6 +217,12 @@ def additions(target: Path, new: Path, old: Path | None, old_version: str, contr
                 return False
             table = table[part]
         return True
+    keys: set[str] = set()
+
+    def walk(table: dict, prefix: str) -> None:
+        for name, value in table.items():
+            walk(value, f"{prefix}{name}{cc.PATH_SEPARATOR}") if isinstance(value, dict) else keys.add(f"{prefix}{name}")
+    walk(contract, "")
     old_schema, new_schema = schema_fields(old), schema_fields(new) or {}
     if old_schema is None:
         print(msg("no_old_schema", old=old_version), file=out)
@@ -228,8 +234,8 @@ def additions(target: Path, new: Path, old: Path | None, old_version: str, contr
             named.add(key)
             unknown = unknown or (old_schema is not None and cc.match_field(key, old_schema) is None)
     for key, note in (new_schema.items() if old_schema is not None else ()):
-        if (key in old_schema or any(cc.match_field(name, {key: note}) for name in named)
-                or (cc.WILDCARD not in key.split(cc.PATH_SEPARATOR) and held(key))):
+        # A key with a part `*` stands for a row of fields: the repo holds it when one key of its contract matches.
+        if key in old_schema or any(cc.match_field(name, {key: note}) for name in named | keys):
             continue
         print(msg("optional_field", key=key, note=f"{note} " if note else ""), file=out)
         unknown = True

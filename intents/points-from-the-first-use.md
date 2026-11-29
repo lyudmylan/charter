@@ -1,6 +1,6 @@
 # Intent: the points that the first use at an adopter showed are corrected
 
-Work item: #160, the points that begin with "From". Approval: a person merges the change request that adds
+Work item: #160, the points that the scope below lists. Approval: a person merges the change request that adds
 this file.
 
 ## Goal
@@ -15,8 +15,9 @@ adopter showed are gone.
   `charter/schema/contract.toml`, and the schema of this version. It names each field of this schema that
   the old schema does not hold and that the contract of the repo does not hold, with the note of the
   schema: `new optional field: <key>. <note>`. A field that the contract template sets as a key keeps its
-  line of today, `new field: <key>.`, and gets no second line. A key of the schema with a part `*` is named
-  when the old schema does not hold it.
+  line of today, `new field: <key>.`, and gets no second line. A key of the schema with a part `*` stands
+  for a row of fields. It is named when the old schema does not hold it and no key of the contract of the
+  repo matches it.
 - After the lines of the fields, when one of them is a field that the old schema does not hold, one line
   says that such a field goes into the contract in a change request after the update: the verdict of the
   update runs with the scripts of the old version, and they refuse a field that they do not know.
@@ -51,7 +52,11 @@ adopter showed are gone.
 
 - A run of the workflow `verdict` that starts while the job `tests` is not finished, and ends as failed.
   It has its own work item, #172.
-- The points of #160 that begin with the number of a change request. A later change request takes them.
+- Each other point of #160: the points that begin with the number of a change request, and the points
+  from the third planned run at an adopter and from the first change request under 0.3.31. They are: an
+  answer that makes a check of an intent weaker, the small points at the limit of the rounds, a report
+  with two markers, the case for the test set of the intent reviewer, and the line of Q9 for an issue of no
+  milestone. A later change request takes them.
 - A change of the contract of a repo or of its rules file by the command. It names, and a person changes.
 - A scenario of the product test: the change moves no command of `charter/bin` that the product test runs
   in another way; the tests below run the commands.
@@ -64,6 +69,9 @@ adopter showed are gone.
    a new optional field, it names no field that the contract of the repo holds, it gives one line for a
    field that the contract template sets, and it prints the line on the change request after the update.
    test: `tests/test_first_use.py::Update.test_each_new_field_of_the_schema_is_named`
+   A key with a part `*` that the old schema lacks is named when no key of the contract of the repo matches
+   it, and not named when one matches.
+   test: `tests/test_first_use.py::Update.test_a_field_with_a_part_for_each_name`
 2. With no schema next to the old templates, the command says so, names the field of the contract
    template, and ends with the exit code 0.
    test: `tests/test_first_use.py::Update.test_no_schema_of_the_old_version`
@@ -84,7 +92,9 @@ adopter showed are gone.
    the issue ends with the two lines. A second call adds no line.
    test: `tests/test_first_use.py::Points.test_the_points_go_before_the_last_lines`
 8. The skill `change-review` says that a finding names the line of the file. The document names six
-   workflows in the section on the update, and both manifests name the version 0.3.32 or a later one.
+   workflows in the section on the update, its row of `run.answer_start` says both ways to set the value,
+   and its paragraph on an answer with no whole intent says that each shown line stands after a fixed
+   start. Both manifests name the version 0.3.32 or a later one.
    test: `tests/test_first_use.py::Texts.test_the_skill_the_document_and_the_version`
 
 ## Manual checks

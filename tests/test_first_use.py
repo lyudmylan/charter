@@ -106,6 +106,27 @@ class Update(unittest.TestCase):
         # A field of the schema with a part `*` that the old schema holds is not named.
         self.assertNotIn("tiers.*", out)
 
+    def test_a_field_with_a_part_for_each_name(self):
+        """points-from-the-first-use, check 1: a key of the schema with a part `*` that the old schema lacks is
+        named when no key of the contract of the repo matches it, and not named when one matches."""
+        schema = self.schema.read_text()
+        for key in ("tiers.*.approvals", "tiers.*.review"):
+            schema = without_field(schema, key)
+        self.schema.write_text(schema)
+        repo = self.set_up_repo()
+        contract = repo / cs.CONTRACT_FILE
+        text = contract.read_text()
+        self.assertIn("approvals = ", text)
+        contract.write_text("".join(line for line in text.splitlines(keepends=True) if not line.startswith("approvals = ")))
+        held = tomllib.loads(contract.read_text())["tiers"]
+        self.assertTrue(all("review" in tier and "approvals" not in tier for tier in held.values()), held)
+        code, out = self.update(repo)
+        self.assertEqual(code, 0, out)
+        note = tomllib.loads(SCHEMA.read_text())["fields"]["tiers.*.approvals"]["note"]
+        self.assertIn(f"new optional field: tiers.*.approvals. {note} The contract of this repo is not changed.\n", out)
+        self.assertNotIn("tiers.*.review", out)
+        self.assertEqual(out.count(AFTER_UPDATE), 1, out)
+
     def test_no_schema_of_the_old_version(self):
         """points-from-the-first-use, check 2: with no schema next to the old templates, the command says so,
         names the field of the contract template, and ends with the exit code 0."""
@@ -231,6 +252,10 @@ class Texts(unittest.TestCase):
         self.assertNotIn("five workflows", section)
         for part in ("each optional field", "a change request after the update", "`../schema/contract.toml`"):
             self.assertIn(part, section)
+        whole = " ".join(contract.split())
+        self.assertIn("The organization source can set the value for its repos, and a repo can move it toward `person`. "
+                      "When the organization sets none, the contract of the repo holds the line", whole)
+        self.assertIn("Each shown line stands after a fixed start, so that no line is a command of the workflow log.", whole)
         for plugin in ("charter", "charter-practices"):
             version = json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
             self.assertGreaterEqual(tuple(int(part) for part in version.split(".")), (0, 3, 32))
