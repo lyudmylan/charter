@@ -15,8 +15,8 @@ The intent, the plan, and the code reach the leader together, and the merge appr
 4. `charter/scripts/charter_milestone.py`: a command that puts the moved points into the issue of the small
    points of the milestone of a work item, or makes that issue; `next` takes that issue last.
 5. `charter/templates/run.yml` and `.github/workflows/run.yml`: the brief by the kind of the answer; no
-   planner in an answer on the small points; the step that moves the points, after the push and the
-   comment.
+   planner in an answer on the small points; the step that moves the points, after the push and before
+   the comment of the answer; the comment holds the line `Small points:` only when that step passed.
 6. `charter-practices/skills/review-loop/SKILL.md`, `docs/contract.md`, `docs/product.md`,
    `docs/decisions.md`, `AGENTS.md`, `charter/templates/AGENTS.md`.
 7. `tests/product.py`: the scenario "small points".
