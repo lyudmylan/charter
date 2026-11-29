@@ -40,6 +40,9 @@ FETCH_STEP, OWN_STEP = "Fetch Charter at the version of the contract", "Take the
 READY_STEP, INSTALL_STEP, SETTINGS_STEP = ("Read the issue and decide whether it is ready", "Install the sandbox and Claude Code",
                                            "Write the settings of the run")
 BRIEF_STEP, AGENT_STEP, RESULT_STEP = "Write the brief", "Run the agent", "Take the result of the agent"
+# planner-writes-the-intent: the step that opens the branch before the first agent, and the steps of the planner.
+BRANCH_STEP, PLANNER_BRIEF_STEP = "Open the branch of the run", "Write the brief of the planner"
+PLANNER_STEP, PLANNED_STEP = "Run the planner", "Take the intent of the planner"
 GATE_STEP, PUBLISH_STEP, OUTCOME_STEP = ("Check the result against the boundary", "Publish the change request",
                                          "Write the outcome on the issue")
 # answer-findings: the step that publishes an answer, and the steps of the job that decides on one.
@@ -47,7 +50,8 @@ ANSWER_PUBLISH_STEP = "Publish the answer on the change request"
 DECIDE_MAIN_STEP, FIND_STEP, DECIDE_STEP = ("Take the main branch, for the decision", "Find the change request",
                                             "Decide whether an answer starts")
 FOR_THE_DECISION = ", for the decision"
-ORDER = ["Take the main branch", None, READY_STEP, INSTALL_STEP, SETTINGS_STEP, BRIEF_STEP, AGENT_STEP,
+ORDER = ["Take the main branch", None, READY_STEP, INSTALL_STEP, SETTINGS_STEP, BRANCH_STEP, PLANNER_BRIEF_STEP,
+         PLANNER_STEP, PLANNED_STEP, BRIEF_STEP, AGENT_STEP,
          RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP,
          DECIDE_MAIN_STEP, FOR_THE_DECISION, FIND_STEP, DECIDE_STEP]
 AFTER_AGENT = [RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP]
@@ -193,8 +197,9 @@ class Workflow(unittest.TestCase):
                 self.assertLess(end, lines.index(f"      - name: {INSTALL_STEP}"))
                 for step in (RESULT_STEP, GATE_STEP):
                     self.assertIsNone(if_of(step_text(text, step)), step)
-                self.assertEqual(text.count("continue-on-error"), 1)
+                self.assertEqual(text.count("continue-on-error"), 2)
                 self.assertIn("continue-on-error: true", step_text(text, AGENT_STEP))
+                self.assertIn("continue-on-error: true", step_text(text, PLANNER_STEP))
                 self.assertIn("        id: result\n", step_text(text, RESULT_STEP))
                 self.assertIn("        id: gate\n", step_text(text, GATE_STEP))
                 publish_if = if_of(step_text(text, PUBLISH_STEP))
@@ -264,8 +269,8 @@ class Workflow(unittest.TestCase):
                 self.assertIn('--contract "$RUN/charter.toml"', run_block(text, GATE_STEP))
                 self.assertIn('cp charter.toml "$RUN/charter.toml"', run_block(text, READY_STEP))
                 self.assertIn('--git-dir "$RUN/git"', run_block(text, RESULT_STEP))
-                agent = run_block(text, AGENT_STEP)
-                self.assertLess(agent.index('cp -a .git "$RUN/git"'), agent.index("claude -p"))
+                self.assertIn('cp -a .git "$RUN/git"', run_block(text, BRANCH_STEP))
+                self.assertLess(text.index(f"      - name: {BRANCH_STEP}\n"), text.index(f"      - name: {PLANNER_STEP}\n"))
         self.assertIn("core.hooksPath=/dev/null", cr.GIT_SAFE)
         self.assertIn("--no-replace-objects", cr.GIT_SAFE)
 
@@ -300,7 +305,7 @@ class Workflow(unittest.TestCase):
                  'cat > "$INPUT"\necho \'{"type": "result", "subtype": "success", "is_error": false}\'\n')
             env = {"RUNNER_TEMP": str(runner), "BRANCH": "run/7", "MAX_TURNS": turns, "CLAUDE_CODE_OAUTH_TOKEN": "model",
                    "CALLS": str(folder / "args.txt"), "INPUT": str(folder / "input.txt")}
-            code, out = run_step(run_block(self.text, AGENT_STEP), repo, env, folder / "bin")
+            code, out = run_step(run_block(self.text, BRANCH_STEP) + run_block(self.text, AGENT_STEP), repo, env, folder / "bin")
             self.assertEqual(code, 0, out)
             args = (folder / "args.txt").read_text().split("\0")[:-1]
             self.assertEqual(args[0], "-p")
@@ -365,16 +370,17 @@ class Ready(Temp):
             with self.subTest(body=body):
                 code, out = run_cli("ready", "--issue", str(self.issue_file(body=body)), "--root", str(root))
                 self.assertEqual(code, cc.PASS, out)
-                self.assertEqual(out.splitlines(), ["intent=intents/a.md", "plan=plans/a.md", "branch=run/7", "number=7"])
+                self.assertEqual(out.splitlines(), ["intent=intents/a.md", "plan=plans/a.md", "branch=run/7", "number=7",
+                                                    "planned=false"])
 
     def test_each_other_case_is_blocked_with_its_reason(self):
-        """run-from-an-issue, check 6: a closed issue, no intent line, two, and an intent that is no file of the
-        main branch, also by a link or a path that leaves the folder of the intents."""
+        """run-from-an-issue, check 6: a closed issue, two intent lines, and an intent that is no file of the
+        main branch, also by a link or a path that leaves the folder of the intents. An issue with no intent line
+        is a planned run since planner-writes-the-intent, check 1."""
         root = self.root()
         cases = {
             "closed": ({"state": "CLOSED"}, "the issue is not open"),
             "no state": ({"state": None}, "the issue is not open"),
-            "no intent line": ({"body": "Goal only.\n"}, "the issue names no intent"),
             "two intents": ({"body": "Intent: intents/a.md\nIntent: intents/b.md\n"}, "more than one intent"),
             "no file": ({"body": "Intent: intents/b.md\n"}, "the intent intents/b.md is no file of the main branch"),
             "a link": ({"body": "Intent: intents/link.md\n"}, "is no file of the main branch"),

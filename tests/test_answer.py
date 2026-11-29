@@ -21,7 +21,7 @@ import charter_check as cc  # noqa: E402
 import charter_facts_github as cf  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_run as cr  # noqa: E402
-from test_run import (AGENT_STEP, ANSWER_PUBLISH_STEP, DECIDE_STEP, FIND_STEP, GIT_USER, OUTCOME_STEP, READY_STEP,  # noqa: E402
+from test_run import (AGENT_STEP, ANSWER_PUBLISH_STEP, BRANCH_STEP, DECIDE_STEP, FIND_STEP, GIT_USER, OUTCOME_STEP, READY_STEP,  # noqa: E402
                       RECORD, RESULT_STEP, RUN_TOKEN, URL, WORKFLOW_TOKEN, Temp, calls, evaluate, fake, if_of, run_cli,
                       run_step)
 from test_workflows import run_block, step_text  # noqa: E402
@@ -644,7 +644,8 @@ class Workflow(Temp):
         (runner / "run" / "brief.md").write_text("the brief of an answer\n")
         fake(self.dir, "claude", 'echo \'{"type": "result", "subtype": "success", "is_error": false}\'\n')
         env = {"RUNNER_TEMP": str(runner), "BRANCH": "run/7", "MAX_TURNS": "5", "CLAUDE_CODE_OAUTH_TOKEN": "model", "ANSWER": "true"}
-        code, out = run_step(run_block(FILES["this workflow"], AGENT_STEP), repo, env, self.dir / "bin")
+        code, out = run_step(run_block(FILES["this workflow"], BRANCH_STEP) + run_block(FILES["this workflow"], AGENT_STEP),
+                             repo, env, self.dir / "bin")
         self.assertEqual(code, 0, out)
         self.assertEqual(subprocess.run([*git, "branch", "--show-current"], capture_output=True, text=True).stdout.strip(), "run/7")
         self.assertEqual((repo / "b.txt").read_text(), "the first run\n")
