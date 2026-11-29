@@ -386,7 +386,8 @@ jobs:
       # The answer on the small points, after the push and before the comment: a script writes the moved points
       # of the agent to a file, and a second script puts them into the issue of the small points of the
       # milestone of the work item, or makes that issue. Only numbers reach this step as values. The comment of
-      # the answer holds the line `Small points:` only after this step passed, so a move that failed can run again.
+      # the answer holds the line `Small points:` only after this step passed: after a move that failed, a
+      # person can start the answer again, and the factory starts it again when the head commit is a new one.
       - name: Move the small points to their issue
         id: moved
         if: success() && needs.decide.outputs.small == 'true' && steps.answered.outputs.url != ''
@@ -403,8 +404,9 @@ jobs:
       # The outcome of a run goes on the issue. The outcome of an answer goes on the change request, and it
       # names the head commit whose reports the agent answered, so that the factory starts no second answer
       # for the same commit. The comment of the answer on the small points holds the line `Small points:`
-      # when the step that moves the points passed, so that no second one starts. After a published planned run, the issue gets the line `Intent:` of its
-      # intent, so that the verdict and the reviewers find it; no other line of the issue changes.
+      # when the step that moves the points passed, so that no second one starts. After a published planned
+      # run, the issue gets the line `Intent:` of its intent, so that the verdict and the reviewers find it; no
+      # other line of the issue changes.
       - name: Write the outcome on the issue
         if: always()
         env:

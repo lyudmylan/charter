@@ -113,6 +113,9 @@ class Decision(Temp):
         # A person starts it too, also with no limit in the contract.
         self.assertEqual(self.answer(start=None, by="person")["small"], "true")
         self.assertEqual(self.answer(by="person", limit=False)["small"], "true")
+        # An answer on this head commit whose comment holds no line `Small points:`, after a move that failed: the
+        # factory starts none (the case below), and a person can start it again.
+        self.assertEqual(self.answer(by="person", **{cg.FACT_ANSWERED: [HEAD], cg.FACT_SMALL_POINTS: False})["small"], "true")
         cases = {
             "a second time": ({cg.FACT_SMALL_POINTS: True}, "factory", "the answer on the small points ran on this change request already"),
             "a second time, by a person": ({cg.FACT_SMALL_POINTS: True}, "person", "the answer on the small points ran"),
@@ -403,7 +406,8 @@ class Workflow(Temp):
                 for step in (PLANNER_BRIEF_STEP, BRIEF_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP):
                     self.assertEqual(env_of(step_text(text, step))["SMALL"], "${{ needs.decide.outputs.small }}", step)
                     self.assertIn('if [ "${SMALL:-}" = "true" ]', run_block(text, step), step)
-                # The comment holds the line of the counts only after the move passed: a move that failed can run again.
+                # The comment holds the line of the counts only after the move passed: after a move that failed, a person
+                # can start the answer again.
                 self.assertEqual(env_of(step_text(text, OUTCOME_STEP))["MOVED"], "${{ steps.moved.outcome }}")
                 self.assertIn('if [ "${SMALL:-}" = "true" ] && [ "${MOVED:-}" = "success" ]; then ANSWERED+=(--small); fi',
                               run_block(text, OUTCOME_STEP))
@@ -485,7 +489,7 @@ class Workflow(Temp):
         self.assertIn("Small points: 1 corrected, 1 dropped, 2 moved", written.splitlines())
         self.assertTrue(cf.small_points_answered([comment(written)], BOT))
         self.assertEqual(calls(folder / "gh.txt")[-1][:3], ["issue", "comment", "8"])
-        # A move that failed: the comment holds no line of the counts, so the answer on the small points can run again.
+        # A move that failed: the comment holds no line of the counts, so a person can start the answer on the small points again.
         code, out = run_step(run_block(text, OUTCOME_STEP), folder, {**env, "MOVED": "failure"}, folder / "bin")
         self.assertEqual(code, 0, out)
         written = (folder / "comment.md").read_text()

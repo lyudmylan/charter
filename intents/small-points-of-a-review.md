@@ -29,10 +29,10 @@ issue of the milestone, and the change request shows the count of the three.
   when the text has one, else under the closing line. Each line `Dropped finding:` goes into the text as
   today.
 - The issue of the small points. Its title is "Each small point of this milestone is corrected or dropped
-  with a reason". The step that publishes the answer adds each moved point to the text of that issue of the
+  with a reason". A step after the push of the answer adds each moved point to the text of that issue of the
   milestone of the work item, as a line `- [ ] #<change request>: <the point>`, with the point in marks of
   code. It does so before the comment of the answer, and the comment holds the line `Small points:` only
-  after it: a move that failed can run again. With no such open issue in
+  after it: after a move that failed, a person can start the answer again. With no such open issue in
   the milestone, the step makes one, in that milestone. A work item with no milestone moves its points to
   an open issue with that title and no milestone. The text of a point is data: it reaches the code host
   through a file.
@@ -63,6 +63,8 @@ issue of the milestone, and the change request shows the count of the three.
    and the decision names it as such. It does not start a second time, not for a reviewer at the limit of
    the rounds, not with newest reports of the severity `none`, and not by the factory when the contract
    says that a person starts an answer. With an open finding at the threshold, the answer of today starts.
+   After an answer on the same head commit whose comment holds no line `Small points:`, the factory starts
+   none, and a person can start it.
    test: `tests/test_small_points.py::Decision.test_the_answer_on_the_small_points_starts_one_time`
 2. The brief of the answer on the small points names the three forms of a line, tells the agent to mark no
    finding as false and to change no closed file, and holds the newest reports as data. No brief of the
@@ -74,22 +76,24 @@ issue of the milestone, and the change request shows the count of the three.
    fact.
    test: `tests/test_small_points.py::Answers.test_the_count_of_the_small_points`
 4. The moved points go to the open issue of the milestone with the title of the small points, each as a
-   line with the number of the change request, and the other lines of the issue stay; with no such issue,
-   the command makes one in the milestone; a work item with no milestone uses an issue with no milestone.
+   line `- [ ] #<change request>: ` with the point in marks of code after it, and the other lines of the
+   issue stay; with no such issue, the command makes one in the milestone; a work item with no milestone
+   uses an issue with no milestone.
    test: `tests/test_small_points.py::Moved.test_the_moved_points_go_to_the_issue`
 5. The start of a milestone takes the issue of the small points only when no other work item of the
    milestone is open, also when its number is the lowest, and not without its approval.
    test: `tests/test_small_points.py::Order.test_the_issue_of_the_small_points_starts_last`
-6. The run workflow, as a template and in this repo: the answer on the small points gets its brief, the
-   step that publishes moves the points after the push, the text of a point reaches the code host through
-   a file, and no step after the agent runs a file of the folder.
+6. The run workflow, as a template and in this repo: the answer on the small points gets its brief, one
+   step moves the points after the push and before the comment of the answer, the comment holds the line
+   `Small points:` only when that step passed, the text of a point reaches the code host through a file,
+   and no step after the agent runs a file of the folder.
    test: `tests/test_small_points.py::Workflow.test_the_answer_on_the_small_points`
 7. The skill `review-loop` and the documents say how a small point is handled, and both manifests name the
    version 0.3.27 or a later one.
    test: `tests/test_small_points.py::Texts.test_the_skill_the_documents_and_the_version`
 8. The product test, scenario "small points": in a new repo after the setup, the decision starts the answer
    on the small points for a change request of a run with a report of the severity `low`, and it does not
-   start it after the comment of that answer.
+   start it after a comment of that answer that holds the line `Small points:`.
    command: `python3 tests/product.py`
 
 ## Manual checks
