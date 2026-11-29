@@ -757,8 +757,10 @@ with each changed file outside `intents/` and `plans/` whose diff the reviewer d
 the reviewer says; code checks its form and its paths. After the reviewer, the step that posts the report runs
 `charter-review code --report <file> --changed <file>`, where the second file holds the changed paths as
 `git diff --name-only -z` writes them. A report with no such line is not complete: the step posts nothing, and
-the run fails and is no round. A path of the line that is no such changed file leaves the line, and the log
-names it; a line with no path left says `none`. The command changes no other line. A fetched Charter without
+the run fails and is no round. A changed file under `intents/` or `plans/` leaves the line, and the log
+names it; a line with no path left says `none`. A path that is no changed file stays in the line, and the log
+names it: code cannot say which file the reviewer meant, so the review stays open. The command changes no
+other line. A fetched Charter without
 the command posts the report as before. The collecting step writes `code_review_unread`, the list of the
 paths of the newest report, an empty list for `none`; a report with no line, from an older version, gives no
 fact. With one path or more the verdict prints `code review: round <n> of <limit>, <count> changed files not

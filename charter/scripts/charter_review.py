@@ -27,8 +27,9 @@ Commands:
                                        against a change.
   code    --report FILE --changed FILE Read the line `Files not read:` of a report of the reviewer of the code. A
                                        report with no such line before the severity line is not complete: exit 1,
-                                       and FILE stays as it is. A path of the line that is no changed file outside
-                                       intents/ and plans/ leaves the line, and a line of the output names it.
+                                       and FILE stays as it is. A changed file under intents/ or plans/ leaves the
+                                       line. A path that is no changed file stays in it, so the review stays open;
+                                       a line of the output names each of the two.
   turns   --changed FILE               Print the limit of the turns of the reviewer of the code: 40, and 2 more for
                                        each changed file outside intents/ and plans/, at most 120.
 
@@ -135,7 +136,8 @@ MSG = {
     "no_done_answer": "{intent}: Q{number} names no check of the intent: {text}",
     "no_line": "{intent}: Q{number} has no \"done\" line for this intent, so the reviewer gives no answer to it",
     "no_unread_line": "the report holds no line `Files not read: none` or `Files not read: <path>, <path>` before the severity line",
-    "not_changed": "{path}: no changed file outside {intents} and {plans}, so it leaves the line `Files not read:`",
+    "not_reviewed": "{path}: a changed file under {intents} or {plans}, which this reviewer does not review, so it leaves the line `Files not read:`",
+    "not_changed": "{path}: no changed file of the change request; it stays in the line `Files not read:`, and the review stays open",
     "no_changed": "no file of the changed paths: {path}",
 }
 
@@ -443,13 +445,18 @@ def closed(report: str, expected: list[str], root: Path, done: list[dict] | None
     return text + SEVERITY_FORM.format(severity=severity_of(text)) + "\n", []
 
 
-def changed_code(path: Path) -> list[str]:
-    """The changed paths of the file that the reviewer of the code reviews: each one outside intents/ and plans/."""
+def changed_all(path: Path) -> list[str]:
+    """The changed paths of the file."""
     try:
         text = path.read_text()
     except OSError:
         raise cc.CannotRun(msg("no_changed", path=path))
-    return [changed for changed in cg.changed_paths(text)[0] if cg.is_code(changed)]
+    return cg.changed_paths(text)[0]
+
+
+def changed_code(path: Path) -> list[str]:
+    """The changed paths of the file that the reviewer of the code reviews: each one outside intents/ and plans/."""
+    return [changed for changed in changed_all(path) if cg.is_code(changed)]
 
 
 def turns(changed: list[str]) -> int:
@@ -457,20 +464,23 @@ def turns(changed: list[str]) -> int:
     return min(TURNS_BASE + TURNS_PER_FILE * len(changed), TURNS_MAX)
 
 
-def code_report(report: str, changed: list[str]) -> tuple[str | None, list[str]]:
-    """The report with its line of the files not read, or None when it holds no such line; and each path of the
-    line that is no changed file of the list. Such a path leaves the line, and a line with no path left says
-    `none`. No other line of the report changes."""
+def code_report(report: str, changed: list[str]) -> tuple[str | None, list[str], list[str]]:
+    """The report with its line of the files not read, or None when it holds no such line; each path of the
+    line that left it; and each path of the line that is no changed file. A changed file under intents/ or
+    plans/ leaves the line: this reviewer does not review it, and a line with no path left says `none`. A path
+    that is no changed file of the list stays in the line: code cannot say which file the reviewer meant, so
+    the review stays open and a person decides. No other line of the report changes."""
     line = cg.unread_line(report)
     if line is None:
-        return None, []
+        return None, [], []
     paths = cg.unread_paths(line.group(1))
-    kept = [path for path in paths if path in changed]
-    dropped = [path for path in paths if path not in changed]
+    dropped = [path for path in paths if path in changed and not cg.is_code(path)]
+    unknown = [path for path in paths if path not in changed]
     if not dropped:
-        return report, []
+        return report, [], unknown
+    kept = [path for path in paths if path not in dropped]
     new = cg.UNREAD_FORM.format(paths=", ".join(kept) or cg.UNREAD_NONE)
-    return report[:line.start()] + new + report[line.end():], dropped
+    return report[:line.start()] + new + report[line.end():], dropped, unknown
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -505,12 +515,14 @@ def main(argv: list[str] | None = None) -> int:
             print(SEVERITY_FORM.format(severity=severity_of(report)))
             return 0
         if args.command == "code":
-            text, dropped = code_report(report, changed_code(Path(args.changed)))
+            text, dropped, unknown = code_report(report, changed_all(Path(args.changed)))
             if text is None:
                 print("\n".join([msg("no_unread_line"), msg("not_complete")]))
                 return 1
             for each in dropped:
-                print(msg("not_changed", path=each, intents=INTENTS_DIR, plans=PLANS_DIR))
+                print(msg("not_reviewed", path=each, intents=INTENTS_DIR, plans=PLANS_DIR))
+            for each in unknown:
+                print(msg("not_changed", path=each))
             if dropped:
                 path.write_text(text)
             print(cg.unread_line(text).group(0))

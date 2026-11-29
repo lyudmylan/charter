@@ -98,8 +98,9 @@ class Temp(unittest.TestCase):
 class Report(Temp):
     def test_the_line_of_the_files(self):
         """files-not-read, check 1: with `none`, or with paths that are changed files, the report is complete and stays
-        as it is; with no line it is not complete and stays as it is; a path that is no changed file outside
-        intents/ and plans/ leaves the line, and the output names it; a line with no path left becomes `none`."""
+        as it is; with no line it is not complete and stays as it is; a changed file under intents/ or plans/
+        leaves the line, and the output names it; a line with no path left becomes `none`; a path that is no
+        changed file stays in the line, and the output names it."""
         path, changed = self.dir / "report.md", self.changed(CHANGED)
         for line in ("Files not read: none", "Files not read: src/store.py", "Files not read: `src/app.py`, src/store.py"):
             with self.subTest(line=line):
@@ -117,24 +118,31 @@ class Report(Temp):
                 self.assertEqual(path.read_text(), text)
                 self.assertIn("the report holds no line `Files not read: none` or `Files not read: <path>, <path>`", out)
                 self.assertIn("the report is not complete", out)
-        # A path of the line that is no changed file, or a changed file under intents/ or plans/, leaves the line.
+        # A changed file under intents/ or plans/ leaves the line: this reviewer does not review it. A path that is no
+        # changed file stays in the line: code cannot say which file the reviewer meant, so the review stays open.
         path.write_text(report("Files not read: src/other.py, src/store.py, intents/app.md", severity="medium"))
         code, out = self.review("code", "--report", str(path), "--changed", str(changed))
         self.assertEqual(code, cc.PASS, out)
-        self.assertEqual(path.read_text(), report("Files not read: src/store.py", severity="medium"))
-        self.assertIn("src/other.py: no changed file outside intents/ and plans/", out)
-        self.assertIn("intents/app.md: no changed file outside intents/ and plans/", out)
-        self.assertNotIn("src/store.py: no changed file", out)
-        path.write_text(report("Files not read: src/other.py"))
+        self.assertEqual(path.read_text(), report("Files not read: src/other.py, src/store.py", severity="medium"))
+        self.assertIn("src/other.py: no changed file of the change request; it stays in the line", out)
+        self.assertIn("intents/app.md: a changed file under intents/ or plans/, which this reviewer does not review", out)
+        self.assertNotIn("src/store.py:", out)
+        for unknown in ("src/other.py", "./src/app.py"):
+            path.write_text(report(f"Files not read: {unknown}"))
+            code, out = self.review("code", "--report", str(path), "--changed", str(changed))
+            self.assertEqual(code, cc.PASS, out)
+            self.assertEqual(path.read_text(), report(f"Files not read: {unknown}"))
+            self.assertEqual(cg.unread_files(path.read_text()), [unknown])
+        path.write_text(report("Files not read: plans/app.md"))
         code, out = self.review("code", "--report", str(path), "--changed", str(changed))
         self.assertEqual(code, cc.PASS, out)
         self.assertEqual(path.read_text(), report("Files not read: none"))
         # The last line counts, and the earlier one stays as it is.
-        text = report("Files not read: src/app.py\n\nFiles not read: src/gone.py")
+        text = report("Files not read: src/app.py\n\nFiles not read: intents/app.md")
         path.write_text(text)
         code, out = self.review("code", "--report", str(path), "--changed", str(changed))
         self.assertEqual(code, cc.PASS, out)
-        self.assertEqual(path.read_text(), text.replace("Files not read: src/gone.py", "Files not read: none"))
+        self.assertEqual(path.read_text(), text.replace("Files not read: intents/app.md", "Files not read: none"))
         # A list of lines is read too; a missing list cannot run.
         lines = self.dir / "lines"
         lines.write_text("src/app.py\n")
@@ -345,15 +353,16 @@ class Workflow(Temp):
                                           {"BASE_REF": "main", "RUNNER_TEMP": str(runner), "GITHUB_OUTPUT": str(output)})
                 self.assertEqual(code, 0, out)
                 self.assertEqual(output.read_text().splitlines(), ["tier=low", "depth=light", turns])
-        # The step that posts: a report with no line is not posted; one with the line is, with a path that is no
-        # changed file left out; a script with no command posts the report as before.
+        # The step that posts: a report with no line is not posted; one with the line is, with a changed intent left
+        # out and a path that is no changed file kept; a script with no command posts the report as before.
         bin_dir = self.dir / "bin"
         bin_dir.mkdir()
         (bin_dir / "gh").write_text('#!/bin/sh\ncp "$5" "$POSTED"\n')
         (bin_dir / "gh").chmod(0o755)
         execution, posted = self.dir / "execution.json", self.dir / "posted.md"
         for review, text, expected in ((None, report(None), None),
-                                       (None, report("Files not read: src/app.py, src/gone.py"), report("Files not read: src/app.py")),
+                                       (None, report("Files not read: src/app.py, src/gone.py, intents/app.md"),
+                                        report("Files not read: src/app.py, src/gone.py")),
                                        (None, report("Files not read: none"), report("Files not read: none")),
                                        (old, report(None), report(None))):
             with self.subTest(text=text[-60:], old=review is not None):
@@ -387,7 +396,7 @@ class Texts(unittest.TestCase):
         contract = (ROOT / "docs" / "contract.md").read_text()
         section = one_line(contract[contract.index("## The reviewer of the code\n"):contract.index("## The merge by the verdict\n")])
         for part in ("`Files not read: none`", "`charter-review code --report <file> --changed <file>`", "`git diff --name-only -z`",
-                     "is not complete: the step posts nothing", "leaves the line, and the log names it", "`code_review_unread`",
+                     "is not complete: the step posts nothing", "stays in the line, and the log names it", "`code_review_unread`",
                      "changed files not read: the review is open, a person decides", "40, and 2 more for each changed file",
                      "at most 120", "`charter-review turns --changed <file>`", "in five cases",
                      "names a changed file that the reviewer did not read"):

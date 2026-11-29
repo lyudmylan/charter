@@ -288,7 +288,7 @@ def small_points(repo: Path, work: Path) -> bool:
 
 def files_not_read(repo: Path, work: Path) -> bool:
     """The scenario "files not read": the review script keeps a changed file in the line of the files that the
-    reviewer of the code did not read and leaves out a path that is no changed file; the verdict on a change
+    reviewer of the code did not read, and it keeps a path that is no changed file too; the verdict on a change
     request whose newest report names a file not read says that the review is open, and with `none` it says that
     the loop is closed."""
     report, changed = work / "code-review.md", work / "changed"
@@ -296,7 +296,7 @@ def files_not_read(repo: Path, work: Path) -> bool:
     changed.write_bytes(f"{APP}\0docs/product.md".encode())
     if not step("files not read, the line of the report", command("charter-review", "code", "--report", str(report), "--changed",
                                                                    str(changed), cwd=repo), 0,
-                "src/gone.py: no changed file", f"Files not read: {APP}\n", absent=("src/gone.py\n",)):
+                "src/gone.py: no changed file", f"Files not read: {APP}, src/gone.py\n"):
         return False
     facts = work / "unread.json"
     verdict = ["verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE]

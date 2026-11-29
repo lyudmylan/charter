@@ -15,8 +15,10 @@ verdict does not merge such a change request.
   `intents/` and `plans/` whose diff or content the reviewer did not read. The skill `change-review` says
   so, and it tells the reviewer to read the diff of each such file before it writes the report.
 - Code reads the report before it is posted. A report with no such line is not complete, and it is not
-  posted: the run of the reviewer fails and is no round, as for the intent reviewer. A path of the line
-  that is no changed file of the change request is left out of the line, with a line in the log. The
+  posted: the run of the reviewer fails and is no round, as for the intent reviewer. A changed file under
+  `intents/` or `plans/` is left out of the line, with a line in the log: this reviewer does not review
+  it. A path that is no changed file of the change request stays in the line, with a line in the log: code
+  cannot say which file the reviewer meant, so the review stays open and a person decides. The
   script `charter_review.py` holds the command; a version of Charter that has no such command posts the
   report as before.
 - The fact. The collector reads the line of the newest report of the reviewer of the code: the list of the
@@ -48,8 +50,9 @@ verdict does not merge such a change request.
 ## Automatic checks
 
 1. The command reads a report: with the line `Files not read: none`, or with paths that are changed files,
-   the report is complete and stays as it is; with no line it is not complete; a path that is no changed
-   file leaves the line, and the log names it; a line that then holds no path becomes `none`.
+   the report is complete and stays as it is; with no line it is not complete; a changed file under
+   `intents/` or `plans/` leaves the line, and the log names it; a line that then holds no path becomes
+   `none`; a path that is no changed file stays in the line, and the log names it.
    test: `tests/test_unread_files.py::Report.test_the_line_of_the_files`
 2. The collector gives the list of the newest report of the reviewer of the code: the paths, an empty list
    for `none`, and no fact for a report with no line; a comment of another account gives none.
