@@ -341,7 +341,8 @@ class CodeReviewer(unittest.TestCase):
                     done = subprocess.run(["bash", "-e", "-c", run_block(text, "Read the tier of the change and the depth of its review")],
                                           cwd=repo, env=env, capture_output=True, text=True)
                     self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-                    self.assertEqual(output.read_text().splitlines(), ["tier=high", "depth=deep"])
+                    # files-not-read, check 5: two changed files outside intents/ and plans/ give 44 turns.
+                    self.assertEqual(output.read_text().splitlines(), ["tier=high", "depth=deep", "turns=44"])
                 finally:
                     shutil.rmtree(folder, ignore_errors=True)
 

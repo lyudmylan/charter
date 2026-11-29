@@ -16,7 +16,8 @@ Commands:
                                                         of each report of the reviewer on the change request, and
                                                         the commit of the newest.
           [--code-review-workflow FILE]                 The repo has this reviewer of the code: read the severity
-                                                        line of each of its reports, and the commit of the newest.
+                                                        line of each of its reports, the commit of the newest, and
+                                                        the line of the files that the newest did not read.
           [--comments FILE]                             With a reviewer workflow: write the comments of the change
                                                         request to FILE, as JSON, for the brief of an answer.
 
@@ -316,6 +317,13 @@ def report_commit(comments: list[dict], author: str, marker: str) -> str | None:
     return None
 
 
+def code_review_unread(comments: list[dict], author: str) -> list[str] | None:
+    """The files that the newest report of the reviewer of the code did not read: an empty list for `none`, and
+    None before the first report or for a report with no such line. A comment of another account is no report."""
+    report = newest_report(comments, author, CODE_REVIEW_MARKER)
+    return None if report is None else cg.unread_files(report)
+
+
 def comment_body(record: dict) -> str:
     """The comment that carries the record: a marker, a short table, and the JSON."""
     checks = ", ".join(f"{name} {state}" for name, state in record.get(cg.FACT_CHECKS, {}).items())
@@ -389,7 +397,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
                 plans: dict[str, bool] | None = None, removed: set[str] | None = None,
                 code_review: list[str | None] | None = None, code_commit: str | None = None,
                 head: str | None = None, review_commit: str | None = None,
-                answered: list[str] | None = None, small: bool | None = None) -> dict:
+                answered: list[str] | None = None, small: bool | None = None, unread: list[str] | None = None) -> dict:
     """The facts file, from the API data. Numbers that are not issues are left out. The review loop
     facts are written only when the caller named a reviewer workflow: `review` holds the severity line of each
     report, oldest first; the round count and the newest severity come from it; `review_commit` is the line
@@ -397,7 +405,8 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
     a linked issue names, whether its plan exists at the commit; `removed` holds the paths that the change
     request removes or renames away, and an intent among them is marked, so that the gate asks no plan for it.
     The facts of the code review are written only when the caller named the reviewer of the code: `code_review`
-    holds the severity line of each of its reports, oldest first, and `code_commit` the commit of the newest.
+    holds the severity line of each of its reports, oldest first, and `code_commit` the commit of the newest;
+    `unread` holds the files that the newest did not read, and its fact is written only when that report has the line.
     `head` is the commit that the facts describe. The fact `run` is written only when the text of the change
     request holds a block of an agent run in the right form. `answered` holds the head commits that an answer
     of an agent handled, and `small_points_answered` whether the answer on the small points ran; both are
@@ -431,6 +440,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
         **({} if run is None else {cg.FACT_RUN: run}),
         **({} if answered is None else {cg.FACT_ANSWERED: answered}),
         **({} if small is None else {cg.FACT_SMALL_POINTS: small}),
+        **({} if unread is None else {cg.FACT_CODE_REVIEW_UNREAD: unread}),
         **branch_facts(pr),
     }
 
@@ -530,7 +540,7 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
     if run_names:
         runs = github.get(f"/repos/{repo}/commits/{commit}/check-runs?per_page={PAGE_SIZE}")
         checks.update(conclusions(runs.get(RUNS, []), run_names))
-    review, review_commit, code_review, code_commit, answered, small = None, None, None, None, None, None
+    review, review_commit, code_review, code_commit, answered, small, unread = None, None, None, None, None, None, None
     if review_workflow or code_review_workflow:
         comments = github.pages(f"/repos/{repo}/issues/{number}/comments")
         answered = answered_commits(comments, author)
@@ -543,12 +553,13 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
         if code_review_workflow:
             code_review = review_reports(comments, author, CODE_REVIEW_MARKER)
             code_commit = report_commit(comments, author, CODE_REVIEW_MARKER)
+            unread = code_review_unread(comments, author)
     # The plan exists at `plans/<part>.md`, or at the old place `intents/<part>.plan.md`.
     plans = {intent: any(github.get(f"/repos/{repo}/contents/{place(intent)}?ref={commit}", optional=True) is not None
                          for place in (cg.plan_of, cg.old_plan_of))
              for intent in intent_paths(issues)}
     return build_facts(pr, files, issues, unresolved, checks, review, plans, removed_paths(files),
-                       code_review, code_commit, commit, review_commit, answered, small)
+                       code_review, code_commit, commit, review_commit, answered, small, unread)
 
 
 def put_record(repo: str, number: int, record: dict, github: GitHub, author: str) -> str:

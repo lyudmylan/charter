@@ -96,6 +96,7 @@ FACT_CODE_REVIEW_COMMIT = "code_review_commit"     # optional: the line `Commit:
 FACT_HEAD_COMMIT = "head_commit"                   # optional: the commit that the facts describe
 FACT_REVIEW_COMMIT = "review_commit"               # optional: the line `Commit:` of the newest report of the intent reviewer, or null
 FACT_RUN = "run"                                   # optional: {"commit": "...", "turns": n or null, "duration_seconds": n or null, "cost_usd": n or null}
+FACT_CODE_REVIEW_UNREAD = "code_review_unread"     # optional: [path], the changed files that the newest report of the code review did not read
 # FACT_APPROVALS is optional and not checked in this version: the merge by the approver is the approval.
 ISSUE_NUMBER, ISSUE_STATE = "number", "state"
 INTENT_PATH, INTENT_PLAN, INTENT_REMOVED = "path", "plan", "removed"   # removed: the change request removes or renames the intent away
@@ -120,6 +121,15 @@ DEFAULT_REVIEW_THRESHOLD = "medium"
 # The reviewer of the code. It reviews a change of a file outside intents/ and plans/. Without the flag, or with
 # false, it is in its shadow period: the verdict prints its state and blocks nothing.
 FIELD_CODE_BLOCKS = "review.code_blocks"
+# The line of the files that the reviewer of the code did not read. A report holds it before the severity line:
+# `Files not read: none`, or `Files not read: <path>, <path>`. The review script checks the line before the
+# report is posted, and the collector reads it back. When a report holds the line more than one time, the
+# last one counts. A report of an older version has no line, and it gives no fact.
+UNREAD_LINE = re.compile(r"^Files not read:[ \t]*(\S.*?)[ \t]*$", re.MULTILINE)
+UNREAD_NONE = "none"
+UNREAD_FORM = "Files not read: {paths}"
+UNREAD_MARKS = "`"   # marks of code around a path
+REPORT_SEVERITY = re.compile(r"^Highest open severity:", re.IGNORECASE | re.MULTILINE)
 # The answer to the findings of the reviewers on the change request of a run. The factory starts it only when
 # the contract says so; without a value a person starts each answer.
 FIELD_ANSWER_START = "run.answer_start"
@@ -236,6 +246,7 @@ MSG = {
     "code_review_closed": "code review: {where}, highest open severity {severity}: the loop is closed",
     "code_review_stale": "{line}; the newest report names the commit {commit}, not the head commit {head}: a push after the last report is not reviewed yet",
     "code_review_shadow": "{line} (shadow period: {field} is not true, so the code review blocks nothing)",
+    "code_review_unread": "code review: {where}, {count} changed files not read: the review is open, a person decides",
     "merge_verdict": "merge: the verdict merges: the approver of the tier is {approver}, and the reviews by agents closed on the head commit {head}",
     "merge_person": "merge: a person merges: {reason}",
     "merge_not_ready": "the verdict is not ready",
@@ -244,6 +255,7 @@ MSG = {
     "merge_no_head": "the facts name no head commit",
     "merge_intent": "a file under {intents} changed, and a person approves an intent",
     "merge_code_review": "the newest report of the code review is missing, is not closed, or names another commit than the head commit",
+    "merge_unread": "the newest report of the code review names {count} changed files that the reviewer did not read",
     "merge_plan_none": "a file under {plans} changed, and the facts hold no report of the intent reviewer",
     "merge_plan_no_line": "a file under {plans} changed, and the newest report of the intent reviewer has no severity line",
     "merge_plan_open": "a file under {plans} changed, and the newest report of the intent reviewer is open at {severity}, at {threshold} or above",
@@ -261,6 +273,7 @@ MSG = {
     "answer_start_no_limit": "answer: round {rounds}, no limit in the contract, open at {threshold} or above: {reviewers}",
     "answer_no_limit": "no answer: the contract holds no limit of rounds, {field}, so only a person starts an answer",
     "answer_small_done": "no answer: the answer on the small points ran on this change request already",
+    "answer_unread": "no answer: the newest report of the reviewer of the code names {count} changed files that it did not read: a person decides",
     "answer_small": "answer on the small points: round {rounds} of {limit}, closed below {threshold}: {reviewers}",
     "answer_small_no_limit": "answer on the small points: round {rounds}, no limit in the contract, closed below {threshold}: {reviewers}",
     "merge_agent_drop": "an agent of a run dropped a finding, and a person reads the reason",
@@ -379,6 +392,9 @@ def load_facts(path: Path) -> dict:
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_ANSWERED, path=path))
     if not isinstance(facts.get(FACT_SMALL_POINTS, False), bool):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_SMALL_POINTS, path=path))
+    unread = facts.get(FACT_CODE_REVIEW_UNREAD, [])
+    if not (isinstance(unread, list) and all(isinstance(p, str) for p in unread)):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_CODE_REVIEW_UNREAD, path=path))
     return facts
 
 
@@ -431,6 +447,28 @@ def gate_link(facts: dict) -> GateResult:
     if not open_issues:
         return GateResult(CMD_LINK, False, [msg("no_open_issue", issues=[i[ISSUE_NUMBER] for i in issues])])
     return GateResult(CMD_LINK, True, [msg("link_ok", issues=open_issues)])
+
+
+def unread_line(report: str) -> re.Match | None:
+    """The last line of the files not read that stands before the severity line, or None when the report
+    holds none."""
+    severity = REPORT_SEVERITY.search(report)
+    found = list(UNREAD_LINE.finditer(report, 0, severity.start() if severity else len(report)))
+    return found[-1] if found else None
+
+
+def unread_paths(value: str) -> list[str]:
+    """The paths of the value of the line: an empty list for `none`. The paths are split at commas, and the
+    blanks and the marks of code around a path are removed."""
+    paths = [part.strip().strip(UNREAD_MARKS).strip() for part in value.split(",")]
+    paths = [path for path in paths if path]
+    return [] if len(paths) == 1 and paths[0].lower() == UNREAD_NONE else paths
+
+
+def unread_files(report: str) -> list[str] | None:
+    """The files that a report of the reviewer of the code did not read, or None when it holds no such line."""
+    line = unread_line(report)
+    return None if line is None else unread_paths(line.group(1))
 
 
 def changed_paths(text: str) -> tuple[list[str], bool]:
@@ -644,7 +682,9 @@ def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, s
     nothing ends the loop. A person can start an answer in each of these cases, also a second one for the same
     commit. When no report is open, the answer on the small points starts under the same conditions: a newest
     report holds a finding below the threshold, each reviewer that takes part is below the limit, and no answer
-    on the small points ran on this change request before, also for a person."""
+    on the small points ran on this change request before, also for a person. When the newest report of the
+    reviewer of the code names a changed file that it did not read, the factory starts no answer and no answer
+    on the small points starts; a person can still start an answer of an open loop."""
     start = e.values.get(FIELD_ANSWER_START, ANSWER_BY_PERSON)
     if not by_person and start != ANSWER_BY_FACTORY:
         return False, msg("answer_not_factory", field=FIELD_ANSWER_START, value=start), 0, False
@@ -672,6 +712,9 @@ def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, s
         taking.append((name, reports))
         if reports[-1] is None or SEVERITIES.index(reports[-1]) >= SEVERITIES.index(threshold):
             open_loops.append((name, current_round(reports, threshold)))
+    unread = facts.get(FACT_CODE_REVIEW_UNREAD) or []
+    if unread and any(key == FACT_CODE_REVIEW_REPORTS for _, key, _ in reviewers) and (not by_person or not open_loops):
+        return False, msg("answer_unread", count=len(unread)), 0, False
     small = not open_loops
     if small:
         # Each newest report is below the threshold. A report of the severity `none` holds no small point.
@@ -710,9 +753,10 @@ def code_review_round(facts: dict, e: cc.Effective) -> int:
 
 def code_review_state(facts: dict, e: cc.Effective) -> tuple[str, bool]:
     """One line on the review of the code, and whether it blocks. It blocks only when the contract sets
-    review.code_blocks, and then in four cases: the facts hold no code review, no report exists, the newest
-    report is open at the threshold or has no severity line, or the newest report names another commit than
-    the head commit. The limit of the rounds changes the words of the line, not the readiness."""
+    review.code_blocks, and then in five cases: the facts hold no code review, no report exists, the newest
+    report is open at the threshold or has no severity line, the newest report names a changed file that the
+    reviewer did not read, or the newest report names another commit than the head commit. The limit of the
+    rounds changes the words of the line, not the readiness."""
     if not any(is_code(f) for f in facts[FACT_CHANGED_FILES]):
         return msg("code_review_not_needed", intents=INTENTS_DIR, plans=PLANS_DIR), False
     threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
@@ -734,6 +778,9 @@ def code_review_state(facts: dict, e: cc.Effective) -> tuple[str, bool]:
             line, blocks = msg("code_review_limit", **values), True
         else:
             line, blocks = msg("code_review_open", **values), True
+        unread = facts.get(FACT_CODE_REVIEW_UNREAD) or []
+        if unread:
+            line, blocks = msg("code_review_unread", where=where, count=len(unread)), True
         commit, head = facts.get(FACT_CODE_REVIEW_COMMIT), facts.get(FACT_HEAD_COMMIT)
         if commit != head:
             line, blocks = msg("code_review_stale", line=line, commit=commit, head=head), True
@@ -766,6 +813,8 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict) -> tup
     if any(f.startswith(INTENTS_DIR) for f in changed):
         return person("merge_intent", intents=INTENTS_DIR)
     if any(is_code(f) for f in changed):
+        if facts.get(FACT_CODE_REVIEW_UNREAD):
+            return person("merge_unread", count=len(facts[FACT_CODE_REVIEW_UNREAD]))
         reports = facts.get(FACT_CODE_REVIEW_REPORTS) or []
         severity = reports[-1] if reports else None
         if (severity is None or SEVERITIES.index(severity) >= SEVERITIES.index(threshold)
@@ -1015,6 +1064,7 @@ def build_record(facts: dict, verdict: str, origin: str, reasons: list[str], det
         CODE_REVIEW_SEVERITY: (facts.get(FACT_CODE_REVIEW_REPORTS) or [None])[-1],
         RECORD_MERGE_BY_VERDICT: detail.get(RECORD_MERGE_BY_VERDICT) is True,
         FACT_RUN: detail.get(FACT_RUN),
+        **({FACT_CODE_REVIEW_UNREAD: facts[FACT_CODE_REVIEW_UNREAD]} if FACT_CODE_REVIEW_UNREAD in facts else {}),
     }
 
 

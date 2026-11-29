@@ -73,6 +73,10 @@ WORKFLOW_ACCOUNT = "github-actions[bot]"
 # The small points: the change request of a run whose reviewer of the code closed at `low` on the head commit.
 SMALL_FACTS = {**ANSWER_FACTS, "code_review_reports": ["medium", "low"]}
 SMALL_ANSWERS = "Corrected: the name: renamed\nMoved: the log has no time\n"
+# The files not read: a change request of code whose reviewer of the code closed at `low` on the head commit.
+UNREAD_FACTS = {**FACTS, "head_commit": HEAD, "code_review_reports": ["low"], "code_review_commit": HEAD}
+UNREAD_REPORT = ("<!-- charter-code-review -->\nCommit: " + HEAD + "\n\n| item | finding |\n\n"
+                 f"Files not read: {APP}, src/gone.py\n\nHighest open severity: low\n")
 
 
 def approval(title: str) -> dict:
@@ -167,6 +171,8 @@ def steps(repo: Path, work: Path) -> bool:
                 "start=true", "issue=1", "branch=run/1", "round=1", absent=("start=false",)):
         return False
     if not small_points(repo, work):
+        return False
+    if not files_not_read(repo, work):
         return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
@@ -278,6 +284,30 @@ def small_points(repo: Path, work: Path) -> bool:
     facts.write_text(json.dumps({**SMALL_FACTS, "small_points_answered": True}))
     return step("small points, no second answer", command("charter-gate", *decision, cwd=repo), 0,
                 "start=false", "the answer on the small points ran on this change request already", absent=("start=true",))
+
+
+def files_not_read(repo: Path, work: Path) -> bool:
+    """The scenario "files not read": the review script keeps a changed file in the line of the files that the
+    reviewer of the code did not read and leaves out a path that is no changed file; the verdict on a change
+    request whose newest report names a file not read says that the review is open, and with `none` it says that
+    the loop is closed."""
+    report, changed = work / "code-review.md", work / "changed"
+    report.write_text(UNREAD_REPORT)
+    changed.write_bytes(f"{APP}\0docs/product.md".encode())
+    if not step("files not read, the line of the report", command("charter-review", "code", "--report", str(report), "--changed",
+                                                                   str(changed), cwd=repo), 0,
+                "src/gone.py: no changed file", f"Files not read: {APP}\n", absent=("src/gone.py\n",)):
+        return False
+    facts = work / "unread.json"
+    verdict = ["verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE]
+    facts.write_text(json.dumps({**UNREAD_FACTS, "code_review_unread": [APP]}))
+    if not step("files not read, the verdict", command("charter-gate", *verdict, cwd=repo), 0,
+                "code review: round 1 of 3, 1 changed files not read: the review is open, a person decides",
+                absent=("the loop is closed",)):
+        return False
+    facts.write_text(json.dumps({**UNREAD_FACTS, "code_review_unread": []}))
+    return step("files not read, none", command("charter-gate", *verdict, cwd=repo), 0,
+                "code review: round 1 of 3, highest open severity low: the loop is closed", absent=("not read",))
 
 
 def main() -> int:
