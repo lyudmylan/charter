@@ -52,6 +52,11 @@ code_blocks = false
 [build]
 plan_before_code = true
 
+# A run of an agent in this repo. The factory starts the agent that answers the findings of the reviewers,
+# and the answer on the small points. Each such answer is a run on the subscription of the leader.
+[run]
+answer_start = "factory"
+
 [documents]
 necessary = ["docs/product.md"]
 code_paths = ["charter/**"]
