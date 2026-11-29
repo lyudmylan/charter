@@ -15,16 +15,17 @@ leader to the merge.
 - The boundary of a run in this repo stays as the contract has it: a run changes no file under
   `charter.toml`, `AGENTS.md`, `CLAUDE.md`, `intents/**`, `.github/**`, and `.claude/**`. So a work item
   that needs a change of a workflow file of this repo is no work item for a run: a session with a person
-  builds it. A template of a workflow, under `charter/templates/`, is open to a run; the tests hold each
-  template and its workflow of this repo together, so such a run ends as blocked.
+  builds it. So does a work item that changes a template of a workflow, under `charter/templates/`: the
+  workflow of this repo changes with its template.
 - The first runs. A milestone "Iteration 4: first runs of this repo" holds three issues that need scripts,
   tests, and documents only: #127, #132, #137. Each has a title that is its "done" line, and names no
   intent, so the planner writes it.
 - Two steps by the hand of the leader. The secret `CHARTER_RUN_TOKEN` in this repo: a token for this repo
   only, with write access to the contents and to the change requests, and with no access to the workflow
   files. Then the start of the workflow `milestone` with the name of that milestone.
-- Each file of the scripts, the tests, and the documents of this repo is in the high tier, so the leader
-  merges each change request of a run, from its summary.
+- Each file of the scripts and the tests of this repo is in the high tier, so the leader merges a change
+  request of a run that changes one, from its summary. A change request that changes only documents is in
+  the low tier.
 - The record of the first run, and each defect that it shows, as an issue.
 
 ## Out of scope
@@ -49,8 +50,9 @@ leader to the merge.
 
 ## Manual checks
 
-3. On the code host, in this repo: after the two steps by the hand of the leader, the first work item of
-   the milestone goes from the start to a change request with the line `Done:` and the section for the
-   leader, and the evidence record holds the block of the run.
+3. On the code host, in this repo: the milestone "Iteration 4: first runs of this repo" holds #127, #132,
+   and #137. After the two steps by the hand of the leader, its first work item goes from the start to a
+   change request with the line `Done:` and the section for the leader, the evidence record holds the
+   block of the run, the leader merges the change request, and the merge closes the issue.
    who: the leader, with the session of this repo, at the first start. Not automatic: it needs the code
    host, the token of a run, and the token of the model.
