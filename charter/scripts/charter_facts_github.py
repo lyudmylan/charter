@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect the facts of a change request from GitHub, into the facts file of the gates.
 
-This is the only script that knows GitHub. Python 3.11 or later, standard library only.
+This script holds the reader of GitHub; `collect` of `charter_milestone.py` uses it. Python 3.11 or later, standard library only.
 
 Commands:
   find    --repo owner/name (--pr N | --sha SHA)        Print "number=N" and "sha=SHA" of the change request.

@@ -23,6 +23,10 @@ path of the shell while the plugin is enabled.
 
 ## Plan before the code
 
+The plan of a milestone is the milestone of the tracker. The title of each issue is its "done" line: one
+sentence that says what a user can do when the work item is finished. The leader approves and starts a
+milestone with one start of the workflow `milestone`, which starts its work items one at a time.
+[tools.issue_tracker]
 A work item has an intent in `intents/<part>.md`: the goal, what is in scope, what is out of scope, and
 the acceptance checks. `intents/_template.md` is the form. A person approves the intent through a change
 request before the work starts. The skill `tracker` writes the issue and the intent; the issue names the
