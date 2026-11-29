@@ -1,4 +1,4 @@
-# Plan: the points that the first use at an adopter showed are corrected (#160)
+# Plan: the points that the first use at an adopter showed are corrected (#174)
 
 Intent: `intents/points-from-the-first-use.md`, checks 1 to 9.
 The intent, the plan, and the code reach the leader together.

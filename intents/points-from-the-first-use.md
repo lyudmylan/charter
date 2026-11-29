@@ -1,6 +1,6 @@
 # Intent: the points that the first use at an adopter showed are corrected
 
-Work item: #160, the points that the scope below lists. Approval: a person merges the change request that adds
+Work item: #174. The points come from the list of #160. Approval: a person merges the change request that adds
 this file.
 
 ## Goal
@@ -52,7 +52,7 @@ adopter showed are gone.
 
 - A run of the workflow `verdict` that starts while the job `tests` is not finished, and ends as failed.
   It has its own work item, #172.
-- Each other point of #160: the points that begin with the number of a change request, and the points
+- Each other point of the list of #160: the points that begin with the number of a change request, and the points
   from the third planned run at an adopter and from the first change request under 0.3.31. They are: an
   answer that makes a check of an intent weaker, the small points at the limit of the rounds, a report
   with two markers, the case for the test set of the intent reviewer, and the line of Q9 for an issue of no
