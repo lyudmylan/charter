@@ -30,6 +30,7 @@ its work items one at a time, in their order, and says why a work item waits.
   open work item of the milestone is started, no other one starts. So a work item that stops at a limit
   holds the milestone until a person merges it, closes it, or starts its run again. When the start of the
   run fails, the workflow writes a comment that says so, the work item is not started, and the job fails.
+  A start of the milestone by hand then starts it again.
 - The next one. When an issue closes, the workflow runs again for the milestone of that issue, when the
   issue holds an approval. The merge of a change request closes its issue.
 - What waits, and why. The log of the workflow names each open work item with its state: started, starts
@@ -85,8 +86,8 @@ its work items one at a time, in their order, and says why a work item waits.
    test: `tests/test_milestone.py::Setup.test_the_setup_writes_the_workflow_of_a_milestone`
 9. The skill `tracker` holds the form of a milestone, and the documents hold the approval and the start.
    test: `tests/test_milestone.py::Texts.test_the_skill_and_the_documents_hold_the_start_of_a_milestone`
-10. The command `charter-milestone` is a command of the plugin, and both manifests name the version 0.3.23
-    or a later one.
+10. The command `charter-milestone` is a command of the plugin, `README.md` names it, and both manifests
+    name the version 0.3.23 or a later one.
     test: `tests/test_milestone.py::Texts.test_the_command_and_the_version`
 11. The product test, scenario "start of a milestone": in a new repo after the setup, the workflow is
     there, and the command decides the first work item of a milestone of three and the reason of the two

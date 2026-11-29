@@ -499,13 +499,16 @@ class Texts(unittest.TestCase):
                 self.assertIn("The leader approves and starts a milestone with one start of the workflow `milestone`", text)
 
     def test_the_command_and_the_version(self):
-        """start-of-a-milestone, check 10: the command `charter-milestone` is a command of the plugin, and both
-        manifests name the version 0.3.23 or a later one."""
+        """start-of-a-milestone, check 10: the command `charter-milestone` is a command of the plugin, `README.md`
+        names it, and both manifests name the version 0.3.23 or a later one."""
         command = ROOT / "charter" / "bin" / "charter-milestone"
         self.assertTrue(command.is_file() and command.stat().st_mode & 0o111)
         self.assertIn("scripts/charter_milestone.py", command.read_text())
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
         self.assertIn("`charter-review`, and `charter-milestone`", contract)
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("`charter-review`, `charter-milestone` |", readme)
+        self.assertIn("`collect` of `charter/scripts/charter_milestone.py`", readme)
         versions = [json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for plugin in ("charter", "charter-practices")]
         self.assertEqual(versions[0], versions[1])

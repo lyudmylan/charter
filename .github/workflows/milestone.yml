@@ -106,7 +106,7 @@ jobs:
           START: ${{ steps.next.outputs.start }}
         run: |
           if ! gh workflow run run.yml --repo "$GITHUB_REPOSITORY" -f issue="$START"; then
-            gh issue comment "$START" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/milestone/failed.md"
             echo "the run of the work item #$START did not start"
+            gh issue comment "$START" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/milestone/failed.md"
             exit 1
           fi

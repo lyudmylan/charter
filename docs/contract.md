@@ -427,7 +427,9 @@ Started: the run of this work item
 
 When the start of the run fails, the workflow writes one more comment, with the marker and the line
 `Not started: the start of the run failed`. The work item is not started then, the job fails, and the next
-decision on the milestone can start it again.
+decision on the milestone can start it again: a start of the milestone by hand, or the close of an issue of
+it. When that comment cannot be written either, the work item stays started, and the log of the failed job
+says that the run did not start.
 
 A start by hand writes the approval on each open work item whose newest approval does not hold its title of
 today. A later start of the same milestone approves the titles of that day. A started work item gets no new
