@@ -61,7 +61,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           REPORTS=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
-            --jq '[.[] | select(.body | startswith("<!-- charter-code-review -->"))] | length')
+            --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | startswith("<!-- charter-code-review -->"))] | length')
           echo "reports=$REPORTS" >> "$GITHUB_OUTPUT"
       - uses: anthropics/claude-code-action@v1
         id: review
@@ -138,7 +138,7 @@ jobs:
           fi
           # One answer: the number of the reports on the first line, then the newest report.
           ANSWER=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
-            --jq '[.[] | select(.body | startswith("<!-- charter-code-review -->"))] | "\(length)\n\(last | .body // "")"')
+            --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | startswith("<!-- charter-code-review -->"))] | "\(length)\n\(last | .body // "")"')
           AFTER=$(echo "$ANSWER" | head -n 1)
           if ! [ "$AFTER" -gt "${BEFORE:-0}" ] 2>/dev/null; then
             echo "the reviewer posted no report on change request #$PR_NUMBER: the run fails and is no round; rerun it"

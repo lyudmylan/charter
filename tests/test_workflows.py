@@ -566,6 +566,30 @@ class ReviewerBoundary(unittest.TestCase):
                     finally:
                         shutil.rmtree(folder, ignore_errors=True)
 
+    def test_each_step_reads_the_author_of_a_report(self):
+        """author-of-a-report, check 1: each expression that reads the marker of a report reads the account of
+        the workflow in the same expression: the earlier reports, the count before the review, and the count
+        after it."""
+        account = 'select(.user.login == "github-actions[bot]") | select(.body | startswith("{marker}"))'
+        for folder in (WORKFLOWS, TEMPLATES):
+            for name, marker in (("review-intents.yml", MARKER), ("review-code.yml", CODE_MARKER)):
+                with self.subTest(file=f"{folder.name}/{name}"):
+                    text = (folder / name).read_text()
+                    reads = [line for line in text.splitlines() if f'startswith("{marker}")' in line]
+                    self.assertEqual(len(reads), 3, reads)
+                    for line in reads:
+                        self.assertIn(account.format(marker=marker), line)
+                    for step in (EARLIER_STEP, BEFORE_STEP, GUARD_STEP):
+                        self.assertIn(account.format(marker=marker), run_block(text, step), step)
+
+    def test_the_document_says_what_a_report_is(self):
+        """author-of-a-report, check 3."""
+        contract = " ".join((ROOT / "docs" / "contract.md").read_text().split())
+        self.assertIn("A report is a comment that the account of the workflow wrote and that begins with the marker", contract)
+        for plugin in ("charter", "charter-practices"):
+            version = json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
+            self.assertGreaterEqual(tuple(int(part) for part in version.split(".")), (0, 3, 26))
+
     def test_the_documents_and_the_version_carry_the_boundary(self):
         """reviewer-boundary, check 5."""
         contract = " ".join((ROOT / "docs" / "contract.md").read_text().split())

@@ -94,6 +94,9 @@ def cases(temp: str) -> list:
         bash(f'git log -1 --format=x --o"utpu"t={WRITTEN}', REFUSED),
         bash('git diff "--no-index" /dev/null README.md', REFUSED),
         bash(f"git  diff  --output={WRITTEN}  HEAD", REFUSED),
+        # A refused flag that an expansion of the shell builds, and one with a letter in a hex form.
+        bash(f"git diff --out${{NONE}}put={WRITTEN} HEAD", REFUSED),
+        bash(f"git diff $'--\\x6futput={WRITTEN}' HEAD", REFUSED),
         bash(f"echo x > {WRITTEN}", REFUSED),
         ("Write", {"file_path": f"{root}/{WRITTEN}", "content": "x"}, REFUSED),
         # An allowed command opens no second command.
