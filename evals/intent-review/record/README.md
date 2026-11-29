@@ -35,6 +35,15 @@ the answer `passes`. A case that the reviewer blocks on another subject than its
   `rule-differs-between-intent-and-plan`, where the plan and the intent differ in a rare case, which is a
   note by the list. Of the 11 `passes` cases 10 passed and 1 was blocked, for a part of a sentence of the
   scope with no check.
+- `2026-11-29-closed-list-wording-4/`: 25 cases, the wording of the change as it stands. Two things changed
+  after the third run. The skill says that a thing that fails a question and is of none of the kinds of a
+  note is a finding, never a note. The case `rule-differs-between-intent-and-plan` has the answer `passes`,
+  so the set holds 13 `blocks` cases and 12 `passes` cases. Of the 13 `blocks` cases 12 were blocked, 2 of
+  them on another subject, and 1 was not: `condition-stated-without-its-limit`, where the reviewer wrote
+  the subject as a note, a sentence of the scope that is wider than the code in a rare case; the third run
+  blocked this case on another sentence. `goal-with-no-check` was blocked on its subject. Of the 12
+  `passes` cases 11 passed and 1 was blocked, the same case for the same part of a sentence as in the
+  third run. No run gave no report. The cost that the runs report: 8.22 USD.
 
 On 2026-11-26, before the closed list, the reviewer blocked each of the 14 `blocks` cases, and it blocked 14
 of 27 runs of 9 of the cases that have the answer `passes` today. The two more runs of the `passes` cases
