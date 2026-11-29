@@ -203,8 +203,10 @@ def load_lines(path: Path) -> list[dict]:
 
 
 def line_of(intent: str, lines: list[dict]) -> dict | None:
-    """The item of the first linked issue that names the intent, in the order of the links; None when none does."""
-    return next((item for item in lines if intent in item[KEY_INTENTS]), None)
+    """The item of the first linked issue that names the intent and has an approved line, in the order of the
+    links; with no approved line, the item of the first one that names the intent; None when none does."""
+    named = [item for item in lines if intent in item[KEY_INTENTS]]
+    return next((item for item in named if item.get(KEY_APPROVED)), named[0] if named else None)
 
 
 def done_reason(item: dict | None) -> str | None:

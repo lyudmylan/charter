@@ -555,8 +555,9 @@ the action, "Which files come from the base branch on pull requests"), so a chan
 ### The closed list of questions
 
 A question on free text has no end: a second read of the same intent finds another reading of it. So the
-reviewer answers a closed list of eight questions for each intent, and only a question that does not hold
-is a finding. The skill holds the text of the questions; the script `charter/scripts/charter_review.py`,
+reviewer answers a closed list of eight questions for each intent, and a ninth for an intent whose work
+item has a "done" line, and only a question that does not hold is a finding. The skill holds the text of
+the questions; the script `charter/scripts/charter_review.py`,
 the command `charter-review`, holds the number and the severity of each one, and a test holds the two
 together.
 
@@ -575,7 +576,8 @@ together.
 Question 9 checks an intent against the "done" line of its work item. The issue of an intent is an issue
 that the change request links, with a closing keyword or with `Part of`, and that names the intent: with
 the line `Intent:`, or by its number, for the path `intents/work-item-<number>.md` of a planned run. When
-two linked issues name one intent, the first link counts. The line is the line `Done:` of the newest
+two linked issues name one intent, the first link with an approved line counts, and with no approved line
+the first link. The line is the line `Done:` of the newest
 approval that the account of the workflow wrote on the issue. An issue with no approval has its title of
 today as its line, and code adds the answer `unknown`: the leader did not approve it. For an intent that no
 linked issue names, code adds the answer `unknown`, and the reviewer gives no answer. The reviewer answers

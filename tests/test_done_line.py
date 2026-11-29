@@ -127,12 +127,14 @@ class Before(Repo):
         """intent-against-the-done-line, check 2: the line, the number of the issue, the account, and the date of an
         approved line, and the order to answer Q9; for a title with no approval, that the leader did not approve
         it; for an intent that no linked issue names, that the reviewer gives no answer. With no file, no line on Q9."""
-        for name in ("approved", "title", "none"):
+        for name in ("approved", "title", "later", "none"):
             self.write(f"intents/{name}.md", INTENT_TEXT)
         self.commit("the change")
         lines = self.root.parent / "lines.json"
         lines.write_text(json.dumps({"lines": [item(7, ["intents/approved.md"]),
-                                               item(8, ["intents/title.md", "intents/approved.md"], approved=False, line=TITLE)]}))
+                                               item(8, ["intents/title.md", "intents/approved.md", "intents/later.md"],
+                                                    approved=False, line=TITLE),
+                                               item(9, ["intents/later.md"], line="A later line")]}))
         code, out = self.command("before", "--base", "origin/main", "--done", str(lines))
         self.assertEqual(code, 0, out)
         self.assertIn('### intents/approved.md\n- Q3: each automatic check names a test or a command. The intent has no plan', out)
@@ -140,7 +142,10 @@ class Before(Repo):
         self.assertIn(f'- Q9: the leader did not approve a "done" line of #8; its title of today is "{TITLE}". Answer Q9 for this intent.\n', out)
         self.assertIn('### intents/none.md\n- Q3: each automatic check', out)
         self.assertIn('- Q9: no linked issue names this intent, so it has no "done" line. You give no answer to Q9.\n', out)
-        self.assertEqual(out.count("- Q9:"), 3)
+        # Two linked issues name one intent: the first one with an approved line counts.
+        self.assertIn(f'### intents/later.md\n- Q3: each automatic check', out)
+        self.assertIn(f'- Q9: the "done" line of #9, approved by {PERSON} on 2026-11-29: "A later line". Answer Q9 for this intent.\n', out)
+        self.assertEqual(out.count("- Q9:"), 4)
         code, out = self.command("before", "--base", "origin/main")
         self.assertEqual(code, 0, out)
         self.assertNotIn("Q9", out)
