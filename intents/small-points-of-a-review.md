@@ -30,7 +30,9 @@ issue of the milestone, and the change request shows the count of the three.
   today.
 - The issue of the small points. Its title is "Each small point of this milestone is corrected or dropped
   with a reason". The step that publishes the answer adds each moved point to the text of that issue of the
-  milestone of the work item, as a line `- [ ] #<change request>: <the point>`. With no such open issue in
+  milestone of the work item, as a line `- [ ] #<change request>: <the point>`, with the point in marks of
+  code. It does so before the comment of the answer, and the comment holds the line `Small points:` only
+  after it: a move that failed can run again. With no such open issue in
   the milestone, the step makes one, in that milestone. A work item with no milestone moves its points to
   an open issue with that title and no milestone. The text of a point is data: it reaches the code host
   through a file.

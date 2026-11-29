@@ -299,11 +299,13 @@ class Moved(Temp):
         self.assertEqual(run_cli("moved", "--answers", str(answers)), (cc.PASS, ""))
         # The pure part: the new text of the issue, and the text of a new issue.
         lines = cm.point_lines(8, ["the log has no time", "the help  text is long"])
-        self.assertEqual(lines, ["- [ ] #8: the log has no time", "- [ ] #8: the help text is long"])
-        old = "Each point below.\n\n## The points\n\n- [x] #5: an old point\n- [ ] #8: the log has no time\n\nPart of #2\n"
+        self.assertEqual(lines, ["- [ ] #8: `the log has no time`", "- [ ] #8: `the help text is long`"])
+        # A point stands in marks of code: a name with `@` or a number with `#` in it links nothing.
+        self.assertEqual(cm.point_lines(8, ["ask @alice on #12 and `x`"]), ["- [ ] #8: `ask @alice on #12 and 'x'`"])
+        old = "Each point below.\n\n## The points\n\n- [x] #5: an old point\n- [ ] #8: `the log has no time`\n\nPart of #2\n"
         self.assertEqual(cm.with_points(old, lines),
-                         "Each point below.\n\n## The points\n\n- [x] #5: an old point\n- [ ] #8: the log has no time\n"
-                         "- [ ] #8: the help text is long\n\nPart of #2\n")
+                         "Each point below.\n\n## The points\n\n- [x] #5: an old point\n- [ ] #8: `the log has no time`\n"
+                         "- [ ] #8: `the help text is long`\n\nPart of #2\n")
         self.assertEqual(cm.with_points("A text.\n", lines), "A text.\n" + "\n".join(lines) + "\n")
         self.assertEqual(cm.with_points(cm.with_points("A text.\n", lines), lines), cm.with_points("A text.\n", lines))
         new = cm.small_issue_text(lines)
@@ -379,6 +381,10 @@ class Order(unittest.TestCase):
         self.assertIn(f"#3 not approved: {cm.SMALL_TITLE}", lines)
         written, _ = cm.approvals(data, PERSON, "2026-11-30")
         self.assertIn(3, written)
+        # Two open issues of the small points do not wait for each other: the lower number starts.
+        data[cm.KEY_ISSUES] = [small, work_item(4, cm.SMALL_TITLE)]
+        start, _, _ = cm.next_work_item(data)
+        self.assertEqual(start, 3)
         # The title after a strip names the issue; another title is a work item as each other one.
         self.assertTrue(cm.is_small_issue({cm.KEY_TITLE: f"  {cm.SMALL_TITLE}\n"}))
         self.assertFalse(cm.is_small_issue({cm.KEY_TITLE: cm.SMALL_TITLE + "."}))
@@ -387,7 +393,7 @@ class Order(unittest.TestCase):
 class Workflow(Temp):
     def test_the_answer_on_the_small_points(self):
         """small-points-of-a-review, check 6: in the template and in this repo, the answer on the small points gets its
-        brief, the planner writes none, the step that moves the points runs after the push and the comment, the
+        brief, the planner writes none, the step that moves the points runs after the push and before the comment, the
         text of a point reaches the code host through a file, and no step after the agent runs a file of the folder.
         The steps run with `bash -e`, the scripts of this repo, and stand-ins."""
         for name, text in FILES.items():
@@ -396,9 +402,14 @@ class Workflow(Temp):
                 self.assertIn("      small: ${{ steps.answer.outputs.small }}\n", outputs)
                 for step in (PLANNER_BRIEF_STEP, BRIEF_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP):
                     self.assertEqual(env_of(step_text(text, step))["SMALL"], "${{ needs.decide.outputs.small }}", step)
-                    self.assertIn('if [ "${SMALL:-}" = "true" ]; then', run_block(text, step), step)
+                    self.assertIn('if [ "${SMALL:-}" = "true" ]', run_block(text, step), step)
+                # The comment holds the line of the counts only after the move passed: a move that failed can run again.
+                self.assertEqual(env_of(step_text(text, OUTCOME_STEP))["MOVED"], "${{ steps.moved.outcome }}")
+                self.assertIn('if [ "${SMALL:-}" = "true" ] && [ "${MOVED:-}" = "success" ]; then ANSWERED+=(--small); fi',
+                              run_block(text, OUTCOME_STEP))
+                self.assertIn("        id: moved\n", step_text(text, MOVE_STEP))
                 steps = steps_of(text)
-                self.assertEqual(steps.index(MOVE_STEP), steps.index(OUTCOME_STEP) + 1)
+                self.assertEqual(steps.index(MOVE_STEP), steps.index(OUTCOME_STEP) - 1)
                 self.assertLess(steps.index(ANSWER_PUBLISH_STEP), steps.index(MOVE_STEP))
                 block = step_text(text, MOVE_STEP)
                 self.assertEqual(env_of(block), {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}", "ISSUE": "${{ steps.ready.outputs.number }}",
@@ -462,7 +473,7 @@ class Workflow(Temp):
                "GITHUB_REPOSITORY": "owner/name", "RUNNER_TEMP": str(folder / "runner"), "GITHUB_OUTPUT": str(folder / "output"),
                "URL": URL, "OLD_BODY": "Closes #7\n\nThe change.\n", "NEW_BODY": str(folder / "new-body.md"),
                "COMMENT": str(folder / "comment.md"), "CHARTER_SCRIPTS": str(SCRIPTS), "GH_CALLS": str(folder / "gh.txt"),
-               "SMALL": "true", "ANSWER": "true", "ANSWER_COMMIT": HEAD, "PLANNED": ""}
+               "SMALL": "true", "MOVED": "success", "ANSWER": "true", "ANSWER_COMMIT": HEAD, "PLANNED": ""}
         text = FILES["this workflow"]
         code, out = run_step(run_block(text, ANSWER_PUBLISH_STEP), folder, env, folder / "bin")
         self.assertEqual(code, 0, out)
@@ -474,6 +485,12 @@ class Workflow(Temp):
         self.assertIn("Small points: 1 corrected, 1 dropped, 2 moved", written.splitlines())
         self.assertTrue(cf.small_points_answered([comment(written)], BOT))
         self.assertEqual(calls(folder / "gh.txt")[-1][:3], ["issue", "comment", "8"])
+        # A move that failed: the comment holds no line of the counts, so the answer on the small points can run again.
+        code, out = run_step(run_block(text, OUTCOME_STEP), folder, {**env, "MOVED": "failure"}, folder / "bin")
+        self.assertEqual(code, 0, out)
+        written = (folder / "comment.md").read_text()
+        self.assertNotIn("Small points:", written)
+        self.assertFalse(cf.small_points_answered([comment(written)], BOT))
 
     def run_the_move(self) -> None:
         """The step that moves the points: the script of the run writes them to a file, and the script of the

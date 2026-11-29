@@ -385,9 +385,11 @@ charter-milestone small --repo owner/name --issue N --change-request M --points 
 4. `outcome --small` puts the same line into the comment of an answer with the state `answered`. The facts
    collector reads it back into the fact `small_points_answered`: true when a comment of the account of the
    workflow holds the line `Answered commit:` and a line that starts with `Small points:`. A facts file of an
-   older collector lacks the fact, and the gate reads it as false.
-5. After the push and the comment, one more step writes the moved points to a file with `moved`, and
-   `charter-milestone small` adds each one as a line `- [ ] #<change request>: <the point>` to the issue of
+   older collector lacks the fact, and the gate reads it as false. The workflow gives `--small` to `outcome`
+   only when the step that moves the points passed, so a move that failed can run again.
+5. After the push and before the comment, one more step writes the moved points to a file with `moved`, and
+   `charter-milestone small` adds each one as a line `- [ ] #<change request>: <the point>`, with the point in
+   marks of code so that a `@` or a `#` in it links nothing, to the issue of
    the small points: the open issue of the milestone of the work item with the title "Each small point of
    this milestone is corrected or dropped with a reason". The line goes at the end of its text, before a last
    line that starts with `Part of`; a line that the text holds already is not added again. With no such

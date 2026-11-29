@@ -30,7 +30,8 @@ Commands:
                                        reads the file for question 9.
   small   --repo owner/name --issue N --change-request M --points FILE
                                        Put each point of FILE, one on each line, into the issue of the small
-                                       points of the milestone of the issue N, as a line `- [ ] #M: <point>`.
+                                       points of the milestone of the issue N, as a line `- [ ] #M: <point>`,
+                                       with the point in marks of code.
                                        That issue is the open issue of the milestone with the fixed title; a
                                        work item with no milestone uses an open issue with that title and no
                                        milestone. With no such issue, make one. With an empty FILE, do nothing.
@@ -92,7 +93,9 @@ ISSUE_MILESTONE, NO_MILESTONE = "milestone", "none"
 # line. An issue is that issue when its title, after a strip, is this title. It starts after each other work
 # item of its milestone.
 SMALL_TITLE = "Each small point of this milestone is corrected or dropped with a reason"
-POINT_LINE = "- [ ] #{change_request}: {point}"
+# The point stands in marks of code, so that a name with `@` or a number with `#` in it links nothing.
+POINT_LINE = "- [ ] #{change_request}: `{point}`"
+CODE_MARK, IN_A_POINT = "`", "'"
 PART_OF_LINE = re.compile(r"^Part of\b")
 SMALL_TEXT = ("Each point below is a small point of a review that an agent of a run moved here. Correct it, or drop it "
               "with a reason.\n\n## The points\n\n")
@@ -258,7 +261,8 @@ def is_small_issue(issue: dict) -> bool:
 
 def point_lines(change_request: int, points: list[str]) -> list[str]:
     """The line of each point for the issue of the small points, with the number of the change request."""
-    return [POINT_LINE.format(change_request=change_request, point=" ".join(point.split())) for point in points if point.strip()]
+    return [POINT_LINE.format(change_request=change_request, point=" ".join(point.replace(CODE_MARK, IN_A_POINT).split()))
+            for point in points if point.strip()]
 
 
 def with_points(text: str, lines: list[str]) -> str:
@@ -313,7 +317,7 @@ def next_work_item(data: dict) -> tuple[int | None, dict[int, str], list[str]]:
                 comments[number] = notice
         elif blocking:
             states[number] = WAITS_FOR.format(numbers=", ".join(f"#{n}" for n in blocking))
-        elif is_small_issue(issue) and len(items) > 1:
+        elif is_small_issue(issue) and any(not is_small_issue(other) for other in items):
             states[number] = WAITS_FOR_OTHERS
         else:
             ready.append(number)

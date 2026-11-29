@@ -28,7 +28,8 @@ The intent, the plan, and the code reach the leader together, and the merge appr
   `charter/scripts/charter_run.py`, `charter/scripts/charter_milestone.py`
 - `charter/templates/run.yml`, `.github/workflows/run.yml`
 - `charter-practices/skills/review-loop/SKILL.md`
-- `docs/contract.md`, `docs/product.md`, `docs/decisions.md`, `AGENTS.md`, `charter/templates/AGENTS.md`
+- `docs/contract.md`, `docs/product.md`, `docs/decisions.md`, `AGENTS.md`, `charter/templates/AGENTS.md`,
+  `README.md` for the list of the commands
 - `tests/test_small_points.py`, `tests/product.py`, and each older test that pins a line which this change
   moves
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`

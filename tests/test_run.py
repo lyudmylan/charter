@@ -47,16 +47,16 @@ GATE_STEP, PUBLISH_STEP, OUTCOME_STEP = ("Check the result against the boundary"
                                          "Write the outcome on the issue")
 # answer-findings: the step that publishes an answer, and the steps of the job that decides on one.
 ANSWER_PUBLISH_STEP = "Publish the answer on the change request"
-# small-points-of-a-review: the step that moves the small points to their issue, after the comment of the answer.
+# small-points-of-a-review: the step that moves the small points to their issue, before the comment of the answer.
 MOVE_STEP = "Move the small points to their issue"
 DECIDE_MAIN_STEP, FIND_STEP, DECIDE_STEP = ("Take the main branch, for the decision", "Find the change request",
                                             "Decide whether an answer starts")
 FOR_THE_DECISION = ", for the decision"
 ORDER = ["Take the main branch", None, READY_STEP, INSTALL_STEP, SETTINGS_STEP, BRANCH_STEP, PLANNER_BRIEF_STEP,
          PLANNER_STEP, PLANNED_STEP, BRIEF_STEP, AGENT_STEP,
-         RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP, MOVE_STEP,
+         RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, MOVE_STEP, OUTCOME_STEP,
          DECIDE_MAIN_STEP, FOR_THE_DECISION, FIND_STEP, DECIDE_STEP]
-AFTER_AGENT = [RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP, MOVE_STEP]
+AFTER_AGENT = [RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, MOVE_STEP, OUTCOME_STEP]
 HOOKS_OFF = "-c core.hooksPath=/dev/null"
 RUN_TOKEN, WORKFLOW_TOKEN = "run-secret-value", "workflow-secret-value"
 URL = "https://example.invalid/owner/name/pull/8"
