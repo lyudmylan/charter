@@ -546,7 +546,8 @@ skill is, and the folder of the earlier reports, which a step before the reviewe
 five commands that read: `git diff`, `git log`, `gh issue view`, `gh issue list`, and `gh pr view`. The
 reviewer has no command that writes to the code host, and none that reads a file by itself for a flag.
 Its report is its final answer: a step after it takes the text from the marker on and posts it as a
-new comment. A second list refuses the output file of `git diff` and `git log` and the form of `git diff`
+new comment. A report is a comment that the account of the workflow wrote and that begins with the marker:
+each step that reads the reports reads the account too. A second list refuses the output file of `git diff` and `git log` and the form of `git diff`
 with no index, from the first letters that git can take for the flag. The checkout has
 `persist-credentials: false`, so the token of the workflow is in no file of the folder. The action
 takes the settings and the instruction files of a change request from its base branch (the security page of
