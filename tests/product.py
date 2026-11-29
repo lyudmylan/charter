@@ -77,6 +77,28 @@ SMALL_ANSWERS = "Corrected: the name: renamed\nMoved: the log has no time\n"
 UNREAD_FACTS = {**FACTS, "head_commit": HEAD, "code_review_reports": ["low"], "code_review_commit": HEAD}
 UNREAD_REPORT = ("<!-- charter-code-review -->\nCommit: " + HEAD + "\n\n| item | finding |\n\n"
                  f"Files not read: {APP}, src/gone.py\n\nHighest open severity: low\n")
+# The merge by tier: a ready change request of the planned run of issue 1, whose reviewers closed at `low` on the
+# head commit, in a contract with the approver `agent` in the low tier and the flag `review.code_blocks` true.
+MERGE_CONTRACT = "agent.toml"
+MERGE_ISSUE = {"number": 1, "state": "open", "labels": [], "approved": True, "approved_tier": None}
+MERGE_FACTS = {
+    **FACTS,
+    "linked_issues": [MERGE_ISSUE],
+    "changed_files": [APP, "docs/product.md", PLANNED_INTENT, "plans/work-item-1.md"],
+    "changed_details": [{"path": path, "status": status, "previous_path": None, "deleted_lines": 0}
+                        for path, status in ((APP, "modified"), ("docs/product.md", "modified"), (PLANNED_INTENT, "added"),
+                                             ("plans/work-item-1.md", "added"))],
+    "intents": [{"path": PLANNED_INTENT, "plan": True, "removed": False}],
+    "head_commit": HEAD,
+    "code_review_reports": ["low"],
+    "code_review_commit": HEAD,
+    "review_reports": ["low"],
+    "review_commit": HEAD,
+    "run": {"commit": HEAD, "turns": 20, "duration_seconds": 84, "cost_usd": 0.35},
+    "head_branch": "run/1",
+    "state": "open",
+    "from_fork": False,
+}
 
 
 def approval(title: str) -> dict:
@@ -173,6 +195,8 @@ def steps(repo: Path, work: Path) -> bool:
     if not small_points(repo, work):
         return False
     if not files_not_read(repo, work):
+        return False
+    if not merge_by_tier(repo, work):
         return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
@@ -308,6 +332,30 @@ def files_not_read(repo: Path, work: Path) -> bool:
     facts.write_text(json.dumps({**UNREAD_FACTS, "code_review_unread": []}))
     return step("files not read, none", command("charter-gate", *verdict, cwd=repo), 0,
                 "code review: round 1 of 3, highest open severity low: the loop is closed", absent=("not read",))
+
+
+def merge_by_tier(repo: Path, work: Path) -> bool:
+    """The scenario "merge by tier": in the repo of the setup, with the approver `agent` in the low tier and the flag
+    `review.code_blocks` true, the verdict on the facts of a ready planned run says that the verdict merges; with the
+    label `tier:high` on the issue it says that a person merges."""
+    text = (repo / CONTRACT).read_text()
+    changed = text.replace('review = "light"\napprover = "engineer"', 'review = "light"\napprover = "agent"')
+    changed = changed.replace("code_blocks = false", "code_blocks = true")
+    if changed.count('approver = "agent"') != 1 or "code_blocks = true" not in changed:
+        print("fail: merge by tier, the contract of the setup has no low tier of an engineer or no flag code_blocks")
+        return False
+    contract = work / MERGE_CONTRACT
+    contract.write_text(changed)
+    facts = work / "merge.json"
+    verdict = ["verdict", "--facts", str(facts), "--contract", str(contract), *SOURCE]
+    facts.write_text(json.dumps(MERGE_FACTS))
+    if not step("merge by tier, the verdict merges", command("charter-gate", *verdict, cwd=repo), 0,
+                "tier low:", "merge: the verdict merges", absent=("not ready", "merge: a person merges")):
+        return False
+    facts.write_text(json.dumps({**MERGE_FACTS, "linked_issues": [{**MERGE_ISSUE, "labels": ["tier:high"]}]}))
+    return step("merge by tier, the label of the leader", command("charter-gate", *verdict, cwd=repo), 0,
+                "tier high from the label `tier:high` of the issue #1",
+                "merge: a person merges: the approver of the tier is leader, not agent", absent=("merge: the verdict merges",))
 
 
 def main() -> int:

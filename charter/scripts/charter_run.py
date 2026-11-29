@@ -119,7 +119,8 @@ TRUE, FALSE = "true", "false"
 
 # A planned run: the issue names no intent, so a planner writes it first, and a developer builds it after.
 # Code fixes the path of the intent from the number of the issue, so it is known before the planner starts.
-PLANNED_INTENT = cg.INTENTS_DIR + "work-item-{number}" + cg.INTENT_SUFFIX
+# The gates read the same path, so it lives in charter_gate.
+PLANNED_INTENT = cg.PLANNED_INTENT
 INTENT_LINE_FORM = "Intent: {path}"
 # The two agents of a run. The brief command prints whether the planner works in this run.
 ROLE_DEVELOPER, ROLE_PLANNER = "developer", "planner"
@@ -455,9 +456,7 @@ def ready(issue: dict, root: Path) -> list[str]:
 
 def planned_path_of(number: object) -> str | None:
     """The path of the planned intent of an issue with this number, or None for no number."""
-    if not isinstance(number, int) or isinstance(number, bool) or number < 1:
-        return None
-    return PLANNED_INTENT.format(number=number)
+    return cg.planned_path_of(number)
 
 
 def planned_intent(issue: dict) -> str:

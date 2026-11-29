@@ -71,6 +71,8 @@ file = "AGENTS.md"
 quality = [%{quality}]
 # The product test: the commands that start the product and test it from the outside, or the reason for none.
 %{product}
+# The paths of the tests, test_paths: a change that removes or renames a test, or deletes a line of one, goes to a
+# person. Without a value, the verdict uses the common forms, such as tests/** and **/test_*.
 
 # The lifecycle map: the six phases of the AI-native SDLC playbook. In each: what does the work, which
 # skill of Charter helps, and which built-in abilities of Claude Code the phase uses.

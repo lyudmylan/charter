@@ -14,7 +14,8 @@ path of the shell while the plugin is enabled.
   [tiers.high.approver]
 - The author of a change is not its reviewer. [change.author_not_reviewer]
 - The contract, this file, the intents, and the workflows are in the high risk tier: a deep review, and
-  the leader approves. [tiers.high.paths]
+  the leader approves. The intent of a planned run takes the tier of the other files of its change request.
+  [tiers.high.paths]
 - A person approves each change to a contract. [change.person_approves_contract]
 - A run of an agent without a person does not change the files that the contract closes to it. A person
   makes such a change, in its own change request. [boundary.no_write]
@@ -38,7 +39,7 @@ reviewer is its acceptance. In a run of an agent with no person present, the pla
 and its acceptance follows: the review in such a tier, or the merge of a person. The verdict checks that
 the plan exists; a change request that changes only intents needs no plan. [build.plan_before_code]
 For an issue that names no intent, the planner of a run writes the intent, and the developer builds it in
-the same change request; the merge of the leader approves both. [build.plan_before_code]
+the same change request; the merge by the approver of the tier approves both. [build.plan_before_code]
 
 ## Before a push
 
