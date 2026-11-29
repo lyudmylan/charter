@@ -106,6 +106,11 @@ class Approval(Temp):
         self.assertEqual(printed.splitlines(), ["#1 approved: A user sees the list",
                                                 "#2 has its approval: A user sorts the list",
                                                 "#3 approved: A user prints the list"])
+        # A started work item keeps the approval of its start, also with a new title: its run works on that line.
+        running = issue(5, "A user exports the whole list", [approval("A user exports the list"), start()])
+        written_now, lines = cm.approvals(milestone(running), "bob", "2026-11-29")
+        self.assertEqual(written_now, {})
+        self.assertEqual(lines, ["#5 is started and keeps the approval of its start: A user exports the whole list"])
         # A later start of the same day approves nothing more; a bad date cannot run.
         data[cm.KEY_ISSUES][0][cm.KEY_COMMENTS].append({cm.KEY_AUTHOR: BOT, cm.KEY_BODY: written[1]})
         data[cm.KEY_ISSUES][2][cm.KEY_COMMENTS].append({cm.KEY_AUTHOR: BOT, cm.KEY_BODY: written[3]})
@@ -180,6 +185,21 @@ class Order(Temp):
         self.assertIsNone(number)
         self.assertEqual(comments, {})
         self.assertEqual(lines[-1], "start=")
+        # A start of the run that failed: the comment of the workflow makes it not started, and it starts again.
+        failed = {cm.KEY_AUTHOR: BOT, cm.KEY_BODY: cm.FAILED}
+        released = issue(2, "A user sees the list", [approval("A user sees the list"), start(), failed])
+        self.assertEqual(cm.next_work_item(milestone(released, second))[0], 2)
+        self.assertIsNone(cm.next_work_item(milestone(issue(2, "A user sees the list", [
+            approval("A user sees the list"), start(), failed, start()]), second))[0])
+        self.assertIsNone(cm.next_work_item(milestone(issue(2, "A user sees the list", [
+            approval("A user sees the list"), start(), {cm.KEY_AUTHOR: PERSON, cm.KEY_BODY: cm.FAILED}]), second))[0])
+        # The command writes the text of that comment for the work item that starts, and none when none starts.
+        note = self.dir / "failed.md"
+        self.command("next", "--issues", str(self.issues_file(milestone(first, second))), "--out", str(out), "--failed", str(note))
+        self.assertFalse(note.exists())
+        self.command("next", "--issues", str(self.issues_file(milestone(second))), "--out", str(out), "--failed", str(note))
+        self.assertEqual(note.read_text(), "<!-- charter-milestone -->\nNot started: the start of the run failed\n"
+                                           "The next decision on the milestone can start this work item again.\n")
         # A new approval after the start: the leader approved it again, and it starts again.
         again = issue(2, "A user sees the list", [approval("A user sees the list"), start(), approval("A user sees the list")])
         self.assertEqual(cm.next_work_item(milestone(again, second))[0], 2)
@@ -378,6 +398,22 @@ class Workflow(Temp):
             "START": "3", "GITHUB_REPOSITORY": "o/r", "CALLS": str(folder / "calls")}, folder / "bin")
         self.assertEqual(code, 0, out)
         self.assertEqual(calls(folder / "calls"), [["workflow", "run", "run.yml", "--repo", "o/r", "-f", "issue=3"]])
+        # A start that the code host refuses: the comment of the failed start goes on the issue, and the step fails.
+        folder = self.dir / "refused"
+        fake(folder, "gh", RECORD + 'if [ "$1" = workflow ]; then exit 1; fi\n')
+        (folder / "temp" / "milestone").mkdir(parents=True)
+        (folder / "temp" / "milestone" / "failed.md").write_text(cm.FAILED)
+        for name, text in self.files.items():
+            with self.subTest(file=name):
+                (folder / "calls").unlink(missing_ok=True)
+                code, out = run_step(run_block(text, START_STEP), self.dir, {
+                    "START": "3", "GITHUB_REPOSITORY": "o/r", "CALLS": str(folder / "calls"),
+                    "RUNNER_TEMP": str(folder / "temp")}, folder / "bin")
+                self.assertEqual(code, 1, out)
+                self.assertIn("the run of the work item #3 did not start", out)
+                self.assertEqual(calls(folder / "calls"), [
+                    ["workflow", "run", "run.yml", "--repo", "o/r", "-f", "issue=3"],
+                    ["issue", "comment", "3", "--repo", "o/r", "--body-file", str(folder / "temp" / "milestone" / "failed.md")]])
         # The step that decides: it posts the start comment and gives the number to the next step.
         data = milestone(approved(3, "A user sees the list"), approved(4, "A user sorts the list"))
         code, out, gh, output, script = self.decide(data)
@@ -387,6 +423,7 @@ class Workflow(Temp):
         self.assertEqual([call[:4] for call in gh], [["issue", "comment", "3", "--repo"]])
         self.assertEqual([call[0] for call in script], ["collect", "next"])
         self.assertNotIn("--closed", script[0])
+        self.assertIn("--failed", script[1])
         # After the close of an issue that holds no approval: nothing starts, and no comment.
         code, out, gh, output, script = self.decide(milestone(*data[cm.KEY_ISSUES], closed={cm.KEY_NUMBER: 9, cm.KEY_APPROVED: False}),
                                                     closed="9")

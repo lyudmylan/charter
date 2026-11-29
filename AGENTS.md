@@ -24,7 +24,7 @@ source. Each rule below ends with the identifier of its rule in the contract.
 The plan of a milestone is the milestone of the tracker. The title of each issue is its "done" line: one
 sentence that says what a user can do when the work item is finished. The leader approves and starts a
 milestone with one start of the workflow `milestone`, which starts its work items one at a time.
-[tiers.high.approver]
+[tools.issue_tracker]
 A work item has an intent, `intents/<part>.md`, approved through a change request; its issue names it
 with one line, `Intent: intents/<part>.md`. Before the code, the plan `plans/<part>.md`: the steps, the
 files to change, the tests to add, in the words of the author. The agent stops and asks the person

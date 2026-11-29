@@ -6,9 +6,9 @@
 # with the label `epic` is no work item.
 # A script decides, with no model: of the work items that are approved with their title of today and blocked
 # by no open issue, the lowest number starts, with a start of the workflow `run` for its issue. While one
-# work item is started, no other one starts. The log names the state of each work item. It always runs from
-# the main branch, and no step runs a file of another branch. The variable CHARTER_RUNS with the value `off`
-# stops the start of this workflow.
+# work item is started, no other one starts. A start of a run that fails leaves its work item not started.
+# The log names the state of each work item. It always runs from the main branch, and no step runs a file of
+# another branch. The variable CHARTER_RUNS with the value `off` stops the start of this workflow.
 # The scripts come from Charter, fetched at the version that the contract names.
 name: milestone
 
@@ -89,7 +89,8 @@ jobs:
           if [ -n "$CLOSED_ISSUE" ]; then CLOSED=(--closed "$CLOSED_ISSUE"); fi
           python3 "$CHARTER_SCRIPTS/charter_milestone.py" collect --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE" \
             "${CLOSED[@]}" --out "$RUN/issues.json"
-          python3 "$CHARTER_SCRIPTS/charter_milestone.py" next --issues "$RUN/issues.json" --out "$RUN/comments" > "$RUN/next.txt"
+          python3 "$CHARTER_SCRIPTS/charter_milestone.py" next --issues "$RUN/issues.json" --out "$RUN/comments" \
+            --failed "$RUN/failed.md" > "$RUN/next.txt"
           cat "$RUN/next.txt"
           for FILE in "$RUN"/comments/*.md; do
             [ -e "$FILE" ] || continue
@@ -97,10 +98,16 @@ jobs:
           done
           grep -x 'start=[0-9]*' "$RUN/next.txt" >> "$GITHUB_OUTPUT"
 
+      # The start comment is on the issue before this step, so that two decisions never start one work item.
+      # When the start of the run fails, a second comment says so: the work item is not started, and the job fails.
       - name: Start the run of the work item
         if: steps.next.outputs.start != ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           START: ${{ steps.next.outputs.start }}
         run: |
-          gh workflow run run.yml --repo "$GITHUB_REPOSITORY" -f issue="$START"
+          if ! gh workflow run run.yml --repo "$GITHUB_REPOSITORY" -f issue="$START"; then
+            gh issue comment "$START" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/milestone/failed.md"
+            echo "the run of the work item #$START did not start"
+            exit 1
+          fi

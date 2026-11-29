@@ -15,10 +15,12 @@ Commands:
                                        For each open work item whose newest approval does not hold its title of
                                        today, write the text of the approval comment to DIR/<number>.md. Print
                                        one line for each work item.
-  next    --issues FILE --out DIR      Decide. Print one line for each open work item with its state, then the
+  next    --issues FILE --out DIR [--failed FILE]
+                                       Decide. Print one line for each open work item with its state, then the
                                        line `start=<number>`, or `start=` when none starts. Write the start
                                        comment of the work item that starts, and the notice of a title that
-                                       changed after the approval, to DIR/<number>.md.
+                                       changed after the approval, to DIR/<number>.md. With --failed, write
+                                       there the comment for a start of the run that failed.
 
 FILE of --issues is the JSON that `collect` wrote. A comment counts only when the account of the workflow
 wrote it and it begins with the marker line.
@@ -47,7 +49,7 @@ import charter_facts_github as cf  # noqa: E402
 
 CMD_COLLECT, CMD_APPROVE, CMD_NEXT = "collect", "approve", "next"
 ARG_REPO, ARG_MILESTONE, ARG_OUT, ARG_CLOSED = "repo", "milestone", "out", "closed"
-ARG_ISSUES, ARG_BY, ARG_DATE = "issues", "by", "date"
+ARG_ISSUES, ARG_BY, ARG_DATE, ARG_FAILED = "issues", "by", "date", "failed"
 
 # The file of `collect`.
 KEY_MILESTONE, KEY_ISSUES, KEY_CLOSED = "milestone", "issues", "closed"
@@ -70,6 +72,9 @@ APPROVAL = MARKER + "\nApproved by: {account}\nDate: {date}\nDone: {title}\n"
 DONE_LINE = re.compile(r"^Done: (.*)$", re.MULTILINE)
 STARTED_LINE = "Started: the run of this work item"
 START = f"{MARKER}\n{STARTED_LINE}\n"
+# The workflow posts this comment when the start of the run failed: the work item is not started then.
+NOT_STARTED_LINE = "Not started: the start of the run failed"
+FAILED = f"{MARKER}\n{NOT_STARTED_LINE}\nThe next decision on the milestone can start this work item again.\n"
 CHANGED = (MARKER + "\nThe title changed after the approval, so this work item does not start.\n"
            "Approved title: {approved}\nTitle of today: {title}\n"
            "A new start of the milestone approves the title of today.\n")
@@ -90,6 +95,7 @@ MSG = {
     "collected": "collected: {count} open issues of the milestone {name}",
     "approved": "#{number} approved: {title}",
     "has_approval": "#{number} has its approval: {title}",
+    "keeps_approval": "#{number} is started and keeps the approval of its start: {title}",
     "state": "#{number} {state}: {title}",
     "closed_no_approval": "#{number} closed and holds no approval of a milestone: nothing starts",
 }
@@ -122,12 +128,19 @@ def newest_approval(comments: list[dict]) -> tuple[int, str] | None:
 
 
 def is_started(comments: list[dict]) -> bool:
-    """A start comment comes after the newest approval. A new approval after a start makes it not started."""
+    """A start comment comes after the newest approval, and no comment of a failed start comes after it. A new
+    approval after a start makes it not started."""
     approval = newest_approval(comments)
     if approval is None:
         return False
-    bodies = own(comments)
-    return any(STARTED_LINE in body.splitlines() for body in bodies[approval[0] + 1:])
+    started = False
+    for body in own(comments)[approval[0] + 1:]:
+        lines = body.splitlines()
+        if STARTED_LINE in lines:
+            started = True
+        elif NOT_STARTED_LINE in lines:
+            started = False
+    return started
 
 
 def is_epic(issue: dict) -> bool:
@@ -145,12 +158,15 @@ def title_of(issue: dict) -> str:
 
 def approvals(data: dict, account: str, date: str) -> tuple[dict[int, str], list[str]]:
     """The approval comment of each work item whose newest approval does not hold its title of today, and one
-    line for each work item."""
+    line for each work item. A started work item gets none: its run works on the line of its approval."""
     written: dict[int, str] = {}
     lines: list[str] = []
     for issue in work_items(data):
         number, title = issue[KEY_NUMBER], title_of(issue)
         approval = newest_approval(issue.get(KEY_COMMENTS) or [])
+        if is_started(issue.get(KEY_COMMENTS) or []):
+            lines.append(msg("keeps_approval", number=number, title=title))
+            continue
         if approval is not None and approval[1] == title:
             lines.append(msg("has_approval", number=number, title=title))
             continue
@@ -299,8 +315,10 @@ def cmd_approve(args) -> int:
 
 
 def cmd_next(args) -> int:
-    _, comments, lines = next_work_item(load_issues(args.issues))
+    start, comments, lines = next_work_item(load_issues(args.issues))
     write_comments(args.out, comments)
+    if start is not None and args.failed is not None:
+        args.failed.write_text(FAILED, encoding="utf-8")
     for line in lines:
         print(line)
     return cc.PASS
@@ -323,6 +341,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser(CMD_NEXT)
     p.add_argument(f"--{ARG_ISSUES}", type=Path, required=True)
     p.add_argument(f"--{ARG_OUT}", type=Path, required=True, help="the folder of the comments")
+    p.add_argument(f"--{ARG_FAILED}", type=Path, default=None, help="the file of the comment for a start that failed")
     commands = {CMD_COLLECT: cmd_collect, CMD_APPROVE: cmd_approve, CMD_NEXT: cmd_next}
     args = parser.parse_args(argv)
     try:

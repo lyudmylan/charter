@@ -409,7 +409,7 @@ comments with their accounts, and the issues that block it with their state, fro
 the code host. An unknown name ends it with the code 2. `approve` writes the text of each approval. `next`
 decides. Code decides, no model.
 
-The workflow writes two kinds of comments on an issue. Each begins with the marker line, and the reader takes
+The workflow writes its comments on the issue of a work item. Each begins with the marker line, and the reader takes
 a comment as an approval or as a start only when the account of the workflow wrote it and it begins with
 the marker:
 
@@ -425,9 +425,13 @@ Done: <the title>
 Started: the run of this work item
 ```
 
+When the start of the run fails, the workflow writes one more comment, with the marker and the line
+`Not started: the start of the run failed`. The work item is not started then, the job fails, and the next
+decision on the milestone can start it again.
+
 A start by hand writes the approval on each open work item whose newest approval does not hold its title of
-today. A later start of the same milestone approves the titles of that day. A new approval after a start
-makes the work item not started.
+today. A later start of the same milestone approves the titles of that day. A started work item gets no new
+approval: its run works on the line of its approval.
 
 The order: a work item can start when it is open, its title is the "done" line of its newest approval, and
 each issue that blocks it is closed. Of those, the one with the lowest number starts, with a start of the
