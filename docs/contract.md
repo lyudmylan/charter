@@ -387,10 +387,70 @@ Claude Code prints, not a bill. The block is text of the change request, so a pe
 record says what the text says, and the outcome decides nothing. It changes no readiness and no merge.
 Needs the version 0.3.14 of the core.
 
+## The start of a milestone
+
+The plan of a milestone is the milestone of the tracker. The title of each issue is its "done" line: one
+sentence that says what a user can do when the work item is finished. An issue with the label `epic` is no
+work item. No file holds the plan, because a file would hold each work item in a second place.
+
+The workflow `milestone` approves the work items of a milestone and starts them, one at a time. The leader
+starts it by hand with the name of the milestone; on the code host only a person with write access can do
+that. The start is the approval: one action, not two. The workflow always runs from the main branch, and no
+step runs a file of another branch.
+
+```
+charter-milestone collect --repo owner/name --milestone NAME --out issues.json [--closed N]
+charter-milestone approve --issues issues.json --by ACCOUNT --date YYYY-MM-DD --out <folder>
+charter-milestone next    --issues issues.json --out <folder>
+```
+
+`collect` reads the milestone from the code host: each open issue of it, with its title, its labels, its
+comments with their accounts, and the issues that block it with their state, from the "blocked by" links of
+the code host. An unknown name ends it with the code 2. `approve` writes the text of each approval. `next`
+decides. Code decides, no model.
+
+The workflow writes two kinds of comments on an issue. Each begins with the marker line, and the reader takes
+a comment as an approval or as a start only when the account of the workflow wrote it and it begins with
+the marker:
+
+```
+<!-- charter-milestone -->
+Approved by: <the account>
+Date: <the day>
+Done: <the title>
+```
+
+```
+<!-- charter-milestone -->
+Started: the run of this work item
+```
+
+A start by hand writes the approval on each open work item whose newest approval does not hold its title of
+today. A later start of the same milestone approves the titles of that day. A new approval after a start
+makes the work item not started.
+
+The order: a work item can start when it is open, its title is the "done" line of its newest approval, and
+each issue that blocks it is closed. Of those, the one with the lowest number starts, with a start of the
+workflow `run` for its issue and the start comment. While an open work item of the milestone is started, no
+other one starts. So a work item that stops at a limit holds the milestone until a person merges it, closes
+it, or starts its run again. When an issue closes and holds an approval, the workflow runs again for the
+milestone of that issue; the merge of a change request closes its issue.
+
+What waits, and why: the log names each open work item with its state: started, starts now, waits for an
+issue by its number, title changed after the approval, or not approved. For a changed title the workflow
+writes one comment on the issue, with the approved title and the title of today, and it does not start the
+work item. It writes that comment again only when the title changes again.
+
+The variable `CHARTER_RUNS` with the value `off` stops the start of this workflow, as it stops the workflow
+`run`. One group, `charter-milestone`, runs one decision at a time. The workflow uses the token of the
+workflow only: the permission `actions: write` starts the workflow `run`, and the documentation of the code
+host says that such a start starts that workflow.
+
 ## On the code host
 
-Two workflows run on each change request of this repo. They and the collecting script
-`charter/scripts/charter_facts_github.py` are the only parts that are specific to GitHub.
+Two workflows run on each change request of this repo. They, the collecting script
+`charter/scripts/charter_facts_github.py`, and `collect` of `charter/scripts/charter_milestone.py`, which
+uses the reader of that script, are the parts that are specific to GitHub.
 
 | Workflow | Trust | What it does |
 |---|---|---|
@@ -624,7 +684,7 @@ change requests, one line each, for a sample review.
 ## The setup step
 
 `charter-setup` sets a repo up in one command. The plugin `charter` ships it in `bin/`, with
-`charter-update`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, and `charter-review`; Claude Code puts that folder on the path of
+`charter-update`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, and `charter-milestone`; Claude Code puts that folder on the path of
 the shell while the plugin is enabled (the plugin documentation, "Executables"; claude.ai and Cowork do
 not install a plugin with a `bin/` folder, so that way of distribution is not open to Charter). From a
 clone of the Charter repo, the same scripts are `charter/scripts/charter_*.py`.
@@ -634,14 +694,14 @@ charter-setup --repo NAME --source ADDRESS --source-version TAG --leader LOGIN \
               [--quality CMD]... [--product CMD]... [--code-path PATTERN]... [--high-path PATTERN]... [--toolchain FILE]
 ```
 
-It writes `charter.toml`, `AGENTS.md`, `intents/_template.md`, `plans/_template.md`, and the five workflows from
+It writes `charter.toml`, `AGENTS.md`, `intents/_template.md`, `plans/_template.md`, and the six workflows from
 `charter/templates/`; `docs/product.md` and `docs/architecture.md` only when they are missing. It writes
 nothing when one of its files exists, and names the file. At the end it prints the steps that a person
 does by hand: the secrets, the ruleset, the cache command, and the first intent. The flag `--product`
 puts its commands in `checks.product`; without it the contract gets the reason "no product to start yet",
 and the steps by hand name the product test. For the workflow `run`
-they name the label `charter-run`, the variable `CHARTER_RUNS`, and the secret `CHARTER_RUN_TOKEN`; the
-setup step creates nothing on the code host.
+they name the label `charter-run`, the variable `CHARTER_RUNS`, and the secret `CHARTER_RUN_TOKEN`, and
+they say that the leader starts the workflow `milestone` by hand; the setup step creates nothing on the code host.
 
 The written workflows fetch Charter at the tag `charter--v<charter.version>` outside the checkout, and
 run the scripts from there: `tests` with the version of the change request, `verdict` with the version in

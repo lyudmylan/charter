@@ -54,6 +54,25 @@ ANSWER_FACTS = {
 # What an agent of a run wrote for its change request: a line that links the issue, then its text.
 AGENT_LINK, AGENT_TEXT = "Fixes #1", "The sample change."
 AGENT_ATTRIBUTION = "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)"
+# A milestone of three work items, each approved by the account of the workflow: the first can start, the
+# second waits for the first, and the title of the third changed after its approval.
+MILESTONE_WORKFLOW = ".github/workflows/milestone.yml"
+WORKFLOW_ACCOUNT = "github-actions[bot]"
+
+
+def approval(title: str) -> dict:
+    return {"author": WORKFLOW_ACCOUNT,
+            "body": f"<!-- charter-milestone -->\nApproved by: alice\nDate: 2026-11-29\nDone: {title}\n"}
+
+
+MILESTONE = {"milestone": "v1", "issues": [
+    {"number": 1, "title": "A user sees the list", "labels": [], "comments": [approval("A user sees the list")],
+     "blocked_by": []},
+    {"number": 2, "title": "A user sorts the list", "labels": [], "comments": [approval("A user sorts the list")],
+     "blocked_by": [{"number": 1, "state": "open"}]},
+    {"number": 3, "title": "A user prints the list", "labels": [], "comments": [approval("A user saves the list")],
+     "blocked_by": []},
+]}
 
 
 def command(name: str, *args: str, cwd: Path) -> subprocess.CompletedProcess:
@@ -135,6 +154,19 @@ def steps(repo: Path, work: Path) -> bool:
                       + '- Q2: does not hold: "The app prints a line.": no check names it.\n\nHighest open severity: none\n')
     if not step("severity of a report of the reviewer", command("charter-review", "severity", "--report", str(review), cwd=repo), 0,
                 "Highest open severity: medium", absent=("none",)):
+        return False
+    if not step("start of a milestone, the workflow", file(repo / MILESTONE_WORKFLOW), 0, "name: milestone",
+                "group: charter-milestone", "gh workflow run run.yml", absent=("%{",)):
+        return False
+    issues = work / "milestone.json"
+    issues.write_text(json.dumps(MILESTONE))
+    if not step("start of a milestone, the decision", command("charter-milestone", "next", "--issues", str(issues),
+                                                              "--out", str(work / "milestone"), cwd=repo), 0,
+                "#1 starts now: A user sees the list", "#2 waits for #1: A user sorts the list",
+                "#3 title changed after the approval: A user prints the list", "start=1\n"):
+        return False
+    if not step("start of a milestone, the comments", file(work / "milestone" / "3.md"), 0,
+                "Approved title: A user saves the list", "Title of today: A user prints the list"):
         return False
     facts = work / "facts.json"
     facts.write_text(json.dumps(FACTS))
