@@ -111,6 +111,17 @@ def text_of(templates: Path, name: str, toolchain: str) -> str | None:
     return cs.PercentTemplate(path.read_text()).safe_substitute(charter_address=cs.CHARTER_ADDRESS, toolchain=block)
 
 
+def leaves(table: dict, prefix: str = "") -> dict:
+    """Each value of a table that is no table, as `table.key` -> value."""
+    found: dict = {}
+    for key, value in table.items():
+        if isinstance(value, dict):
+            found.update(leaves(value, f"{prefix}{key}{cc.PATH_SEPARATOR}"))
+        else:
+            found[f"{prefix}{key}"] = value
+    return found
+
+
 def fields_of(templates: Path) -> dict:
     """The fields of the contract template, as `table.key` -> value. A placeholder stands for a value of the repo."""
     path = templates / "charter.toml"
@@ -122,16 +133,8 @@ def fields_of(templates: Path) -> dict:
         data = tomllib.loads("\n".join(lines))
     except tomllib.TOMLDecodeError:
         return {}
-    found: dict = {}
-
-    def walk(table: dict, prefix: str) -> None:
-        for key, value in table.items():
-            if isinstance(value, dict):
-                walk(value, f"{prefix}{key}.")
-            elif not key.startswith("placeholder_"):
-                found[f"{prefix}{key}"] = value
-    walk(data, "")
-    return found
+    return {key: value for key, value in leaves(data).items()
+            if not key.split(cc.PATH_SEPARATOR)[-1].startswith("placeholder_")}
 
 
 def schema_fields(templates: Path) -> dict | None:
@@ -217,12 +220,6 @@ def additions(target: Path, new: Path, old: Path | None, old_version: str, contr
                 return False
             table = table[part]
         return True
-    keys: set[str] = set()
-
-    def walk(table: dict, prefix: str) -> None:
-        for name, value in table.items():
-            walk(value, f"{prefix}{name}{cc.PATH_SEPARATOR}") if isinstance(value, dict) else keys.add(f"{prefix}{name}")
-    walk(contract, "")
     old_schema, new_schema = schema_fields(old), schema_fields(new) or {}
     if old_schema is None:
         print(msg("no_old_schema", old=old_version), file=out)
@@ -233,12 +230,14 @@ def additions(target: Path, new: Path, old: Path | None, old_version: str, contr
             print(msg("field", key=key, value=value if value != DUMMY.strip('"') else "a value of the repo"), file=out)
             named.add(key)
             unknown = unknown or (old_schema is not None and cc.match_field(key, old_schema) is None)
-    for key, note in (new_schema.items() if old_schema is not None else ()):
+    if old_schema is not None:
         # A key with a part `*` stands for a row of fields: the repo holds it when one key of its contract matches.
-        if key in old_schema or any(cc.match_field(name, {key: note}) for name in named | keys):
-            continue
-        print(msg("optional_field", key=key, note=f"{note} " if note else ""), file=out)
-        unknown = True
+        keys = named | set(leaves(contract))
+        for key, note in new_schema.items():
+            if key in old_schema or any(cc.match_field(name, {key: note}) for name in keys):
+                continue
+            print(msg("optional_field", key=key, note=f"{note} " if note else ""), file=out)
+            unknown = True
     if unknown:
         print(msg("after_update", old=old_version), file=out)
     instructions = target / str(contract.get("instructions", {}).get("file", cs.INSTRUCTIONS_FILE))

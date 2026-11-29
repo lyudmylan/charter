@@ -1004,9 +1004,10 @@ charter-update [--target DIR] [--check] [--old-templates DIR]
 - A file that holds content of the repo is not changed. In the contract only the version line moves. The
   command names each field that the contract template of the new version adds, and each optional field
   that the schema of the new version adds, with the note of the schema. It names no field that the contract
-  of the repo holds; a key of the schema with a part `*` is held when a key of the contract matches it. It names each paragraph of the rules template of the new version that the rules
-  template of the old version and the rules file of the repo do not hold, with its text. A paragraph is a
-  block of lines between empty lines, and each item of a list is a paragraph of its own.
+  of the repo holds; a key of the schema with a part `*` is held when a key of the contract matches it.
+  It names each paragraph of the rules template of the new version that the rules template of the old
+  version and the rules file of the repo do not hold, with its text. A paragraph is a block of lines
+  between empty lines, and each item of a list is a paragraph of its own.
 - A field that the old version does not know goes into the contract in a change request after the update.
   The verdict of the update runs with the scripts of the old version, and they refuse a field that they do
   not know. The command says so in one line.
