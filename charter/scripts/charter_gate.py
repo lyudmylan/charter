@@ -514,11 +514,14 @@ def unread_line(report: str) -> re.Match | None:
 def unread_paths(value: str) -> list[str]:
     """The paths of the value of the line: an empty list for `none`. The paths are split at commas, and the
     blanks and the marks of code around a path are removed. A `./` at the start of a path is removed, and a
-    path that the line names two times counts one time."""
+    path that the line names two times counts one time. The word `none` is read before that, so `./none` is
+    the path of a file."""
     paths = [part.strip().strip(UNREAD_MARKS).strip() for part in value.split(",")]
+    paths = [path for path in paths if path]
+    if len(paths) == 1 and paths[0].lower() == UNREAD_NONE:
+        return []
     paths = [path[len(UNREAD_HERE):] if path.startswith(UNREAD_HERE) else path for path in paths]
-    paths = list(dict.fromkeys(path for path in paths if path))
-    return [] if len(paths) == 1 and paths[0].lower() == UNREAD_NONE else paths
+    return list(dict.fromkeys(path for path in paths if path))
 
 
 def unread_files(report: str) -> list[str] | None:

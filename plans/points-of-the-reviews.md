@@ -1,6 +1,6 @@
 # Plan: the points that the reviews of the first step left open are corrected (#175)
 
-Intent: `intents/points-of-the-reviews.md`, checks 1 to 12.
+Intent: `intents/points-of-the-reviews.md`, checks 1 to 13.
 The intent, the plan, and the code reach the leader together.
 
 ## Steps
@@ -21,8 +21,7 @@ The intent, the plan, and the code reach the leader together.
 - `.github/workflows/review-intents.yml`, `.github/workflows/review-code.yml`,
   `charter/templates/review-intents.yml`, `charter/templates/review-code.yml`
 - `charter/scripts/charter_milestone.py`, `charter/scripts/charter_review.py`,
-  `charter/scripts/charter_gate.py`, and `charter/scripts/charter_facts_github.py` when the milestone of a
-  linked issue is not among the facts yet
+  `charter/scripts/charter_gate.py`
 - `charter/templates/intent.md`
 - `docs/contract.md`, `intents/small-points-of-a-review.md`, `plans/merge-by-tier.md`
 - `tests/test_points_of_the_reviews.py`, and each older test that pins a line which this change moves
@@ -44,4 +43,5 @@ No test calls the code host, and no test runs an agent.
   of the issue, and the reviewer read it as a reference to a missing file.
 - The document names the account of the default token. A variable of the job for one literal moves three
   expressions in four files and gives no new guard.
-- One point is dropped and four stay in the list of #160; the intent says which, and why.
+- Two points are dropped, and the points from the use at an adopter stay in the list of #160; the intent
+  says which, and why.

@@ -207,7 +207,7 @@ jobs:
       # The report is the final answer of the reviewer. This step posts it, so the reviewer needs no command
       # that writes to the code host. It takes the text from the last marker line that a line `Commit:` follows
       # directly, so that a marker in a sentence before the report is left out; with no such line, from the first
-      # marker on. A sentence before the marker on its line is left out. With no marker it posts nothing, and the
+      # line with a marker on. A sentence before the last marker of the line is left out. With no marker it posts nothing, and the
       # next step fails the run.
       # Code reads the line of the files that the reviewer did not read: a report with no such line is not
       # complete, and it is not posted. A version of Charter without the command posts the report as before.

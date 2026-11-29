@@ -12,7 +12,7 @@ a reason.
 
 - A report with two markers. A reviewer can write the marker, then a sentence, then the marker again and
   the report. The posted text starts at the last marker line that the line `Commit:` follows directly. With
-  no such line it starts at the first marker, as today. This holds for both reviewers.
+  no such line it starts at the first line with a marker, as today. This holds for both reviewers.
 - The file of the "done" lines. It names the planned intent of a linked issue,
   `intents/work-item-<number>.md`, only when that intent is a file of the change. So the intent reviewer
   reads no path of a file that is not there.
@@ -46,16 +46,21 @@ a reason.
 - The point "no check tries that the reviewer of the code reads a file that its earlier report named as
   not read" is dropped. Since 0.3.30 the workflow starts a second read of each such file in the same run,
   and a test holds it.
+- The point on the time between a change request of a planned run and the line `Intent:` of its issue is
+  dropped. In the first planned run at an adopter the reviewers started 7 seconds after the change request
+  opened. They know the planned intent by the number of the issue, so they need no line. The first verdict
+  started 90 seconds after, and it found the plan. No step moves.
 - The login `github-actions[bot]` stays a literal in the expressions of the reviewer workflows. The
   document names it.
-- An answer that makes a check of an intent weaker, and the small points at the limit of the rounds. The
-  leader decides them first.
-- The case for the test set of the intent reviewer, and the time between a change request of a planned run
-  and the line `Intent:` of its issue. They stay in the list of #160.
+- The points of the list of #160 that the use at an adopter showed, and no review: an answer that makes a
+  check of an intent weaker, the small points at the limit of the rounds, and the case for the test set of
+  the intent reviewer. They stay in that list.
 - A scenario of the product test: the change moves no command of `charter/bin` that the product test runs
   in another way; the tests below run the commands.
 
 ## Acceptance checks
+
+Each check proves one sentence of the goal or of the scope.
 
 ## Automatic checks
 
@@ -98,3 +103,7 @@ a reason.
     report itself.
     who: the leader or the session of the adopter, from the comment of the reviewer. Not automatic: it
     needs the code host and the token of the model.
+13. In the list of #160, each of the two dropped points holds its reason, and each corrected point holds
+    the number of this change request.
+    who: the session that opens the change request writes the lines at the merge, and the leader reads the
+    two reasons there. Not automatic: it is a state of the tracker.

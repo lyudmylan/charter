@@ -200,6 +200,9 @@ class Verdict(TierTemp):
                 code, out = self.verdict({**CODE, cg.FACT_CODE_REVIEW_UNREAD: unread})
                 self.assertIn(words, out)
                 self.assertNotIn("1 changed files", out)
+        # The word `none` is read as the reviewer wrote it: `./none` is the path of a file.
+        self.assertEqual(cg.unread_paths("none"), [])
+        self.assertEqual(cg.unread_paths("./none"), ["none"])
 
     def test_a_branch_of_a_run_links_its_issue(self):
         """points-of-the-reviews, check 5: a change request of a branch `run/7` with no block of a run in its text,

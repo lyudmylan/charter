@@ -633,7 +633,7 @@ five commands that read: `git diff`, `git log`, `gh issue view`, `gh issue list`
 reviewer has no command that writes to the code host, and none that reads a file by itself for a flag.
 Its report is its final answer: a step after it takes the text and posts it as a new comment. The text
 starts at the last marker line that a line `Commit:` follows directly, so that a marker in a sentence
-before the report is left out; with no such line, it starts at the first marker. A report is a comment
+before the report is left out; with no such line, it starts at the first line with a marker. A report is a comment
 that the account of the workflow wrote and that begins with the marker: the account of the default token
 of a workflow, `github-actions[bot]`. Each step that reads the reports reads the account too. A second
 list refuses the output file of `git diff` and `git log` and the form of `git diff` with no index, from
