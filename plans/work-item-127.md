@@ -8,6 +8,8 @@ Steps:
 3. Both manifests: version 0.3.37.
 4. `tests/product.py`: the scenario "steps" expects the suffix.
 
+Not changed: `intents/work-item-127.md`, the intent of this item, approved in the Plan phase.
+
 Tests (`tests/test_product.py`):
 - `Verdict.test_the_line_names_the_commands_or_the_reason`: five cases, the suffix and the readiness.
 - `Verdict.test_the_record_holds_the_state_and_the_reason`: the record holds the line with the suffix.
