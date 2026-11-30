@@ -230,9 +230,11 @@ class Workflow(unittest.TestCase):
                 self.assertNotRegex(top, r"(?i)secret|token")
                 self.assertNotRegex(text, r"(?m)^    env:")
                 # The token of a person: in the step that publishes a run, and in the one that publishes an answer.
-                self.assertEqual(text.count("secrets.CHARTER_RUN_TOKEN"), 2)
+                # The step that reads the issue gets only the answer to the question whether it has a value.
+                self.assertEqual(text.count("secrets.CHARTER_RUN_TOKEN"), 3)
                 for step in (PUBLISH_STEP, ANSWER_PUBLISH_STEP):
                     self.assertEqual(step_text(text, step).count("secrets.CHARTER_RUN_TOKEN"), 1)
+                self.assertEqual(step_text(text, READY_STEP).count("${{ secrets.CHARTER_RUN_TOKEN != '' }}"), 1)
                 # The organization source: in the two steps that read the contract with it, and its clone is
                 # gone before the agent starts, because the shell of the agent can read most of the disk. The
                 # job of the decision reads the contract with it too, on a machine of its own.

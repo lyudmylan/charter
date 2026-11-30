@@ -286,7 +286,9 @@ The steps, in this order:
     line and then the text of the agent, without a line of it that only links the same issue and without a
     line that names a tool as the author. The block of the run says that an agent built the change. It uses the secret
     `CHARTER_RUN_TOKEN`, a token that a person creates, because a change request that the token of the
-    workflow opens starts no workflow. Without the secret nothing is published.
+    workflow opens starts no workflow. Without the secret nothing is published. So step 2 also reads whether
+    the secret has a value, and with no value the run ends there as blocked, before an agent works. That
+    step gets the answer to this question, and not the value.
 11. `outcome`, in each case: one comment on the issue with the change request or the reason, and the turns,
     the duration, and the cost that Claude Code reports.
 

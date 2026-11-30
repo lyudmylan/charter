@@ -75,16 +75,23 @@ jobs:
           echo "CHARTER_SCRIPTS=$RUNNER_TEMP/charter/charter/scripts" >> "$GITHUB_ENV"
 
       # The contract of the main branch is copied out before the agent starts: the gate reads the copy.
+      # A run that cannot publish its result stops here, before an agent works. The step gets the answer to
+      # the question whether the secret CHARTER_RUN_TOKEN has a value, and not the value.
       - name: Read the issue and decide whether it is ready
         id: ready
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_TOKEN_SET: ${{ secrets.CHARTER_RUN_TOKEN != '' }}
           ISSUE: ${{ needs.decide.outputs.issue || inputs.issue || github.event.issue.number }}
           CHANGE_REQUEST: ${{ needs.decide.outputs.number }}
           ANSWER_COMMIT: ${{ needs.decide.outputs.commit }}
         run: |
           RUN="$RUNNER_TEMP/run"
           mkdir -p "$RUN"
+          if [ "${RUN_TOKEN_SET:-}" != "true" ]; then
+            echo "the secret CHARTER_RUN_TOKEN has no value, so no agent starts and nothing is published" | tee "$RUN/reason"
+            exit 1
+          fi
           cp charter.toml "$RUN/charter.toml"
           gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json number,title,body,state > "$RUN/issue.json"
           if ! python3 "$CHARTER_SCRIPTS/charter_run.py" ready --issue "$RUN/issue.json" --root . > "$RUN/ready.txt"; then
