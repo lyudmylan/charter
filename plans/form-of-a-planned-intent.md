@@ -17,6 +17,7 @@ The intent, the plan, and the code reach the leader together.
 - `docs/contract.md`
 - `tests/test_planned_form.py`
 - `tests/test_planner.py`, `tests/test_first_runs.py`, `tests/product.py`: the samples and the reason
+- `tests/test_points_of_the_reviews.py`: one line reads the form of the template with the new reader
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`
 - `intents/form-of-a-planned-intent.md`, `plans/form-of-a-planned-intent.md`
 

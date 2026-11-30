@@ -126,8 +126,6 @@ INTENT_LINE_FORM = "Intent: {path}"
 ROLE_DEVELOPER, ROLE_PLANNER = "developer", "planner"
 OUT_PLANNER = "planner"
 # The intent of the planner holds these two lines of the template at least.
-GOAL_LINE = re.compile(r"^## Goal[ \t]*$", re.MULTILINE)
-CHECKS_LINE = re.compile(r"^## Acceptance checks[ \t]*$", re.MULTILINE)
 GOAL_HEADING, CHECKS_HEADING = "## Goal", "## Acceptance checks"
 # The headings of the template of an intent. A whole intent of a planner holds each one, on a line of its own:
 # the reviewers and the tests of a repo read the checks under them.
