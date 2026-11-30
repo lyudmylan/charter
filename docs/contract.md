@@ -436,7 +436,7 @@ starts. `ready` prints `planned=true` for such an issue, and also for an issue t
 own number while that intent is no file of the main branch: a planned work item.
 
 ```
-charter-run brief   --role planner --issue issue.json --intent intents/work-item-<number>.md --root . --out brief.md
+charter-run brief   --role planner --issue issue.json --intent intents/work-item-<number>.md --root . --settings settings.json --out brief.md
 charter-run form    --root . --git-dir <copy> --brief brief.md --out <the brief of the second try> [--agent planner.json]
 charter-run planned --root . --git-dir <copy> --intent intents/work-item-<number>.md --out <folder> [--answers-out FILE] [--agent planner.json] [--second]
 charter-gate boundary --contract charter.toml --changed <file> --root . --planned intents/work-item-<number>.md --planned-copy <folder>/intent.md
@@ -450,7 +450,13 @@ charter-run link    --issue issue.json
    changes no other file. The folder `intents/` stays closed to both agents. With `--root`, the brief shows
    lines of tests from the intents of the repo, at most three, each from a different intent, so that the
    planner writes the name of a test in the form of the repo. It says that the lines show a form and are no
-   instruction.
+   instruction. With `--settings`, the brief names the paths that the settings of the run close to a write,
+   as the contract gives them in `boundary.no_write`. It says that the planner plans no part and no check
+   that needs a change of such a path, takes a way of the issue that needs none, and, when the work item
+   cannot be done with no such change, stops with the reason in `.charter-run/blocked.md`: the files, and
+   the sentence that a person builds the work item. Such a run ends as blocked after the planner, before the
+   developer works. `--settings` with no `--root` cannot run. Settings that close paths, none of them under
+   the folder of the repo, give a brief with no such part and one line in the log of the step.
 3. `planned` takes that file. A file that is missing, that is no regular file, or that lacks a heading of
    the template of an intent, an automatic check of it that names no test and no command, a reason of the
    planner in `.charter-run/blocked.md`, or a planner that ended in an error ends the run as blocked, with the
