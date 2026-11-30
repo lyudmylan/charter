@@ -128,7 +128,7 @@ The facts file:
   "review_reports": ["medium", "low"],
   "review_rounds": 2,
   "review_highest_severity": "low",
-  "intents": [{"path": "intents/app.md", "plan": true, "removed": false}]
+  "intents": [{"path": "intents/app.md", "plan": true, "plan_path": "plans/app.md", "removed": false}]
 }
 ```
 
@@ -139,7 +139,9 @@ counts the round from `review_reports`; a facts file without it, from an older c
 in `review_rounds`. The field
 `intents` lists the intents that the linked issues name with a line `Intent: intents/<part>.md`, and
 whether the plan `plans/<part>.md` of each exists at the head commit. A plan at the old place,
-`intents/<part>.plan.md`, counts too. The linked issues are those that the text of the change request
+`intents/<part>.plan.md`, counts too. An entry may hold `plan_path`, the path of the plan that the collector
+found (the new place first, then the old one); the verdict prints it in the line of the plan, and an entry
+with no `plan_path` prints `plans/<part>.md`. The linked issues are those that the text of the change request
 closes with a keyword or names with `Part of #N`; an issue that the text only mentions is not linked, so
 the verdict does not ask for its plan.
 

@@ -260,17 +260,29 @@ class PlanPlace(unittest.TestCase):
     def test_the_plan_is_found_in_the_plans_folder(self):
         """plan-tier, check 2."""
         self.assertEqual(self.facts("plans/app.md"),
-                         [{cg.INTENT_PATH: "intents/app.md", cg.INTENT_PLAN: True, cg.INTENT_REMOVED: False}])
+                         [{cg.INTENT_PATH: "intents/app.md", cg.INTENT_PLAN: True, cg.INTENT_REMOVED: False,
+                           cg.INTENT_PLAN_PATH: "plans/app.md"}])
 
     def test_a_plan_at_the_old_place_still_counts(self):
         """plan-tier, check 2."""
         self.assertEqual(self.facts("intents/app.plan.md"),
-                         [{cg.INTENT_PATH: "intents/app.md", cg.INTENT_PLAN: True, cg.INTENT_REMOVED: False}])
+                         [{cg.INTENT_PATH: "intents/app.md", cg.INTENT_PLAN: True, cg.INTENT_REMOVED: False,
+                           cg.INTENT_PLAN_PATH: "intents/app.plan.md"}])
 
     def test_a_plan_at_neither_place_is_missing(self):
         """plan-tier, check 2."""
         self.assertEqual(self.facts("intents/app.md", "plans/other.md"),
                          [{cg.INTENT_PATH: "intents/app.md", cg.INTENT_PLAN: False, cg.INTENT_REMOVED: False}])
+
+    def test_the_collector_records_the_path_of_the_plan_that_it_found(self):
+        """Work item 132, check 1: the new place first, then the old one; no path when neither exists."""
+        def path_of(*files: str) -> object:
+            entry = self.facts(*files)[0]
+            return entry[cg.INTENT_PLAN], entry.get(cg.INTENT_PLAN_PATH)
+        self.assertEqual(path_of("plans/app.md"), (True, "plans/app.md"))
+        self.assertEqual(path_of("intents/app.plan.md"), (True, "intents/app.plan.md"))
+        self.assertEqual(path_of("plans/app.md", "intents/app.plan.md"), (True, "plans/app.md"))
+        self.assertEqual(path_of("intents/app.md"), (False, None))
 
 
 class CodeReview(unittest.TestCase):

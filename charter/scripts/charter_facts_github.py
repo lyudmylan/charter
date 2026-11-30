@@ -428,7 +428,7 @@ def branch_facts(pr: dict) -> dict:
 
 def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unresolved: int,
                 checks: dict[str, str | None], review: list[str | None] | None = None,
-                plans: dict[str, bool] | None = None, removed: set[str] | None = None,
+                plans: dict[str, bool | str | None] | None = None, removed: set[str] | None = None,
                 code_review: list[str | None] | None = None, code_commit: str | None = None,
                 head: str | None = None, review_commit: str | None = None,
                 answered: list[str] | None = None, small: bool | None = None, unread: list[str] | None = None,
@@ -437,7 +437,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
     facts are written only when the caller named a reviewer workflow: `review` holds the severity line of each
     report, oldest first; the round count and the newest severity come from it; `review_commit` is the line
     `Commit:` of the newest report. `plans` says, for each intent that
-    a linked issue names, whether its plan exists at the commit; `removed` holds the paths that the change
+    a linked issue names, the path of its plan at the commit (a string), or whether it exists (a boolean); `removed` holds the paths that the change
     request removes or renames away, and an intent among them is marked, so that the gate asks no plan for it.
     The facts of the code review are written only when the caller named the reviewer of the code: `code_review`
     holds the severity line of each of its reports, oldest first, and `code_commit` the commit of the newest;
@@ -468,8 +468,9 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
         cg.FACT_FALSE_FAILURES: false_failures(text),
         cg.FACT_DROPPED_FINDINGS: finding_lines(text)[0],
         cg.FACT_FALSE_FINDINGS: finding_lines(text)[1],
-        cg.FACT_INTENTS: [{cg.INTENT_PATH: path, cg.INTENT_PLAN: bool(exists), cg.INTENT_REMOVED: path in (removed or set())}
-                          for path, exists in (plans or {}).items()],
+        cg.FACT_INTENTS: [{cg.INTENT_PATH: path, cg.INTENT_PLAN: bool(found), cg.INTENT_REMOVED: path in (removed or set()),
+                           **({cg.INTENT_PLAN_PATH: found} if isinstance(found, str) and found else {})}
+                          for path, found in (plans or {}).items()],
         cg.FACT_HEAD_COMMIT: head,
         **loop,
         **code,
@@ -591,9 +592,9 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
             code_commit = report_commit(comments, author, CODE_REVIEW_MARKER)
             unread = code_review_unread(comments, author)
     approvals = {k: issue_approval(github, repo, k) for k, issue in issues.items() if issue is not None and ISSUE_IS_PR not in issue}
-    # The plan exists at `plans/<part>.md`, or at the old place `intents/<part>.plan.md`.
-    plans = {intent: any(github.get(f"/repos/{repo}/contents/{place(intent)}?ref={commit}", optional=True) is not None
-                         for place in (cg.plan_of, cg.old_plan_of))
+    # The plan exists at `plans/<part>.md`, or at the old place `intents/<part>.plan.md`; the first place found is recorded.
+    plans = {intent: next((found for found in (place(intent) for place in (cg.plan_of, cg.old_plan_of))
+                           if github.get(f"/repos/{repo}/contents/{found}?ref={commit}", optional=True) is not None), None)
              for intent in intent_paths(issues)}
     return build_facts(pr, files, issues, unresolved, checks, review, plans, removed_paths(files),
                        code_review, code_commit, commit, review_commit, answered, small, unread, approvals)

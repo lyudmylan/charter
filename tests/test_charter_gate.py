@@ -420,6 +420,24 @@ class PlanPlace(Temp):
         self.assertEqual(code, cc.FAIL)
         self.assertIn("plan: `plans/app.md` is missing. A plan at the old place, `intents/app.plan.md`, counts too.", out)
 
+    def verdict_out(self, intent: dict) -> tuple[int, str]:
+        with_flag = self.dir / "repo-with-plan-flag.toml"
+        with_flag.write_text(REPO.read_text() + f"\n[build]\n{cg.FIELD_PLAN_BEFORE_CODE.split('.')[1]} = true\n")
+        args = [f"--{cc.ARG_CONTRACT}", str(with_flag), f"--{cc.ARG_SOURCE}", str(ORG)]
+        return run(cg.CMD_VERDICT, f"--{cg.ARG_FACTS}", str(self.facts(**{cg.FACT_INTENTS: [intent]})), *args)
+
+    def test_the_verdict_names_the_place_of_the_plan(self):
+        """Work item 132, check 2."""
+        for found in ("plans/app.md", "intents/app.plan.md"):
+            _, out = self.verdict_out({cg.INTENT_PATH: "intents/app.md", cg.INTENT_PLAN: True, cg.INTENT_PLAN_PATH: found})
+            self.assertIn(f"plan: {found} exists", out)
+
+    def test_a_fact_with_no_path_of_the_plan_still_reads(self):
+        """Work item 132, check 3."""
+        code, out = self.verdict_out({cg.INTENT_PATH: "intents/app.md", cg.INTENT_PLAN: True})
+        self.assertIn("plan: plans/app.md exists", out)
+        self.assertNotIn("plan: `", out)
+
     def test_a_change_with_its_plan_takes_the_tier_of_its_code(self):
         """plan-tier, check 3: the tiers of the contract that the setup step writes."""
         with contextlib.redirect_stdout(io.StringIO()):

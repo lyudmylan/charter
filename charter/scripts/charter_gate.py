@@ -90,7 +90,7 @@ FACT_FALSE_FINDINGS = "false_findings"       # optional: ["reason"], the finding
 FACT_REVIEW_ROUNDS = "review_rounds"         # optional: whole number, the number of the reports of the reviewer; an older collector counted its runs
 FACT_REVIEW_REPORTS = "review_reports"       # optional: [severity or null], the severity line of each report, oldest first
 FACT_REVIEW_SEVERITY = "review_highest_severity"   # optional: the last reported severity, or null before the first report
-FACT_INTENTS = "intents"                     # optional: [{"path": "intents/x.md", "plan": true, "removed": false}], from the linked issues
+FACT_INTENTS = "intents"                     # optional: [{"path": "intents/x.md", "plan": true, "plan_path": "plans/x.md", "removed": false}], from the linked issues; plan_path is optional
 FACT_CODE_REVIEW_REPORTS = "code_review_reports"   # optional: [severity or null], each report of the reviewer of the code, oldest first
 FACT_CODE_REVIEW_COMMIT = "code_review_commit"     # optional: the line `Commit:` of the newest report of the code review, or null
 FACT_HEAD_COMMIT = "head_commit"                   # optional: the commit that the facts describe
@@ -108,6 +108,7 @@ ISSUE_LABELS, ISSUE_APPROVED, ISSUE_APPROVED_TIER = "labels", "approved", "appro
 DETAIL_PATH, DETAIL_STATUS, DETAIL_PREVIOUS, DETAIL_DELETED = "path", "status", "previous_path", "deleted_lines"
 STATUS_ADDED, STATUS_MODIFIED, STATUS_REMOVED, STATUS_RENAMED = "added", "modified", "removed", "renamed"
 INTENT_PATH, INTENT_PLAN, INTENT_REMOVED = "path", "plan", "removed"   # removed: the change request removes or renames the intent away
+INTENT_PLAN_PATH = "plan_path"               # optional: the path of the plan that the collector found, at the new or the old place
 STATE_OPEN = "open"
 CHECK_PASS = "pass"
 CHECK_PRODUCT = "product"                   # the check of the job `product` of the workflow `tests`
@@ -466,7 +467,8 @@ def _is_run(value: object) -> bool:
 
 def _is_intent(value: object) -> bool:
     return (isinstance(value, dict) and isinstance(value.get(INTENT_PATH), str)
-            and isinstance(value.get(INTENT_PLAN), bool) and isinstance(value.get(INTENT_REMOVED, False), bool))
+            and isinstance(value.get(INTENT_PLAN), bool) and isinstance(value.get(INTENT_REMOVED, False), bool)
+            and (value.get(INTENT_PLAN_PATH) is None or isinstance(value.get(INTENT_PLAN_PATH), str)))
 
 
 def plan_of(intent: str) -> str:
@@ -1101,7 +1103,7 @@ def gate_plan(facts: dict, e: cc.Effective) -> GateResult | None:
     removed = [i[INTENT_PATH] for i in intents if i.get(INTENT_REMOVED)]
     kept = [i for i in intents if not i.get(INTENT_REMOVED)]
     missing = [i[INTENT_PATH] for i in kept if not i[INTENT_PLAN]]
-    present = [plan_of(i[INTENT_PATH]) for i in kept if i[INTENT_PLAN]]
+    present = [i.get(INTENT_PLAN_PATH) or plan_of(i[INTENT_PATH]) for i in kept if i[INTENT_PLAN]]
     return GateResult(CMD_PLAN, not missing,
                       [msg("plan_missing", plan=plan_of(i), old=old_plan_of(i)) for i in missing]
                       + [msg("plan_ok", plan=p) for p in present]
