@@ -435,6 +435,8 @@ class PlanPlace(Temp):
     def test_a_fact_with_no_path_of_the_plan_still_reads(self):
         """Work item 132, check 3."""
         code, out = self.verdict_out({cg.INTENT_PATH: "intents/app.md", cg.INTENT_PLAN: True})
+        self.assertNotIn("plan: `", out)
+        self.assertNotEqual(code, cc.FAIL, out)
         self.assertIn("plan: plans/app.md exists", out)
         self.assertNotIn("plan: `", out)
 
