@@ -93,7 +93,7 @@ MERGE_FACTS = {
     "changed_details": [{"path": path, "status": status, "previous_path": None, "deleted_lines": 0}
                         for path, status in ((APP, "modified"), ("docs/product.md", "modified"), (PLANNED_INTENT, "added"),
                                              ("plans/work-item-1.md", "added"))],
-    "intents": [{"path": PLANNED_INTENT, "plan": True, "removed": False}],
+    "intents": [{"path": PLANNED_INTENT, "plan": True, "plan_path": "plans/work-item-1.md", "removed": False}],
     "head_commit": HEAD,
     "code_review_reports": ["low"],
     "code_review_commit": HEAD,
@@ -395,7 +395,7 @@ def merge_by_tier(repo: Path, work: Path) -> bool:
     verdict = ["verdict", "--facts", str(facts), "--contract", str(contract), *SOURCE]
     facts.write_text(json.dumps(MERGE_FACTS))
     if not step("merge by tier, the verdict merges", command("charter-gate", *verdict, cwd=repo), 0,
-                "tier low:", "merge: the verdict merges", absent=("not ready", "merge: a person merges")):
+                "tier low:", "plan: plans/work-item-1.md exists", "merge: the verdict merges", absent=("not ready", "merge: a person merges")):
         return False
     facts.write_text(json.dumps({**MERGE_FACTS, "linked_issues": [{**MERGE_ISSUE, "labels": ["tier:high"]}]}))
     return step("merge by tier, the label of the leader", command("charter-gate", *verdict, cwd=repo), 0,
