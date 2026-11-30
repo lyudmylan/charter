@@ -65,6 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import charter_check as cc  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_milestone as cm  # noqa: E402
+import charter_run as cr  # noqa: E402
 
 # The closed list: the number of a question and its severity. The skill holds the text of each question,
 # and a test holds the two together.
@@ -94,10 +95,8 @@ SEVERITY_LINE = re.compile(r"^Highest open severity:.*$", re.IGNORECASE | re.MUL
 SEVERITY_FORM = "Highest open severity: {severity}"
 
 # The checks of an intent, in the form of the template.
-AUTOMATIC, MANUAL = re.compile(r"^#{1,6}\s*Automatic checks\b", re.I | re.M), re.compile(r"^#{1,6}\s*Manual checks\b", re.I | re.M)
-CHECK_LINE = re.compile(r"^(\d+)\. ")
-# The name of a proof: the word, then a value in marks of code, a place to fill in, or a path.
-NAMES_A_PROOF = re.compile(r"(?:^|\s)(?:test|command):\s*(?:[`<]|\S*[/.]\S)", re.MULTILINE)
+# The script of the run holds the rule: it reads the checks of the intent of a planner with it.
+AUTOMATIC, MANUAL, CHECK_LINE, NAMES_A_PROOF = cr.AUTOMATIC, cr.MANUAL, cr.CHECK_LINE, cr.NAMES_A_PROOF
 TEST_FILE = re.compile(r"\btest:\s*`?([^\s`:]+)")
 # A mark of a sentence after the path, as in `test: tests/a.py, the case "x"`, is no part of the path.
 AFTER_A_PATH = ",;."
@@ -192,21 +191,7 @@ def expected_intents(base: str, root: Path) -> list[str]:
     return sorted(intents)
 
 
-def check_blocks(text: str) -> list[tuple[str, str]] | None:
-    """The numbered checks of the part "Automatic checks", each with its lines; None when the intent has no such part."""
-    start = AUTOMATIC.search(text)
-    if not start:
-        return None
-    part = text[start.end():]
-    end = MANUAL.search(part)
-    blocks: list[tuple[str, str]] = []
-    for line in (part[:end.start()] if end else part).splitlines():
-        number = CHECK_LINE.match(line)
-        if number:
-            blocks.append((number.group(1), line))
-        elif blocks:
-            blocks[-1] = (blocks[-1][0], blocks[-1][1] + "\n" + line)
-    return blocks
+check_blocks = cr.check_blocks
 
 
 def check_numbers(intent: str, root: Path) -> set[int]:

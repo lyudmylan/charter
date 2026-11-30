@@ -430,8 +430,9 @@ starts. `ready` prints `planned=true` for such an issue, and also for an issue t
 own number while that intent is no file of the main branch: a planned work item.
 
 ```
-charter-run brief   --role planner --issue issue.json --intent intents/work-item-<number>.md --out brief.md
-charter-run planned --root . --git-dir <copy> --intent intents/work-item-<number>.md --out <folder> [--answers-out FILE] [--agent planner.json]
+charter-run brief   --role planner --issue issue.json --intent intents/work-item-<number>.md --root . --out brief.md
+charter-run form    --root . --git-dir <copy> --brief brief.md --out <the brief of the second try> [--agent planner.json]
+charter-run planned --root . --git-dir <copy> --intent intents/work-item-<number>.md --out <folder> [--answers-out FILE] [--agent planner.json] [--second]
 charter-gate boundary --contract charter.toml --changed <file> --root . --planned intents/work-item-<number>.md --planned-copy <folder>/intent.md
 charter-run text    --number <number> --request change-request.md --issue issue.json --planned
 charter-run link    --issue issue.json
@@ -440,10 +441,14 @@ charter-run link    --issue issue.json
 1. The step that opens the branch of the run makes the copy of `.git` once, before the first agent.
 2. The planner reads the instruction file, the product document, the template of an intent, and one or two
    older intents. It writes the intent to one file of the folder of the run, `.charter-run/intent.md`, and
-   changes no other file. The folder `intents/` stays closed to both agents.
+   changes no other file. The folder `intents/` stays closed to both agents. With `--root`, the brief shows
+   lines of tests from the intents of the repo, at most three, each from a different intent, so that the
+   planner writes the name of a test in the form of the repo.
 3. `planned` takes that file. A file that is missing, that is no regular file, or that lacks a heading of
-   the template of an intent, a reason of the planner in `.charter-run/blocked.md`, or a
-   planner that ended in an error ends the run as blocked, with the reason. The headings are `## Goal`,
+   the template of an intent, an automatic check of it that names no test and no command, a reason of the
+   planner in `.charter-run/blocked.md`, or a planner that ended in an error ends the run as blocked, with the
+   reason. A missing heading and such a check are the two faults of form; the reviewer of intents reads the
+   checks with the same rule. The headings are `## Goal`,
    `## In scope`, `## Out of scope`, `## Acceptance checks`, `## Automatic checks`, and `## Manual checks`,
    each on a line of its own; the brief of the planner names them, and the reason names each one that the
    file lacks. So a run with such an intent stops before the developer works. The script puts the folder back
@@ -463,7 +468,16 @@ charter-run link    --issue issue.json
    `Intent: intents/work-item-<number>.md` at the end of the text of the issue, after one blank line, so that
    the verdict and the reviewers find the intent. It changes no other character of the issue.
 8. The block of the run and the outcome count both agents: each of the turns, the duration, and the cost is
-   the sum over the results of the planner and of the developer.
+   the sum over the results of the planner and of the developer, and of the second try of the planner.
+
+The second try of the planner: in a first run, `form` reads the file of the planner before `planned`. When
+the planner ended well, gave no reason of a stop, and wrote a regular file with a fault of form, the command
+prints `again=true`. It puts the folder back as `planned` does and puts the file of the planner back as the
+one file of `.charter-run/`. It writes the brief of the second try: the fault, as a sentence of the script
+with no word of the planner, and then the brief of the first try. The planner works one more time, under the
+same settings, and `planned` takes its file with `--second`. A fault of form after the second try ends the
+run as blocked, before the developer works, and the reason says that the planner worked two times. In each
+other case `form` prints `again=false` and changes nothing. An answer has no second try.
 
 An answer on a planned work item: when the newest report of the reviewer of intents is at the threshold or
 above, or has no severity line, the planner answers first. Its brief holds the intent path, that one report,
