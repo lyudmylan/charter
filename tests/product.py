@@ -63,6 +63,8 @@ PLANNED_INTENT = "intents/work-item-1.md"
 PLANNER_TEXT = ("# Intent: the list\n\n## Goal\n\nA user sees the list.\n\n## In scope\n\n- The list.\n\n"
                 "## Out of scope\n\nNothing.\n\n## Acceptance checks\n\n## Automatic checks\n\n"
                 f"1. The app prints the list.\n   command: `{PRODUCT_COMMAND}`\n\n## Manual checks\n\nNone.\n")
+# The same intent with a fault of form: its one automatic check names no test and no command.
+PLANNER_FAULT = PLANNER_TEXT.replace(f"\n   command: `{PRODUCT_COMMAND}`", "")
 GIT_USER = ["-c", "user.name=product", "-c", "user.email=product@example.invalid"]
 # The "done" line: an intent of a change, and the file of the lines that `charter-milestone done` writes.
 DONE_INTENT = "intents/app.md"
@@ -232,8 +234,9 @@ def steps(repo: Path, work: Path) -> bool:
 
 
 def planned_run(repo: Path, work: Path) -> bool:
-    """The scenario "planned run": an issue with no intent is ready as a planned run, the script puts the file of
-    a planner at its path and puts the rest of the folder back, and the gate `boundary` passes that file and
+    """The scenario "planned run": an issue with no intent is ready as a planned run, a file of the planner with
+    a fault of form starts a second try and the corrected file starts none, the script puts the file of a
+    planner at its path and puts the rest of the folder back, and the gate `boundary` passes that file and
     fails a changed one."""
     issue = work / "planned-issue.json"
     issue.write_text(json.dumps(PLANNED_ISSUE))
@@ -243,9 +246,26 @@ def planned_run(repo: Path, work: Path) -> bool:
     for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
         subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
     shutil.copytree(repo / ".git", work / "git", symlinks=True)
+    brief, again = work / "planner-brief.md", work / "planner-again-brief.md"
+    if not step("planned run, the brief of the planner", command(
+            "charter-run", "brief", "--role", "planner", "--issue", str(issue), "--intent", PLANNED_INTENT, "--root", ".",
+            "--out", str(brief), cwd=repo), 0, "planner=true"):
+        return False
+    form = ["form", "--root", ".", "--git-dir", str(work / "git"), "--brief", str(brief), "--out", str(again)]
     (repo / APP).write_text("a change of the planner\n")
     (repo / ".charter-run").mkdir()
+    (repo / ".charter-run" / "intent.md").write_text(PLANNER_FAULT)
+    if not step("planned run, a fault of form starts a second try", command("charter-run", *form, cwd=repo), 0, "again=true"):
+        return False
+    if not step("planned run, the brief of the second try names the fault", file(again), 0,
+                "the intent of the planner names no test and no command in check 1", "You write the intent of one work item"):
+        return False
+    if not step("planned run, the folder is back before the second try", file(repo / APP), 0, APP_TEXT):
+        return False
+    (repo / APP).write_text("a change of the planner\n")
     (repo / ".charter-run" / "intent.md").write_text(PLANNER_TEXT)
+    if not step("planned run, the corrected file starts no second try", command("charter-run", *form, cwd=repo), 0, "again=false"):
+        return False
     if not step("planned run, the intent of the planner", command(
             "charter-run", "planned", "--root", ".", "--git-dir", str(work / "git"), "--intent", PLANNED_INTENT,
             "--out", str(work / "planned"), cwd=repo), 0, f"the intent of the planner is at {PLANNED_INTENT}"):

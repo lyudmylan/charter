@@ -43,6 +43,8 @@ BRIEF_STEP, AGENT_STEP, RESULT_STEP = "Write the brief", "Run the agent", "Take 
 # planner-writes-the-intent: the step that opens the branch before the first agent, and the steps of the planner.
 BRANCH_STEP, PLANNER_BRIEF_STEP = "Open the branch of the run", "Write the brief of the planner"
 PLANNER_STEP, PLANNED_STEP = "Run the planner", "Take the intent of the planner"
+# second-try-of-the-planner: the step that reads the form of the intent, and the second try of the planner.
+FORM_STEP, AGAIN_STEP = "Read the form of the intent of the planner", "Run the planner again"
 GATE_STEP, PUBLISH_STEP, OUTCOME_STEP = ("Check the result against the boundary", "Publish the change request",
                                          "Write the outcome on the issue")
 # answer-findings: the step that publishes an answer, and the steps of the job that decides on one.
@@ -53,7 +55,7 @@ DECIDE_MAIN_STEP, FIND_STEP, DECIDE_STEP = ("Take the main branch, for the decis
                                             "Decide whether an answer starts")
 FOR_THE_DECISION = ", for the decision"
 ORDER = ["Take the main branch", None, READY_STEP, INSTALL_STEP, SETTINGS_STEP, BRANCH_STEP, PLANNER_BRIEF_STEP,
-         PLANNER_STEP, PLANNED_STEP, BRIEF_STEP, AGENT_STEP,
+         PLANNER_STEP, FORM_STEP, AGAIN_STEP, PLANNED_STEP, BRIEF_STEP, AGENT_STEP,
          RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, MOVE_STEP, OUTCOME_STEP,
          DECIDE_MAIN_STEP, FOR_THE_DECISION, FIND_STEP, DECIDE_STEP]
 AFTER_AGENT = [RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, MOVE_STEP, OUTCOME_STEP]
@@ -199,9 +201,10 @@ class Workflow(unittest.TestCase):
                 self.assertLess(end, lines.index(f"      - name: {INSTALL_STEP}"))
                 for step in (RESULT_STEP, GATE_STEP):
                     self.assertIsNone(if_of(step_text(text, step)), step)
-                self.assertEqual(text.count("continue-on-error"), 2)
+                self.assertEqual(text.count("continue-on-error"), 3)
                 self.assertIn("continue-on-error: true", step_text(text, AGENT_STEP))
                 self.assertIn("continue-on-error: true", step_text(text, PLANNER_STEP))
+                self.assertIn("continue-on-error: true", step_text(text, AGAIN_STEP))
                 self.assertIn("        id: result\n", step_text(text, RESULT_STEP))
                 self.assertIn("        id: gate\n", step_text(text, GATE_STEP))
                 publish_if = if_of(step_text(text, PUBLISH_STEP))
