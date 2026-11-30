@@ -23,6 +23,11 @@ Commands:
 
 The token comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
 
+A read that GitHub answers with a server error, a status of 500 or above, is asked again: three tries, with
+a pause of two seconds between them. When each try fails, the message says that the code host gave a server
+error and that this is no verdict on the change request. An error of the request itself, a status of 400 to
+499, is tried one time. So is a write: a second try could write two times.
+
 Exit codes: 0 done, 2 the collection could not run. The message names the cause.
 """
 
@@ -33,6 +38,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -53,6 +59,9 @@ USER_AGENT = "charter-facts"
 PAGE_SIZE = 100
 RECORD_PAGES = 3   # closed change requests examined for the list of records
 HTTP_NOT_FOUND = 404
+# A server error of the code host: a read is asked again, with a pause between the tries.
+HTTP_SERVER_ERROR = 500
+TRIES, PAUSE_SECONDS = 3, 2.0
 OUTPUT_NUMBER, OUTPUT_SHA = "number", "sha"
 
 GRAPHQL_THREADS = """
@@ -131,6 +140,8 @@ MSG = {
     "bad_check": "a check must be name=result: {check}",
     "no_pr_for_sha": "no open change request has the head commit {sha}",
     "http": "GitHub answered {code} for {url}: {detail}",
+    "http_server": ("the code host gave a server error: GitHub answered {code} for {url} in each of {tries} tries. "
+                    "This is no verdict on the change request; start the workflow again. {detail}"),
     "network": "GitHub is not reachable: {url}: {error}",
     "graphql": "GitHub answered errors for the review threads: {errors}",
     "record_done": "record {action} on change request {number}",
@@ -491,7 +502,10 @@ class GitHub:
     def __init__(self, token: str):
         self.token = token
 
-    def _request(self, url: str, data: dict | None = None, optional: bool = False, method: str | None = None) -> object:
+    def _request(self, url: str, data: dict | None = None, optional: bool = False, method: str | None = None,
+                 again: bool = True) -> object:
+        """One request. A read that the code host answers with a server error is asked again, TRIES times in all;
+        a write, `again=False`, is tried one time, because a second try could write two times."""
         body = json.dumps(data).encode() if data is not None else None
         request = urllib.request.Request(url, data=body, method=method, headers={
             "Authorization": f"Bearer {self.token}",
@@ -500,21 +514,29 @@ class GitHub:
             "User-Agent": USER_AGENT,
             "Content-Type": "application/json",
         })
-        try:
-            with urllib.request.urlopen(request) as response:
-                return json.load(response)
-        except urllib.error.HTTPError as e:
-            if optional and e.code == HTTP_NOT_FOUND:
-                return None
-            raise cc.CannotRun(msg("http", code=e.code, url=url, detail=e.read().decode(errors="replace")[:200]))
-        except urllib.error.URLError as e:
-            raise cc.CannotRun(msg("network", url=url, error=e.reason))
+        tries = TRIES if again else 1
+        for attempt in range(1, tries + 1):
+            try:
+                with urllib.request.urlopen(request) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as e:
+                if optional and e.code == HTTP_NOT_FOUND:
+                    return None
+                detail = e.read().decode(errors="replace")[:200]
+                if e.code < HTTP_SERVER_ERROR or not again:
+                    raise cc.CannotRun(msg("http", code=e.code, url=url, detail=detail))
+                if attempt == tries:
+                    # One line: the workflow gives the first line of the message to the title of the check.
+                    raise cc.CannotRun(msg("http_server", code=e.code, url=url, tries=tries, detail=" ".join(detail.split())))
+                time.sleep(PAUSE_SECONDS)
+            except urllib.error.URLError as e:
+                raise cc.CannotRun(msg("network", url=url, error=e.reason))
 
     def get(self, path: str, optional: bool = False) -> object:
         return self._request(f"{API}{path}", optional=optional)
 
     def send(self, path: str, data: dict, method: str) -> object:
-        return self._request(f"{API}{path}", data=data, method=method)
+        return self._request(f"{API}{path}", data=data, method=method, again=False)
 
     def pages(self, path: str) -> list:
         items: list = []

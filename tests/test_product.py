@@ -190,7 +190,7 @@ class Workflows(Temp):
         for folder in (TEMPLATES, WORKFLOWS):
             with self.subTest(folder=folder.name):
                 text = (folder / "verdict.yml").read_text()
-                self.assertIn(f"          --check-run tests\n          --check-run {cg.CHECK_PRODUCT}\n", text)
+                self.assertIn(f"            --check-run tests \\\n            --check-run {cg.CHECK_PRODUCT} \\\n", text)
 
 
 class Verdict(Temp):
