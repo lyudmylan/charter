@@ -6,6 +6,8 @@ no test runs an agent: the settings come from the contract checker on a contract
 steps of the workflow run with `bash -e` and a fake planner on the path.
 """
 
+import contextlib
+import io
 import json
 import sys
 import unittest
@@ -117,10 +119,24 @@ class Brief(helpers_of(test_boundary.Settings)):
         self.assertLess(fixed.index(FIRST_SENTENCE), fixed.index("    test: `tests/a.py::A.test_one`"))
         self.assertEqual(text, cr.planner_brief(json.loads(issue.read_text()), INTENT, self.dir,
                                                 ["charter.toml", "intents/**", ".github/**"]))
-        # With no folder of the repo the command reads no settings.
-        self.assertEqual(run_cli("brief", "--role", "planner", "--issue", str(issue), "--intent", INTENT,
-                                 "--settings", str(self.dir / "missing.json"), "--out", str(out)), (cc.PASS, "planner=true\n"))
+        # The settings with no folder of the repo cannot run.
+        out.unlink()
+        code, printed = run_cli("brief", "--role", "planner", "--issue", str(issue), "--intent", INTENT,
+                                "--settings", str(settings), "--out", str(out))
+        self.assertEqual(code, cc.CANNOT_RUN, printed)
+        self.assertIn("--settings needs --root", printed)
+        self.assertFalse(out.exists())
+        # Settings that close paths, none of them under this folder: the brief holds no part, and the log says it.
+        other = self.dir / "other"
+        other.mkdir()
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            code, printed = run_cli("brief", "--role", "planner", "--issue", str(issue), "--intent", INTENT, "--root", str(other),
+                                    "--settings", str(settings), "--out", str(out))
+        self.assertEqual((code, printed), (cc.PASS, "planner=true\n"))
         self.assertNotIn(FIRST_SENTENCE, out.read_text())
+        self.assertEqual(log.getvalue(), f"the settings close paths to an edit, and none is under {other.as_posix()}: the brief "
+                                         "names no closed path\n")
         # The answer of a planner, and the developer.
         reports = self.dir / "comments.json"
         reports.write_text(json.dumps([test_planner.report("high")]))

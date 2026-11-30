@@ -29,6 +29,7 @@ Commands:
                                        intents of DIR, at most three. With --settings and --root, that brief
                                        names the paths that the settings of the run in FILE close to a write,
                                        and says that a work item that needs one stops with the reason.
+                                       --settings needs --root.
   form    --root DIR --git-dir DIR --brief FILE --out FILE [--agent FILE]
                                        Read the form of the intent that the planner wrote, before `planned`.
                                        Prints `again=true` when the planner ended well, wrote a regular file,
@@ -453,6 +454,8 @@ MSG = {
     "planner_wrote": "the file of the planner begins with:",
     "planned_ok": "the intent of the planner is at {path}",
     "needs_issue": "--planned needs --issue",
+    "settings_root": "--settings needs --root: the closed paths are read against the folder of the repo",
+    "no_closed": "the settings close paths to an edit, and none is under {root}: the brief names no closed path",
 }
 
 
@@ -607,14 +610,20 @@ def issue_part(issue: dict) -> str:
     return f"{heading}\n\n{issue.get(ISSUE_BODY) or ''}"
 
 
-def closed_paths(settings: Path, root: Path) -> list[str]:
-    """The paths that the settings of a run close to a write, as paths of the repo, in the order of the settings:
-    each rule of the form of `charter-check boundary` that names a path under the folder of the repo."""
+def edit_rules(settings: Path) -> list[str]:
+    """The path of each rule of the settings of a run that closes a path to an edit, in the form of
+    `charter-check boundary`: an absolute path, in the order of the settings."""
     rules = (load_object(settings).get(cc.SET_PERMISSIONS) or {}).get(cc.SET_DENY) or []
     head, end = cc.RULE_EDIT.split("{path}")
-    start = f"{head}{root.resolve().as_posix()}/"
-    return [rule[len(start):-len(end)] for rule in rules
-            if isinstance(rule, str) and rule.startswith(start) and rule.endswith(end) and len(rule) > len(start) + len(end)]
+    return [rule[len(head):-len(end)] for rule in rules
+            if isinstance(rule, str) and rule.startswith(head) and rule.endswith(end)]
+
+
+def closed_paths(settings: Path, root: Path) -> list[str]:
+    """The paths that the settings of a run close to a write, as paths of the repo, in the order of the settings:
+    each rule of an edit that names a path under the folder of the repo."""
+    start = f"{root.resolve().as_posix()}/"
+    return [path[len(start):] for path in edit_rules(settings) if path.startswith(start) and len(path) > len(start)]
 
 
 def planner_brief(issue: dict, intent: str, root: Path | None = None, closed: list[str] | None = None) -> str:
@@ -1067,7 +1076,14 @@ def cmd_brief(args) -> int:
             # The planner does not answer the small points: the intent stays closed to the developer.
             text = None
         elif args.reports is None:
-            closed = closed_paths(args.settings, args.root) if args.settings is not None and args.root is not None else None
+            closed = None
+            if args.settings is not None:
+                if args.root is None:
+                    raise cc.CannotRun(msg("settings_root"))
+                closed = closed_paths(args.settings, args.root)
+                if not closed and edit_rules(args.settings):
+                    # The settings close paths, and none is under this folder: the log says it.
+                    print(msg("no_closed", root=args.root.resolve().as_posix()), file=sys.stderr)
             text = planner_brief(issue, args.intent, args.root, closed)
         else:
             text = planner_answer_brief(issue, args.intent, load_list(args.reports), args.threshold)

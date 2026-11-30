@@ -19,7 +19,9 @@ closed path stops after the planner, with the reason that a person builds it, be
   a change; when the issue gives more than one way, the planner takes a way that needs none; when the work
   item cannot be done with no such change, the planner writes the reason to `.charter-run/blocked.md` and
   stops, names the files, and says that a person builds the work item.
-- With no settings, or with settings that close no path of the repo, the brief holds no such part.
+- With no settings, or with settings that close no path of the repo, the brief holds no such part. Settings
+  that close paths, none of them under the folder of the repo, give one line in the log. `--settings` with
+  no `--root` cannot run.
 - The workflow `run` and its template give the settings of the run to the brief of the planner of a first
   run.
 - A reason of the planner ends the run as blocked before the developer works, with no second try, as today.
@@ -61,7 +63,7 @@ Each check proves one sentence of the goal or of the scope.
 
 ## Manual checks
 
-6. In this repo, the next planned run on a work item that needs a workflow file ends as blocked after the
-   planner, and the reason names the file and says that a person builds the work item.
+6. In this repo, the planned run of #129, a work item of this milestone that needs a workflow file, ends as
+   blocked after the planner, and the reason names the file and says that a person builds the work item.
    who: the leader, from the comment of the run on the issue. Not automatic: it needs an agent and the code
    host.
