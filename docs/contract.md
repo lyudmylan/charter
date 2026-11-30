@@ -262,7 +262,8 @@ The steps, in this order:
    contract of the main branch are copied outside the folder.
 2. `ready`: the issue is open, it names exactly one intent with the line `Intent: intents/<part>.md`, and
    that intent is a file of the main branch. An issue that names no intent is a planned run, as the section
-   below says. Else the run ends as blocked, with the reason on the issue.
+   below says. Before that, the step reads whether the secret `CHARTER_RUN_TOKEN` has a value, as step 10
+   says. Else the run ends as blocked, with the reason on the issue.
 3. The toolchain block of the repo, with the steps of the block of `tests`.
 4. The sandbox of Linux and Claude Code, at the version that the workflow names. The machine is the image
    `ubuntu-24.04`, by its name: on Ubuntu 26.04 the sandbox of Claude Code starts no command.
@@ -286,7 +287,9 @@ The steps, in this order:
     line and then the text of the agent, without a line of it that only links the same issue and without a
     line that names a tool as the author. The block of the run says that an agent built the change. It uses the secret
     `CHARTER_RUN_TOKEN`, a token that a person creates, because a change request that the token of the
-    workflow opens starts no workflow. Without the secret nothing is published.
+    workflow opens starts no workflow. Without the secret nothing is published. So step 2 also reads whether
+    the secret has a value, and with no value the run ends there as blocked, before an agent works. That
+    step gets the answer to this question, and not the value.
 11. `outcome`, in each case: one comment on the issue with the change request or the reason, and the turns,
     the duration, and the cost that Claude Code reports.
 
