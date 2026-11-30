@@ -214,7 +214,8 @@ class Workflow(test_planner.Temp):
 class Texts(unittest.TestCase):
     def test_the_document(self):
         """closed-paths-for-the-planner, check 4: the document of the contract names the option, the source of the
-        paths, what the brief says, and the stop after the planner."""
+        paths, what the brief says, the stop after the planner, and the two cases of the option that give no such
+        part."""
         contract = (ROOT / "docs" / "contract.md").read_text()
         section = one_line(contract[contract.index("### A planned run\n"):contract.index("## The record of a run\n")])
         for part in ("--root . --settings settings.json --out brief.md",
@@ -224,7 +225,10 @@ class Texts(unittest.TestCase):
                      "takes a way of the issue that needs none",
                      "stops with the reason in `.charter-run/blocked.md`: the files, and the sentence that a person builds "
                      "the work item",
-                     "Such a run ends as blocked after the planner, before the developer works."):
+                     "Such a run ends as blocked after the planner, before the developer works.",
+                     "`--settings` with no `--root` cannot run.",
+                     "Settings that close paths, none of them under the folder of the repo, give a brief with no such part "
+                     "and one line in the log of the step."):
             with self.subTest(part=part):
                 self.assertIn(part, section)
         self.assertIn("With --settings and --root, that brief names the paths that the settings of the run in FILE close "

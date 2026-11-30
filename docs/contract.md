@@ -455,7 +455,8 @@ charter-run link    --issue issue.json
    that needs a change of such a path, takes a way of the issue that needs none, and, when the work item
    cannot be done with no such change, stops with the reason in `.charter-run/blocked.md`: the files, and
    the sentence that a person builds the work item. Such a run ends as blocked after the planner, before the
-   developer works.
+   developer works. `--settings` with no `--root` cannot run. Settings that close paths, none of them under
+   the folder of the repo, give a brief with no such part and one line in the log of the step.
 3. `planned` takes that file. A file that is missing, that is no regular file, or that lacks a heading of
    the template of an intent, an automatic check of it that names no test and no command, a reason of the
    planner in `.charter-run/blocked.md`, or a planner that ended in an error ends the run as blocked, with the

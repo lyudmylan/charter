@@ -6,7 +6,8 @@ The intent, the plan, and the code reach the leader together.
 ## Steps
 
 1. `charter/scripts/charter_run.py`: a reader of the closed paths from the settings of the run, the part of
-   the brief of the planner, and the option `--settings` of `brief`.
+   the brief of the planner, and the option `--settings` of `brief`. The option cannot run with no `--root`.
+   Settings that close paths, none of them under the folder of the repo, give one line in the log.
 2. `.github/workflows/run.yml` and `charter/templates/run.yml`: the step that writes the brief of the planner
    gives the settings in a first run.
 3. `docs/contract.md`: the commands and step 2 of the planned run.

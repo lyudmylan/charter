@@ -49,14 +49,16 @@ Each check proves one sentence of the goal or of the scope.
 2. With closed paths, the brief of the planner names each one above the line that marks the issue as data,
    and holds the five sentences of the scope. With none, the brief holds no such part. The command `brief`
    gives the part with `--settings` and `--root`, and gives no such part for the answer of a planner and
-   for the developer.
+   for the developer. `--settings` with no `--root` cannot run, and settings that close paths, none of them
+   under the folder of the repo, give no such part and one line in the log.
    test: `tests/test_closed_paths.py::Brief.test_the_brief_names_the_closed_paths`
 3. In the workflow and in its template, the step that writes the brief of the planner gives the settings of
    the run in a first run. The steps run with `bash -e` and a fake planner: the brief that the planner gets
    names the closed paths, and a planner that writes a reason ends the run as blocked with that reason,
    with no second try and no brief of the developer.
    test: `tests/test_closed_paths.py::Workflow.test_a_work_item_that_needs_a_closed_path_stops_after_the_planner`
-4. `docs/contract.md` names the option, the source of the paths, and the stop after the planner.
+4. `docs/contract.md` names the option, the source of the paths, the stop after the planner, and the two
+   cases of the option that give no such part.
    test: `tests/test_closed_paths.py::Texts.test_the_document`
 5. The scenario "planned run" of the product test shows the closed paths in the brief of the planner.
    command: `python3 tests/product.py`
