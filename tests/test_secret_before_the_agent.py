@@ -142,6 +142,7 @@ class Texts(unittest.TestCase):
         self.assertIn("So step 2 also reads whether the secret has a value, and with no value the run ends there as "
                       "blocked, before an agent works.", contract)
         self.assertIn("That step gets the answer to this question, and not the value.", contract)
+        self.assertIn("Before that, the step reads whether the secret `CHARTER_RUN_TOKEN` has a value, as step 10 says.", contract)
         decisions = one_line((ROOT / "docs" / "decisions.md").read_text())
         self.assertIn("The step that reads the issue gets only the answer to the question whether the secret has a value.",
                       decisions)

@@ -4,7 +4,8 @@ Work item: #177. Approval: a person merges the change request that adds this fil
 
 ## Goal
 
-A run that cannot publish its result stops before an agent works, so that no work of a model is lost.
+A run whose secret has no value cannot publish its result. It stops before an agent works, so that no work
+of a model is lost.
 
 ## In scope
 
