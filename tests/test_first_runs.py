@@ -91,7 +91,7 @@ class Answer(Planned):
         the gate is that intent, the answers hold the one line for a person and no line of the planner, and the log
         shows the first lines of a file with a wrong form. In a first run the same files end as blocked."""
         wrong = "Only check 7 changes.\n::error::a command of the log\n\n7. The grep finds the phrase.\n"
-        cases = {"no goal": (wrong, "has no line `## Goal` or no line `## Acceptance checks`"),
+        cases = {"no goal": (wrong, "has no line `## Goal`, `## In scope`, `## Out of scope`, `## Acceptance checks`"),
                  "a missing file": (None, "the planner wrote no intent"),
                  "a link": ("link", "is no regular file")}
         for name, (left, reason) in cases.items():
@@ -127,7 +127,7 @@ class Answer(Planned):
         with contextlib.redirect_stderr(log):
             code, out = self.planned(root)
         self.assertEqual(code, cc.FAIL, out)
-        self.assertIn("has no line `## Goal` or no line `## Acceptance checks`", out)
+        self.assertIn("has no line `## Goal`, `## In scope`, `## Out of scope`, `## Acceptance checks`", out)
         self.assertIn("Only check 7 changes.", log.getvalue())
         self.assertFalse((root / INTENT).exists())
 

@@ -60,8 +60,9 @@ MILESTONE_WORKFLOW = ".github/workflows/milestone.yml"
 # A planned run: an issue with no intent, the intent that a planner wrote, and its path.
 PLANNED_ISSUE = {"number": 1, "title": "A user sees the list", "body": "The list of the app.\n", "state": "OPEN"}
 PLANNED_INTENT = "intents/work-item-1.md"
-PLANNER_TEXT = ("# Intent: the list\n\n## Goal\n\nA user sees the list.\n\n## Acceptance checks\n\n"
-                f"1. The app prints the list.\n   command: `{PRODUCT_COMMAND}`\n")
+PLANNER_TEXT = ("# Intent: the list\n\n## Goal\n\nA user sees the list.\n\n## In scope\n\n- The list.\n\n"
+                "## Out of scope\n\nNothing.\n\n## Acceptance checks\n\n## Automatic checks\n\n"
+                f"1. The app prints the list.\n   command: `{PRODUCT_COMMAND}`\n\n## Manual checks\n\nNone.\n")
 GIT_USER = ["-c", "user.name=product", "-c", "user.email=product@example.invalid"]
 # The "done" line: an intent of a change, and the file of the lines that `charter-milestone done` writes.
 DONE_INTENT = "intents/app.md"

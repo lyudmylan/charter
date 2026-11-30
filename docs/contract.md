@@ -441,9 +441,12 @@ charter-run link    --issue issue.json
 2. The planner reads the instruction file, the product document, the template of an intent, and one or two
    older intents. It writes the intent to one file of the folder of the run, `.charter-run/intent.md`, and
    changes no other file. The folder `intents/` stays closed to both agents.
-3. `planned` takes that file. A file that is missing, that is no regular file, or that has no line
-   `## Goal` or no line `## Acceptance checks`, a reason of the planner in `.charter-run/blocked.md`, or a
-   planner that ended in an error ends the run as blocked, with the reason. The script puts the folder back
+3. `planned` takes that file. A file that is missing, that is no regular file, or that lacks a heading of
+   the template of an intent, a reason of the planner in `.charter-run/blocked.md`, or a
+   planner that ended in an error ends the run as blocked, with the reason. The headings are `## Goal`,
+   `## In scope`, `## Out of scope`, `## Acceptance checks`, `## Automatic checks`, and `## Manual checks`,
+   each on a line of its own; the brief of the planner names them, and the reason names each one that the
+   file lacks. So a run with such an intent stops before the developer works. The script puts the folder back
    to its state before the planner: a copy of the copy of `.git` replaces the `.git` of the folder, each
    tracked file goes back, and each untracked file that git does not ignore goes. A file that git ignores,
    such as an installed dependency, stays. Then it puts the intent at its path and keeps a copy of it.
@@ -471,8 +474,8 @@ brings the plan, the code, and the tests in line with the intent. The lines of t
 answers of the run. Below the threshold no planner works, and a change of the planned intent fails the gate
 as a closed path.
 
-When the planner of an answer gives no whole intent (its file is missing, is no regular file, or has no line
-`## Goal` or no line `## Acceptance checks`), the intent of before stays, and the developer answers. The
+When the planner of an answer gives no whole intent (its file is missing, is no regular file, or lacks a
+heading of the template of an intent), the intent of before stays, and the developer answers. The
 answers of the planner are left out, and one line takes their place: `For a person: the intent: the planner
 gave no whole intent (<the reason>), so the intent of before stays`. The log of the step shows the first
 lines of a file with a wrong form. Each shown line stands after a fixed start, so that no line is a command

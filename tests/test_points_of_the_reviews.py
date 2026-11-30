@@ -295,7 +295,7 @@ class Texts(Temp):
         self.assertEqual(code, cc.PASS, out.getvalue())
         written = (self.dir / "repo" / cs.INTENT_TEMPLATE).read_text()
         self.assertIn(f"## Acceptance checks\n\n{SENTENCE}\n\n## Automatic checks\n", written)
-        self.assertTrue(crun.GOAL_LINE.search(written) and crun.CHECKS_LINE.search(written))
+        self.assertEqual(crun.missing_headings(written), [])
         self.assertEqual([number for number, _ in cr.check_blocks(written)], ["1", "2"])
 
     def test_the_brief_names_the_scenario(self):
