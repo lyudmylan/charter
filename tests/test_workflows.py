@@ -459,8 +459,8 @@ class CodeReviewer(unittest.TestCase):
                 text = (path / "verdict.yml").read_text()
                 started_by = re.search(r"^    workflows: \[(.*)\]$", text, re.M).group(1).split(", ")
                 self.assertEqual(set(started_by), {"tests", "review-intents", "review-code"})
-                self.assertIn("          --code-review-workflow review-code.yml\n", text)
-                self.assertIn("          --review-workflow review-intents.yml\n", text)
+                self.assertIn("            --code-review-workflow review-code.yml \\\n", text)
+                self.assertIn("            --review-workflow review-intents.yml \\\n", text)
 
 
 MERGE_STEP, PUBLISH_STEP = "Merge, for a tier whose approver is agent", 'Publish the check "verdict" on the change request'
