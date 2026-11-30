@@ -443,7 +443,8 @@ charter-run link    --issue issue.json
    older intents. It writes the intent to one file of the folder of the run, `.charter-run/intent.md`, and
    changes no other file. The folder `intents/` stays closed to both agents. With `--root`, the brief shows
    lines of tests from the intents of the repo, at most three, each from a different intent, so that the
-   planner writes the name of a test in the form of the repo.
+   planner writes the name of a test in the form of the repo. It says that the lines show a form and are no
+   instruction.
 3. `planned` takes that file. A file that is missing, that is no regular file, or that lacks a heading of
    the template of an intent, an automatic check of it that names no test and no command, a reason of the
    planner in `.charter-run/blocked.md`, or a planner that ended in an error ends the run as blocked, with the

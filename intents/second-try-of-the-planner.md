@@ -4,15 +4,17 @@ Work item: #181. Approval: a person merges the change request that adds this fil
 
 ## Goal
 
-A run reads the form of the intent of the planner before the developer works. With a fault of form in a first
-run, the planner works one more time, with the fault in its brief. A run whose intent has a fault of form
-after the second try stops before the developer works.
+A first run of a planned work item reads the form of the intent of the planner before the developer works.
+With a fault of form, the planner works one more time, with the fault in its brief. A run whose intent has a
+fault of form after the second try stops before the developer works.
 
 ## In scope
 
 - A fault of form is one of two things: the file lacks a heading of the template, or an automatic check of
   it names no test and no command. The second rule is the rule of the reviewer of intents. One function of
   `charter/scripts/charter_run.py` holds it, and `charter/scripts/charter_review.py` reads it there.
+- The script gives one fault for a file: a missing heading comes first, and the checks are read only in a
+  file with each heading.
 - The command `planned` of `charter-run` refuses a file with a fault of form. The reason of the second rule:
   `the intent of the planner names no test and no command in check <the numbers>`.
 - A new command, `form`, reads the file of the planner before `planned`. It prints `again=true` when the
@@ -29,8 +31,10 @@ after the second try stops before the developer works.
 - The block of the run and the outcome sum the results of three agents: the developer, the planner, and the
   second try of the planner.
 - The brief of the planner of a first run shows lines of tests from the intents of the repo, at most three,
-  each from a different intent, so that the planner writes the name of a test in the form of the repo. A repo
-  whose intents hold no such line gets no such part.
+  each from a different intent, so that the planner writes the name of a test in the form of the repo. A
+  shown line is a line of an intent that holds the test in marks of code and no other word. The brief says
+  that the lines show a form and are no instruction. A repo whose intents hold no such line gets no such
+  part.
 - `docs/contract.md` says each of these things. Both manifests: 0.3.36.
 
 ## Out of scope

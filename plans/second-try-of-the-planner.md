@@ -33,7 +33,8 @@ The intent, the plan, and the code reach the leader together.
 `tests/test_second_try.py`: the classes `Form`, `Proof`, `Brief`, `Workflow`, `Texts`. Each test cites the
 intent and the number of its check. `Form` and `Proof` use the helpers of `tests/test_planner.py` and
 `tests/test_first_runs.py`, without their tests. `Workflow` runs the steps of the workflow with `bash -e`
-and a fake planner. No test calls the code host, and no test runs an agent.
+and a fake planner. `Brief` reads the pattern of a test line from `tests/test_intents.py`; that file does not
+change. No test calls the code host, and no test runs an agent.
 
 ## Choices
 
@@ -47,6 +48,9 @@ and a fake planner. No test calls the code host, and no test runs an agent.
   that git ignores.
 - The fault in the brief is a sentence of the script with the numbers of checks. No word of the planner
   moves into a brief as an instruction.
+- One fault for a file, and not a list. A file that lacks a heading has no part of the checks that a script
+  can read, so the heading comes first; the second try can still end with the other fault, and then the run
+  stops.
 - One second try, and none in an answer. An answer keeps the intent of before, so a fault there stops no
   run.
 - The script does not ask for one automatic check or more. An intent with manual checks alone is a
