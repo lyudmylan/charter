@@ -247,9 +247,14 @@ def planned_run(repo: Path, work: Path) -> bool:
         subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
     shutil.copytree(repo / ".git", work / "git", symlinks=True)
     brief, again = work / "planner-brief.md", work / "planner-again-brief.md"
+    settings = work / "planned-settings.json"
+    settings.write_text(command("charter-check", "boundary", CONTRACT, *SOURCE, cwd=repo).stdout)
     if not step("planned run, the brief of the planner", command(
             "charter-run", "brief", "--role", "planner", "--issue", str(issue), "--intent", PLANNED_INTENT, "--root", ".",
-            "--out", str(brief), cwd=repo), 0, "planner=true"):
+            "--settings", str(settings), "--out", str(brief), cwd=repo), 0, "planner=true"):
+        return False
+    if not step("planned run, the brief names the closed paths", file(brief), 0,
+                "A run with no person cannot change a file under the paths below.", "    `.github/**`"):
         return False
     form = ["form", "--root", ".", "--git-dir", str(work / "git"), "--brief", str(brief), "--out", str(again)]
     (repo / APP).write_text("a change of the planner\n")

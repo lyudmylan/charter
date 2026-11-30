@@ -191,7 +191,7 @@ jobs:
               --reports "$RUN/comments.json" --threshold "$THRESHOLD" --out "$RUN/planner-brief.md" "${KIND[@]}" > "$RUN/planner.txt"
           else
             python3 "$CHARTER_SCRIPTS/charter_run.py" brief --role planner --issue "$RUN/issue.json" --intent "$INTENT" \
-              --root . --out "$RUN/planner-brief.md" > "$RUN/planner.txt"
+              --root . --settings "$RUN/settings.json" --out "$RUN/planner-brief.md" > "$RUN/planner.txt"
           fi
           cat "$RUN/planner.txt"
           cat "$RUN/planner.txt" >> "$GITHUB_OUTPUT"

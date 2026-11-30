@@ -297,7 +297,7 @@ class Workflow(test_planner.Temp):
                 steps = steps_of(text)
                 order = [PLANNER_BRIEF_STEP, PLANNER_STEP, FORM_STEP, AGAIN_STEP, PLANNED_STEP, BRIEF_STEP, AGENT_STEP]
                 self.assertEqual([steps.index(step) for step in order], sorted(steps.index(step) for step in order))
-                self.assertIn('--root . --out "$RUN/planner-brief.md"', run_block(text, PLANNER_BRIEF_STEP))
+                self.assertIn('--root . --settings "$RUN/settings.json" --out "$RUN/planner-brief.md"', run_block(text, PLANNER_BRIEF_STEP))
                 form = step_text(text, FORM_STEP)
                 self.assertIn("        id: form\n", form)
                 self.assertEqual(env_of(form), {})
