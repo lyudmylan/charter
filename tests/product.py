@@ -229,7 +229,7 @@ def steps(repo: Path, work: Path) -> bool:
     facts = work / "facts.json"
     facts.write_text(json.dumps(FACTS))
     return step("verdict", command("charter-gate", "verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE,
-                                   cwd=repo), 0, "ready", f"product test: passed: ['{PRODUCT_COMMAND}']",
+                                   cwd=repo), 0, "ready", f"product test: passed: ['{PRODUCT_COMMAND}'] (contract of the main branch)",
                 absent=("not ready",))
 
 
