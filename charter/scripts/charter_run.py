@@ -129,6 +129,9 @@ OUT_PLANNER = "planner"
 GOAL_LINE = re.compile(r"^## Goal[ \t]*$", re.MULTILINE)
 CHECKS_LINE = re.compile(r"^## Acceptance checks[ \t]*$", re.MULTILINE)
 GOAL_HEADING, CHECKS_HEADING = "## Goal", "## Acceptance checks"
+# The headings of the template of an intent. A whole intent of a planner holds each one, on a line of its own:
+# the reviewers and the tests of a repo read the checks under them.
+FORM_HEADINGS = (GOAL_HEADING, "## In scope", "## Out of scope", CHECKS_HEADING, "## Automatic checks", "## Manual checks")
 PLANNER_SHOWN_LINES = 12   # lines of a file of the planner with a wrong form that the log shows
 PLANNER_SHOWN_START = "  | "
 
@@ -299,8 +302,10 @@ developer, builds the work item to your intent after you.
    other file.
 3. The title of the issue is the "done" line of the work item. The goal of the intent says what the title
    of the issue says.
-4. Keep the sections of the template, with the lines `## Goal` and `## Acceptance checks`: the goal, in
-   scope, out of scope, and the acceptance checks.
+4. Keep the six sections of the template, each with its heading on a line of its own: `## Goal`,
+   `## In scope`, `## Out of scope`, `## Acceptance checks`, `## Automatic checks`, and `## Manual checks`.
+   Write each heading also when its part is empty: an intent with no manual check holds the line
+   `## Manual checks` and the line `None.` under it. A script refuses an intent that lacks a heading.
 5. Each acceptance check is automatic by default, and each automatic check names a test or a command, in
    the form of the template, with the name in marks of code. The line of a test: test: `<file>::<name>`.
    The line of a command: command: `<command>`. A manual check names who does it and why it is not
@@ -382,7 +387,7 @@ MSG = {
     "planned_path": "the intent {path} is no path of a file under {dir}",
     "planner": "the planner: {reason}",
     "no_planned": "the planner wrote no intent: {name} is missing",
-    "planned_form": "the intent of the planner has no line `{goal}` or no line `{checks}`",
+    "planned_form": "the intent of the planner has no line {missing}",
     "planner_kept": "For a person: the intent: the planner gave no whole intent ({reason}), so the intent of before stays",
     "planner_wrote": "the file of the planner begins with:",
     "planned_ok": "the intent of the planner is at {path}",
@@ -463,6 +468,12 @@ def ready(issue: dict, root: Path) -> list[str]:
     return [f"{OUT_INTENT}={intent}", f"{OUT_PLAN}={cg.plan_of(intent)}",
             f"{OUT_BRANCH}={BRANCH_FORM.format(number=number)}", f"{OUT_NUMBER}={number}",
             f"{OUT_PLANNED}={TRUE if planned else FALSE}"]
+
+
+def missing_headings(text: str) -> list[str]:
+    """The headings of the template that the text of an intent lacks, in the order of the template."""
+    lines = {line.rstrip(" \t") for line in text.splitlines()}
+    return [heading for heading in FORM_HEADINGS if heading not in lines]
 
 
 def planned_path_of(number: object) -> str | None:
@@ -674,8 +685,8 @@ def planned(root: Path, git_copy: Path, intent: str, out: Path, answers_out: Pat
     fault = None
     if text is None:
         fault = msg("not_regular", name=name) if exists else msg("no_planned", name=name)
-    elif not (GOAL_LINE.search(text) and CHECKS_LINE.search(text)):
-        fault = msg("planned_form", goal=GOAL_HEADING, checks=CHECKS_HEADING)
+    elif missing_headings(text):
+        fault = msg("planned_form", missing=", ".join(f"`{heading}`" for heading in missing_headings(text)))
         # The first lines of the file go to the log, not to the reason: the log shows what the planner wrote.
         # Each line gets a fixed start, so that no line of the planner is a command of the workflow log.
         shown = [PLANNER_SHOWN_START + line for line in text.splitlines()[:PLANNER_SHOWN_LINES]]

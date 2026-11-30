@@ -40,7 +40,7 @@ BOT = cf.RECORD_AUTHOR
 INTENT = "intents/work-item-7.md"
 GOOD = ("# Intent: the store\n\nWork item: #7.\n\n## Goal\n\nA user adds the store.\n\n## In scope\n\n- The store.\n\n"
         "## Out of scope\n\nNothing.\n\n## Acceptance checks\n\n## Automatic checks\n\n1. The store opens.\n"
-        "   test: `tests/test_store.py::Store.test_it_opens`\n")
+        "   test: `tests/test_store.py::Store.test_it_opens`\n\n## Manual checks\n\nNone.\n")
 TITLE = "A user adds the store"
 AGENT = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 12, "duration_ms": 65400,
          "total_cost_usd": 1.5}
@@ -303,8 +303,8 @@ class Planned(Temp):
             "a link": ("link", None, (), INTENT, "the file .charter-run/intent.md is no regular file"),
             "a folder": ("folder", None, (), INTENT, "the file .charter-run/intent.md is no regular file"),
             "the folder of the run is a link": ("run-link", None, (), INTENT, "the planner wrote no intent"),
-            "no goal": (no_goal, None, (), INTENT, "has no line `## Goal` or no line `## Acceptance checks`"),
-            "no acceptance checks": (no_checks, None, (), INTENT, "has no line `## Goal` or no line `## Acceptance checks`"),
+            "no goal": (no_goal, None, (), INTENT, "the intent of the planner has no line `## Goal`"),
+            "no acceptance checks": (no_checks, None, (), INTENT, "the intent of the planner has no line `## Acceptance checks`"),
             "a reason of the planner": (GOOD, "The title says two things.", (), INTENT,
                                         "the planner: the agent stopped: The title says two things."),
             "an error of the planner": (GOOD, None, ("error",), INTENT, "the planner: the agent ended in an error: error_max_turns"),
