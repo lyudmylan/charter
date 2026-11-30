@@ -25,12 +25,15 @@ request is not ready.
   200 characters, and the text from the whole file. With neither file, the general text of today stays. The
   check is a failure in each of these cases.
 - A human made this change: the boundary closes the workflow files to a run with no person.
+- Three lines of `tests/test_product.py` and `tests/test_workflows.py` hold the layout of the flags of the
+  step that collects the facts; they follow the new layout.
 - `docs/contract.md` says each of these things. Both manifests: 0.3.38.
 
 ## Out of scope
 
 - A check "verdict" that is neutral, or that starts the workflow again by itself, after a server error.
-- A second try of the step that finds the change request.
+- The message of the step that finds the change request in the text of the check. That step uses the same
+  reader, so its reads are asked again too.
 - A second try after a network that is not reachable.
 - A scenario of the product test: the product test calls no code host.
 

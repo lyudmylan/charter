@@ -523,6 +523,7 @@ class GitHub:
                 if optional and e.code == HTTP_NOT_FOUND:
                     return None
                 detail = e.read().decode(errors="replace")[:200]
+                e.close()
                 if e.code < HTTP_SERVER_ERROR or not again:
                     raise cc.CannotRun(msg("http", code=e.code, url=url, detail=detail))
                 if attempt == tries:

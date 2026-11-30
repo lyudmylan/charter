@@ -157,6 +157,7 @@ class Workflow(unittest.TestCase):
             with self.subTest(file=name):
                 script = run_block(text, COLLECT_STEP)
                 self.assertIn("| tee collect.txt\n", script)
+                self.assertNotIn("cut -c", run_block(text, PUBLISH_STEP))
                 self.assertIn("CODE=${PIPESTATUS[0]}\n", script)
                 self.assertIn('if [ "$CODE" = "0" ]; then rm -f collect.txt; fi\nexit "$CODE"\n', script)
                 self.assertEqual(run_block(text, PUBLISH_STEP), run_block(FILES["this workflow"], PUBLISH_STEP))
@@ -173,7 +174,7 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertFalse((folder / "collect.txt").exists())
         step = run_block(FILES["this workflow"], PUBLISH_STEP)
-        long = f"{cc.OUT_CANNOT_RUN}: " + "a" * 400
+        long = f"{cc.OUT_CANNOT_RUN}: " + "é" * 400   # a letter of two bytes: the title counts characters
         cases = (
             ("the collector stopped", "", {"collect.txt": message + "\n"}, False,
              ("conclusion=failure", f"output[title]={message[:200]}", f"output[summary]={message}")),

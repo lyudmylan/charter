@@ -133,7 +133,8 @@ jobs:
           # With no verdict, the check holds the message of the collector, when the collector left one.
           TEXT=verdict.txt
           [ -s verdict.txt ] || TEXT=collect.txt
-          TITLE=$(head -n 1 "$TEXT" 2>/dev/null | cut -c 1-200 || true)
+          # The first line, at most 200 characters: python3 counts characters, and cut counts bytes.
+          TITLE=$(python3 -c 'import sys; print(open(sys.argv[1], encoding="utf-8", errors="replace").readline().rstrip("\n")[:200])' "$TEXT" 2>/dev/null || true)
           [ -n "$TITLE" ] || TITLE="the verdict could not run"
           SUMMARY=$(cat "$TEXT" 2>/dev/null || true)
           [ -n "$SUMMARY" ] || SUMMARY="the verdict could not run; see the log of the job"
