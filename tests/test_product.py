@@ -40,6 +40,7 @@ FACTS = {
     cg.FACT_UNRESOLVED_THREADS: 0,
     cg.FACT_CHECKS: {"tests": cg.CHECK_PASS},
 }
+MAIN = " (contract of the main branch)"
 SETUP_FLAGS = ["--repo", "sample", "--source", "https://example.com/org/rules", "--source-version", "v1",
                "--leader", "alice", "--code-path", "src/**", "--quality", "python3 -m unittest discover -s tests"]
 TOOLCHAIN = "- uses: actions/setup-node@v4\n- name: Install the dependencies\n  run: npm ci\n"
@@ -202,28 +203,40 @@ class Verdict(Temp):
         command = contract_text(["python3 app.py"], reason=False)
         tests = {"tests": cg.CHECK_PASS}
         cases = {
-            "passed": (command, {**tests, cg.CHECK_PRODUCT: cg.CHECK_PASS}, "product test: passed: ['python3 app.py']"),
-            "a reason": (contract_text(), tests, f"product test: none, the contract says: {REASON}"),
+            "passed": (command, {**tests, cg.CHECK_PRODUCT: cg.CHECK_PASS}, "product test: passed: ['python3 app.py']" + MAIN),
+            "a reason": (contract_text(), tests, f"product test: none, the contract says: {REASON}" + MAIN),
+            "not passed": (command, {**tests, cg.CHECK_PRODUCT: "fail"}, "product test: not passed" + MAIN),
+            "not reported": (command, tests, "product test: not reported" + MAIN),
+            "no product test": (contract_text(reason=False), tests,
+                                "product test: none, the contract names no product test" + MAIN),
         }
         for case, (text, checks, expected) in cases.items():
             with self.subTest(case=case):
                 passed, lines = self.line(text, checks)
                 self.assertEqual(lines, [expected])
-                self.assertTrue(passed)
+                self.assertEqual(passed, case not in ("not passed", "not reported"))
+
+    def test_a_change_of_checks_product_is_read_from_the_main_branch(self):
+        """work item 127, check 3: the contract of the main branch names a reason, the change names commands and
+        the check `product` passed; the line says the reason and names the main branch."""
+        facts = {**FACTS, cg.FACT_CHANGED_FILES: ["charter.toml"],
+                 cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: cg.CHECK_PASS}}
+        passed, reasons, _ = cg.gate_verdict(facts, self.effective(contract_text()))
+        self.assertIn(f"product test: none, the contract says: {REASON} (contract of the main branch)", reasons)
 
     def test_commands_with_no_reported_check_are_not_ready(self):
         """product-test, check 5: the contract names commands, and the facts hold no check `product`: nothing
         ran the product test, for example in a repo whose verdict workflow does not read that check yet."""
         passed, lines = self.line(contract_text(["python3 app.py"], reason=False), {"tests": cg.CHECK_PASS})
-        self.assertEqual(lines, ["product test: not reported"])
+        self.assertEqual(lines, ["product test: not reported" + MAIN])
         self.assertFalse(passed)
 
     def test_the_record_holds_the_state_and_the_reason(self):
         """product-test, check 5: the evidence record holds the line of the product test among its reasons, and
         the state of the check `product` among its checks."""
         for text, checks, line in ((contract_text(["python3 app.py"], reason=False),
-                                    {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: cg.CHECK_PASS}, "product test: passed: ['python3 app.py']"),
-                                   (contract_text(), {"tests": cg.CHECK_PASS}, f"product test: none, the contract says: {REASON}")):
+                                    {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: cg.CHECK_PASS}, "product test: passed: ['python3 app.py']" + MAIN),
+                                   (contract_text(), {"tests": cg.CHECK_PASS}, f"product test: none, the contract says: {REASON}" + MAIN)):
             with self.subTest(line=line):
                 facts = {**FACTS, cg.FACT_CHECKS: checks}
                 passed, reasons, detail = cg.gate_verdict(facts, self.effective(text))
@@ -238,8 +251,8 @@ class Verdict(Temp):
                 facts = {**FACTS, cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: state}}
                 passed, reasons, _ = cg.gate_verdict(facts, self.effective(contract_text(["python3 app.py"], reason=False)))
                 self.assertFalse(passed)
-                self.assertIn("product test: not passed", reasons)
-                self.assertNotIn("product test: passed: ['python3 app.py']", reasons)
+                self.assertIn("product test: not passed" + MAIN, reasons)
+                self.assertNotIn("product test: passed: ['python3 app.py']" + MAIN, reasons)
                 self.assertIn(cg.msg("checks_pending", names=[cg.CHECK_PRODUCT]), reasons)
 
 
@@ -302,6 +315,16 @@ class Texts(unittest.TestCase):
                     for plugin in ("charter", "charter-practices")]
         self.assertEqual(versions[0], versions[1])
         self.assertGreaterEqual(tuple(int(part) for part in versions[0].split(".")), (0, 3, 15))
+
+    def test_the_document_names_the_contract_of_the_line(self):
+        """work item 127, check 4: the document names the suffix and the difference with the job `product`, and
+        both manifests name the version 0.3.37 or a later one."""
+        text = " ".join((ROOT / "docs" / "contract.md").read_text().split())
+        self.assertIn("(contract of the main branch)", text)
+        self.assertIn("job `product` reads the contract of the change", text)
+        for plugin in ("charter", "charter-practices"):
+            version = json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
+            self.assertGreaterEqual(tuple(int(part) for part in version.split(".")), (0, 3, 37))
 
 
 class OwnProduct(unittest.TestCase):
