@@ -30,8 +30,11 @@ class Skills(unittest.TestCase):
         self.assertIn("It is no finding and no note, and no lower level of the two headings is proposed", text)
 
     def test_the_version_of_the_plugin_went_up(self):
-        raw = json.loads((PRACTICES / ".claude-plugin" / "plugin.json").read_text())["version"]
-        self.assertGreater(tuple(int(p) for p in raw.split(".")), (0, 3, 38))
+        """A floor, not a proof of a bump: 0.3.39 or later, so a later bump keeps it green; both manifests name one version."""
+        versions = [json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
+                    for plugin in ("charter", "charter-practices")]
+        self.assertEqual(versions[0], versions[1])
+        self.assertGreaterEqual(tuple(int(p) for p in versions[0].split(".")), (0, 3, 39))
 
 
 class Template(unittest.TestCase):
