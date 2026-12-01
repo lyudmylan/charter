@@ -321,7 +321,7 @@ class Workflow(Temp):
                 self.assertIn('echo "turns=$TURNS" >> "$GITHUB_OUTPUT"', tier)
                 post = run_block(text, POST_STEP)
                 self.assertIn('code --report "$RUNNER_TEMP/review/report.md" --changed "$RUNNER_TEMP/changed"', post)
-                self.assertIn("code --help >/dev/null 2>&1", post)
+                self.assertIn("code --help >/dev/null; then", post)
                 self.assertIn("Before the line of the highest open severity, the report holds the line `Files not read: none`, or "
                               "`Files not read: <path>, <path>` with each changed file whose diff you did not read.",
                               one_line(prompt_of(text)))

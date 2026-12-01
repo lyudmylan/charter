@@ -23,7 +23,7 @@ sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "tests"))
 import charter_check as cc  # noqa: E402
 import charter_review as cr  # noqa: E402
-from test_workflows import POST_STEP, TEMPLATES, WORKFLOWS, prompt_of, reviewer_args, reviewer_runs, run_block  # noqa: E402
+from test_workflows import GUARD_STEP, POST_STEP, TEMPLATES, WORKFLOWS, prompt_of, reviewer_args, reviewer_runs, run_block  # noqa: E402
 
 FILES = {"this workflow": (WORKFLOWS / "review-code.yml").read_text(),
          "the template": (TEMPLATES / "review-code.yml").read_text()}
@@ -165,7 +165,7 @@ class Workflow(Temp):
                 self.assertLess(text.index("- name: " + TIER_STEP), text.index("- name: " + DIFF_STEP))
                 self.assertLess(text.index("- name: " + DIFF_STEP), text.index("uses: anthropics/claude-code-action"))
                 script = run_block(text, DIFF_STEP)
-                self.assertIn('charter_review.py" diffs --help >/dev/null 2>&1', script)
+                self.assertIn('charter_review.py" diffs --help >/dev/null; then', script)
                 self.assertIn('diffs --base "origin/$BASE_REF" --out "$RUNNER_TEMP/review/diff"', script)
                 for call in re.findall(r"python3 (\S+)", script):
                     self.assertTrue(call.startswith('"$RUNNER_TEMP/charter/'), call)
@@ -221,12 +221,13 @@ class Workflow(Temp):
                 self.assertIn("          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}\n", step)
                 self.assertLess(text.index("        id: review\n"), text.index("- name: " + FIRST_STEP))
         self.assertEqual(run_block(FILES["this workflow"], FIRST_STEP), run_block(FILES["the template"], FIRST_STEP))
-        # The jq and sed lines are the ones of the step that posts.
-        post = run_block(FILES["this workflow"], POST_STEP)
+        # The jq and sed lines are the ones of the step that posts, and the line of the denied commands is the one
+        # of the last step.
+        post = run_block(FILES["this workflow"], POST_STEP) + run_block(FILES["this workflow"], GUARD_STEP)
         for line in run_block(FILES["this workflow"], FIRST_STEP).splitlines():
             if line.strip().startswith(("jq ", "| sed ")):
-                same = post.replace('"$FIRST_FILE"', "").replace('"$SECOND_FILE"', "")
-                self.assertIn(line.strip().replace('"$EXECUTION_FILE"', ""), same)
+                same = post.replace('"$FIRST_FILE"', "").replace('"$SECOND_FILE"', "").replace('"$EXECUTION_FILE"', "")
+                self.assertIn(line.strip().replace('"$EXECUTION_FILE"', "").replace('"$RUNNER_TEMP/review/first-record.json"', ""), same)
         index = ("The diff of each changed file outside intents/ and plans/ against origin/main, one file each, in the order of "
                  "the paths.\n- 001.diff: src/a.py (4 lines)\n- 002.diff: src/b.py (9 lines)\n- 003.diff: tests/test_a.py (5 lines)\n")
         runner = self.runner()

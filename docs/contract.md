@@ -284,6 +284,11 @@ The steps, in this order:
    the quality commands in its sandbox, and commits nothing. The commands `charter-gate` and `charter-check` do
    not run there: the machine holds no organization source at that time. It writes the text of the change request to
    `.charter-run/change-request.md`, or the reason of a stop to `.charter-run/blocked.md`.
+   The agent gets no file of the commands of the runner: the variables `GITHUB_STEP_SUMMARY`, `GITHUB_OUTPUT`,
+   `GITHUB_ENV`, `GITHUB_PATH`, and `GITHUB_STATE` are not in its environment, so a command that writes the
+   summary of a step when the runner names its file does not fail on a file outside the sandbox. The sandbox
+   puts empty files and folders into the folder, with names such as `.bashrc` and `.claude`; the brief says
+   that they are not of the repo.
 8. `result`: a copy of `.git`, made before the agent, replaces the `.git` of the folder, so no
    configuration and no hook of the agent runs. The folder `.charter-run/` moves out and is never committed.
    The script commits what the agent left and lists the changed paths with a NUL character between them.
@@ -855,7 +860,12 @@ reviewer runs a second time in the same round, with the same flags and the same 
 reads the diff file of each of these files and gives the whole report again. The report of the round is the
 one of the second read when its final answer holds the marker, else the one of the first read. One second
 read at most: a report of the second read that names files again is posted as it is, and the review stays
-open.
+open. The step before the second read prints the denied commands of the first read, because the last step
+prints the ones of the second read.
+
+A step of this workflow asks the fetched Charter whether it has a command, with `--help`, before it uses the
+command. The error of the script stays in the log, and the step prints one line when the command gives no
+answer. So the log shows a script that fails and an older version of Charter apart.
 
 The flag `review.code_blocks` ends the shadow period; the leader sets it with a change of the contract.
 Without it, or with `false`, the line blocks nothing. With `true`, the change request is not ready in five
