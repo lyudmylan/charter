@@ -57,7 +57,7 @@ jobs:
   run:
     name: run
     needs: decide
-    if: vars.CHARTER_RUNS != 'off' && !cancelled() && (needs.decide.outputs.start == 'true' || (github.event_name == 'workflow_dispatch' && inputs.change_request == '') || (github.event_name == 'issues' && github.event.label.name == 'charter-run'))
+    if: vars.CHARTER_RUNS != 'off' && !cancelled() && (needs.decide.outputs.start == 'true' || (github.event_name == 'workflow_dispatch' && inputs.change_request == '' && inputs.issue != '') || (github.event_name == 'issues' && github.event.label.name == 'charter-run'))
     # The image has a fixed name. On Ubuntu 26.04 the sandbox of Claude Code starts no command; on this
     # image, with the profile below, it does.
     runs-on: ubuntu-24.04
@@ -561,3 +561,18 @@ jobs:
           if [ "$BY" = person ] && ! grep -qx "start=true" "$RUNNER_TEMP/answer.txt"; then
             exit 1
           fi
+
+  # A start by hand with no number builds nothing and answers nothing: the two jobs above do not start. This
+  # job ends as failed and says so, in its log and in the summary of the run, so that the person who started
+  # it sees the reason. It reads no secret and holds no permission.
+  no_number:
+    name: no number
+    if: vars.CHARTER_RUNS != 'off' && github.event_name == 'workflow_dispatch' && inputs.issue == '' && inputs.change_request == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Say that the start names no number
+        run: |
+          echo "the start by hand names no issue and no change request, so no run starts: start the workflow again with the number of an issue, or with the number of the change request of a run" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1

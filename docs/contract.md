@@ -248,7 +248,9 @@ The gate runs between the run and the push: a failure publishes nothing.
 
 The workflow `run` takes a ready issue and runs an agent on it, with no person present. It always runs
 from the main branch. A person starts it: the label `charter-run` on an issue, or a start by hand with the
-number of an issue. Only a person with write access can do either. The same workflow answers the findings
+number of an issue. Only a person with write access can do either. A start by hand with no number of an
+issue and no number of a change request starts no run and no decision: the job `no number` ends as failed,
+and its log and the summary of the run say that the start needs a number. The same workflow answers the findings
 of the reviewers on the change request that a run built; the section below says what starts that. The variable `CHARTER_RUNS` of the repo
 with the value `off` stops the start of every run; the cancel of the code host stops a run that works. One
 run works at a time. The others wait in the order of their start, up to 100: the option `queue: max` of the

@@ -53,11 +53,12 @@ ANSWER_PUBLISH_STEP = "Publish the answer on the change request"
 MOVE_STEP = "Move the small points to their issue"
 DECIDE_MAIN_STEP, FIND_STEP, DECIDE_STEP = ("Take the main branch, for the decision", "Find the change request",
                                             "Decide whether an answer starts")
+NO_NUMBER_STEP = "Say that the start names no number"
 FOR_THE_DECISION = ", for the decision"
 ORDER = ["Take the main branch", None, READY_STEP, INSTALL_STEP, SETTINGS_STEP, BRANCH_STEP, PLANNER_BRIEF_STEP,
          PLANNER_STEP, FORM_STEP, AGAIN_STEP, PLANNED_STEP, BRIEF_STEP, AGENT_STEP,
          RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, MOVE_STEP, OUTCOME_STEP,
-         DECIDE_MAIN_STEP, FOR_THE_DECISION, FIND_STEP, DECIDE_STEP]
+         DECIDE_MAIN_STEP, FOR_THE_DECISION, FIND_STEP, DECIDE_STEP, NO_NUMBER_STEP]
 AFTER_AGENT = [RESULT_STEP, GATE_STEP, PUBLISH_STEP, ANSWER_PUBLISH_STEP, MOVE_STEP, OUTCOME_STEP]
 HOOKS_OFF = "-c core.hooksPath=/dev/null"
 RUN_TOKEN, WORKFLOW_TOKEN = "run-secret-value", "workflow-secret-value"
@@ -177,12 +178,12 @@ class Workflow(unittest.TestCase):
                 job_if = re.search(r"^    if: (.*)$", text, re.M).group(1)
                 cases = (
                     ({"github.event_name": "issues", "github.event.label.name": "charter-run"}, True),
-                    ({"github.event_name": "workflow_dispatch"}, True),
-                    ({"vars.CHARTER_RUNS": "on", "github.event_name": "workflow_dispatch"}, True),
+                    ({"github.event_name": "workflow_dispatch", "inputs.issue": "7"}, True),
+                    ({"vars.CHARTER_RUNS": "on", "github.event_name": "workflow_dispatch", "inputs.issue": "7"}, True),
                     ({"github.event_name": "issues", "github.event.label.name": "bug"}, False),
-                    ({"vars.CHARTER_RUNS": "off", "github.event_name": "workflow_dispatch"}, False),
+                    ({"vars.CHARTER_RUNS": "off", "github.event_name": "workflow_dispatch", "inputs.issue": "7"}, False),
                     ({"vars.CHARTER_RUNS": "off", "github.event_name": "issues", "github.event.label.name": "charter-run"}, False),
-                    ({"github.event_name": "workflow_dispatch", "cancelled": True}, False),
+                    ({"github.event_name": "workflow_dispatch", "inputs.issue": "7", "cancelled": True}, False),
                 )
                 for context, runs in cases:
                     with self.subTest(context=context):
@@ -335,7 +336,7 @@ class Workflow(unittest.TestCase):
         """sandbox-on-the-code-host, check 2: a name that moves to a later image is not in the workflow."""
         for name, text in self.files.items():
             with self.subTest(file=name):
-                self.assertEqual(re.findall(r"(?m)^    runs-on: (.+)$", text), ["ubuntu-24.04", "ubuntu-24.04"])
+                self.assertEqual(re.findall(r"(?m)^    runs-on: (.+)$", text), ["ubuntu-24.04"] * 3)
 
     def test_the_workflow_of_this_repo_follows_the_template(self):
         """run-from-an-issue, check 11: the two files differ only in the place of the scripts of Charter, which

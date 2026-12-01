@@ -542,7 +542,7 @@ class Workflow(Temp):
                 self.assertIn("  pull-requests: write", text)
                 self.assertIn("  decide:\n    name: decide\n", text)
                 self.assertIn("    name: run\n    needs: decide\n", text)
-                run_if, decide_if = re.findall(r"^    if: (.*)$", text, re.M)
+                run_if, decide_if = re.findall(r"^    if: (.*)$", text, re.M)[:2]
                 same = {"github.event.workflow_run.head_repository.full_name": "owner/name", "github.repository": "owner/name"}
                 decide_cases = (
                     ({"github.event_name": "workflow_run", **same}, True),
