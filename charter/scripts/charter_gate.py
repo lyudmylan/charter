@@ -257,6 +257,7 @@ MSG = {
     "review_none": "review loop: no review yet",
     "review_round": "round {rounds} of {limit}",
     "review_round_no_limit": "round {rounds}, no limit in the contract",
+    "review_reports": "{where}, {total} reports in all",
     "review_no_line": "review loop: {where}, no severity line in the report",
     "review_open": "review loop: {where}, highest open severity {severity}: a finding at {threshold} or above keeps the loop open, the author answers",
     "review_limit": "review loop: {where}, highest open severity {severity}: the limit is reached, a person decides",
@@ -309,6 +310,7 @@ MSG = {
     "answer_start_no_limit": "answer: round {rounds}, no limit in the contract, open at {threshold} or above: {reviewers}",
     "answer_no_limit": "no answer: the contract holds no limit of rounds, {field}, so only a person starts an answer",
     "answer_small_done": "no answer: the answer on the small points ran on this change request already",
+    "small_not_started": "answer on the small points: not started, {reviewer} is at round {rounds} of {limit}: a person decides",
     "answer_unread": "no answer: the newest report of the reviewer of the code names {count} changed files that it did not read: a person decides",
     "answer_small": "answer on the small points: round {rounds} of {limit}, closed below {threshold}: {reviewers}",
     "answer_small_no_limit": "answer on the small points: round {rounds}, no limit in the contract, closed below {threshold}: {reviewers}",
@@ -791,6 +793,13 @@ def current_round(reports: list[str | None], threshold: str) -> int:
     return len(reports) - start
 
 
+def round_where(rounds: int, limit: int | None, total: int) -> str:
+    """The words on the round of a loop. A loop starts again after a report below the threshold, so when the reviewer
+    gave more reports than the loop holds, the line names the count of all reports too."""
+    where = msg("review_round", rounds=rounds, limit=limit) if limit is not None else msg("review_round_no_limit", rounds=rounds)
+    return msg("review_reports", where=where, total=total) if total > rounds else where
+
+
 def review_round(facts: dict, e: cc.Effective) -> int:
     """The round from the reports, or, in a facts file of an older collector, the count `review_rounds`."""
     if FACT_REVIEW_REPORTS not in facts:
@@ -805,7 +814,7 @@ def review_loop_state(facts: dict, e: cc.Effective) -> str:
     if not rounds:
         return msg("review_none")
     limit = e.values.get(FIELD_REVIEW_LOOP)
-    where = msg("review_round", rounds=rounds, limit=limit) if limit is not None else msg("review_round_no_limit", rounds=rounds)
+    where = round_where(rounds, limit, len(facts.get(FACT_REVIEW_REPORTS) or []))
     if severity is None:
         return msg("review_no_line", where=where)
     threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
@@ -891,6 +900,30 @@ def is_code(path: str) -> bool:
     return not (path.startswith(INTENTS_DIR) or path.startswith(PLANS_DIR))
 
 
+def small_points_at_limit(facts: dict, e: cc.Effective) -> tuple[str, int, int] | None:
+    """The reviewer, the round and the limit, when the answer on the small points of a change request of a run
+    cannot start because a reviewer that takes part is at the limit of rounds: each newest report is below the
+    threshold, one of them holds a small point (a report at low stands for one), and no such answer ran before. Else None."""
+    limit = e.values.get(FIELD_REVIEW_LOOP)
+    if limit is None or facts.get(FACT_RUN) is None or facts.get(FACT_SMALL_POINTS) is True:
+        return None
+    threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
+    changed = facts[FACT_CHANGED_FILES]
+    taking = []
+    if any(not is_code(f) for f in changed):
+        taking.append((msg("reviewer_intents"), facts.get(FACT_REVIEW_REPORTS) or []))
+    if any(is_code(f) for f in changed):
+        taking.append((msg("reviewer_code"), facts.get(FACT_CODE_REVIEW_REPORTS) or []))
+    if not taking or any(not r or r[-1] is None or SEVERITIES.index(r[-1]) >= SEVERITIES.index(threshold) for _, r in taking):
+        return None
+    if all(r[-1] == SEVERITIES[0] for _, r in taking):
+        return None
+    for name, reports in taking:
+        if current_round(reports, threshold) >= limit:
+            return name, current_round(reports, threshold), limit
+    return None
+
+
 def code_review_round(facts: dict, e: cc.Effective) -> int:
     """The round of the current loop of the code review, from its reports."""
     return current_round(facts.get(FACT_CODE_REVIEW_REPORTS, []), e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD))
@@ -913,7 +946,7 @@ def code_review_state(facts: dict, e: cc.Effective) -> tuple[str, bool]:
         reports = facts[FACT_CODE_REVIEW_REPORTS]
         rounds, severity = code_review_round(facts, e), reports[-1]
         limit = e.values.get(FIELD_REVIEW_LOOP)
-        where = msg("review_round", rounds=rounds, limit=limit) if limit is not None else msg("review_round_no_limit", rounds=rounds)
+        where = round_where(rounds, limit, len(reports))
         values = dict(where=where, severity=severity, threshold=threshold)
         if severity is None:
             line, blocks = msg("code_review_no_line", where=where), True
@@ -1146,6 +1179,9 @@ def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
     reasons.append(code_line)
     if code_blocks:
         passed = False
+    at_limit = small_points_at_limit(facts, e)
+    if at_limit is not None:
+        reasons.append(msg("small_not_started", reviewer=at_limit[0], rounds=at_limit[1], limit=at_limit[2]))
 
     tier, spec, raised, path_tier = tier_of_change(facts, e)
     detail: dict = {JSON_KEY_TIER: tier, JSON_KEY_APPROVER: spec.get(TIER_APPROVER), JSON_KEY_MERGES: [],

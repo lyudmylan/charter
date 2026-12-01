@@ -239,6 +239,38 @@ class Verdict(TierTemp):
                 self.assertEqual(cg.tier_of_change(facts, e)[0], "high")
 
 
+    def facts_of_a_run(self, reports: list) -> dict:
+        return {**CODE, cg.FACT_RUN: PLANNED[cg.FACT_RUN], cg.FACT_CODE_REVIEW_REPORTS: reports,
+                cg.FACT_CODE_REVIEW_COMMIT: CODE[cg.FACT_HEAD_COMMIT]}
+
+    def test_the_line_on_the_small_points_not_started_at_the_limit(self):
+        """points-of-the-reviews-2, check 1: with each newest report below the threshold and a reviewer at the
+        limit of rounds, the verdict prints the line that the answer on the small points did not start; not with a
+        reviewer below the limit, not with reports at `none`, not after that answer ran."""
+        words = "answer on the small points: not started, the reviewer of the code is at round 3 of 3: a person decides"
+        code, out = self.verdict(self.facts_of_a_run(["medium", "medium", "low"]))
+        self.assertIn(words, out)
+        for case, facts in {"below the limit": self.facts_of_a_run(["medium", "low"]),
+                            "at none": self.facts_of_a_run(["medium", "medium", "none"]),
+                            "open": self.facts_of_a_run(["low", "medium", "medium"]),
+                            "answered before": {**self.facts_of_a_run(["medium", "medium", "low"]), cg.FACT_SMALL_POINTS: True},
+                            "no run": {key: value for key, value in self.facts_of_a_run(["medium", "medium", "low"]).items()
+                                       if key != cg.FACT_RUN}}.items():
+            with self.subTest(case=case):
+                self.assertNotIn("not started", self.verdict(facts)[1])
+
+    def test_the_line_of_a_loop_names_all_reports(self):
+        """points-of-the-reviews-2, check 2: a loop that started again after a report below the threshold names the
+        count of all reports; a loop that holds all reports names none."""
+        code, out = self.verdict(self.facts_of_a_run(["low", "low", "medium"]))
+        self.assertIn("code review: round 1 of 3, 3 reports in all, highest open severity medium", out)
+        code, out = self.verdict(self.facts_of_a_run(["medium", "low"]))
+        self.assertIn("code review: round 2 of 3, highest open severity low", out)
+        code, out = self.verdict({**CODE, cg.FACT_REVIEW_REPORTS: ["low", "low", "medium"], cg.FACT_REVIEW_COMMIT: "1" * 40,
+                                  cg.FACT_REVIEW_SEVERITY: "medium"})
+        self.assertIn("review loop: round 1 of 3, 3 reports in all, highest open severity medium", out)
+
+
 class Workflows(Temp):
     def test_a_refused_start_is_printed_first(self):
         """points-of-the-reviews, check 7: in the workflow `milestone`, with a stand-in for `gh` that fails on the start
@@ -303,6 +335,24 @@ class Texts(Temp):
         brief = one_line(crun.planner_brief({"number": 7, "title": "A user sees the list", "body": ""}, "intents/work-item-7.md"))
         self.assertIn("`checks.product`", brief)
         self.assertIn("the intent names the scenario of the product test that shows the change", brief)
+
+    def test_the_brief_names_who_runs_the_contract_checks(self):
+        """points-of-the-reviews-2, check 3: the brief of the developer says that the code host runs the contract
+        checks, and that the leader is not asked to confirm them."""
+        brief = one_line(crun.brief({"number": 7, "title": "A user sees the list", "body": ""}, "intents/work-item-7.md"))
+        self.assertIn("The code host runs the contract checks, so do not ask the leader to confirm them", brief)
+
+    def test_the_documents_and_the_version_of_the_small_points(self):
+        """points-of-the-reviews-2, check 5: the skill `tracker` says that a person adds a point as a line of the text
+        of the issue; step 2 of the run has the sentence on the blocked run before the sentence on the secret; both
+        manifests name one version, 0.3.40 or later."""
+        tracker = one_line((ROOT / "charter-practices" / "skills" / "tracker" / "SKILL.md").read_text())
+        self.assertIn("adds it as a line of its text, not as a comment", tracker)
+        contract = one_line((ROOT / "docs" / "contract.md").read_text())
+        self.assertLess(contract.index("Else the run ends as blocked, with the reason on the issue."),
+                        contract.index("the step reads whether the secret `CHARTER_RUN_TOKEN` has a value"))
+        self.assertEqual(version("charter"), version("charter-practices"))
+        self.assertGreaterEqual(version("charter"), (0, 3, 40))
 
     def test_the_documents_and_the_version(self):
         """points-of-the-reviews, check 11: the document holds the sentence of Q3 and the account of the default token,

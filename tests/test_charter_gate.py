@@ -495,20 +495,20 @@ class ReviewRounds(Temp):
         self.assertEqual(cg.current_round(["medium", "medium"], "high"), 1)            # the threshold of the contract decides
         self.assertEqual(cg.current_round(["medium", "medium"], "medium"), 2)
         out = self.verdict(["high", "low", "low"])
-        self.assertIn("review loop: round 1 of 3, highest open severity low: " + self.CLOSED, out)
+        self.assertIn("review loop: round 1 of 3, 3 reports in all, highest open severity low: " + self.CLOSED, out)
 
     def test_the_first_review_of_a_plan_is_round_one(self):
         """review-rounds, check 2: the case of the adopter, an intent that used three rounds and closed, then the
         first review of its plan with a medium finding."""
         out = self.verdict(["high", "medium", "low", "medium"])
-        self.assertIn("review loop: round 1 of 3, highest open severity medium: a finding at medium or above " + self.OPEN, out)
+        self.assertIn("review loop: round 1 of 3, 4 reports in all, highest open severity medium: a finding at medium or above " + self.OPEN, out)
 
     def test_a_push_after_a_closed_loop_is_no_round_above_the_limit(self):
         """review-rounds, check 2: the case of #57, pushes after a closed loop."""
         for reports in (["high", "medium", "low", "low", "none"], ["high", "high", "high", "none", "low", "none", "low"]):
             with self.subTest(reports=reports):
                 out = self.verdict(reports)
-                self.assertIn("review loop: round 1 of 3, highest open severity", out)
+                self.assertIn("review loop: round 1 of 3, ", out)
                 self.assertIn(self.CLOSED, out)
                 self.assertNotRegex(out, r"round [4-9] of 3")
 
@@ -517,7 +517,7 @@ class ReviewRounds(Temp):
         out = self.verdict(["high", "medium", "high"])
         self.assertIn("review loop: round 3 of 3, highest open severity high: " + self.LIMIT, out)
         out = self.verdict(["low", "high", "medium", "high"])
-        self.assertIn("review loop: round 3 of 3, highest open severity high: " + self.LIMIT, out)
+        self.assertIn("review loop: round 3 of 3, 4 reports in all, highest open severity high: " + self.LIMIT, out)
 
     def test_a_report_without_a_severity_line_counts_as_open(self):
         """review-rounds, check 3."""
@@ -525,7 +525,7 @@ class ReviewRounds(Temp):
         self.assertEqual(cg.current_round([None, None], "medium"), 2)
         out = self.verdict(["high", None, "medium"])
         self.assertIn("review loop: round 3 of 3, highest open severity medium: " + self.LIMIT, out)
-        self.assertIn("review loop: round 2 of 3, no severity line in the report", self.verdict(["low", "high", None]))
+        self.assertIn("review loop: round 2 of 3, 3 reports in all, no severity line in the report", self.verdict(["low", "high", None]))
 
     def test_older_facts_are_read_as_before(self):
         """review-rounds, check 4: a facts file without `review_reports` takes the round from `review_rounds`."""
@@ -630,7 +630,7 @@ class CodeReview(Temp):
                 self.assertIn(f"code review: round 1 of 3, highest open severity {severity}: a finding at medium", out)
         code, out = self.verdict(True, **self.reviewed(["low", None]))
         self.assertEqual(code, cc.FAIL, out)
-        self.assertIn("code review: round 1 of 3, no severity line in the report", out)
+        self.assertIn("code review: round 1 of 3, 2 reports in all, no severity line in the report", out)
 
     def test_a_change_of_code_without_a_report_blocks(self):
         """code-reviewer, check 8: no report yet, and facts without the code review."""
