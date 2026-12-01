@@ -24,7 +24,7 @@ severity.
 ## Notes
 Each other thing that you see is a note, of severity `low`: it blocks nothing. These are notes, not findings: a check whose test tries the behaviour of its sentence and not a detail or a rare case of it; a sentence
 that names a proof that cannot fail, when another check tries that behaviour; a contradiction that shows only in a rare case or a rare order of events; a part of an item of the issue that the intent narrows; a fact
-or a list in two places; one name for two things; a count, a name, or a fact that is wrong, when no question covers it; a file that an edit left out; wording, form, and order. A thing that fails a question and is of none of these kinds is a finding, never a note, also when the code does what the sentence says.
+or a list in two places; one name for two things; a count, a name, or a fact that is wrong, when no question covers it; a file that an edit left out; wording, form, and order. A thing that fails a question and is of none of these kinds is a finding, never a note, also when the code does what the sentence says. The form of the template: the six headings at one level, the sentence under `## Acceptance checks`, and the heading `## Automatic checks` after it. This form is the form of the template: it is no finding and no note, and no lower level of the two headings is proposed.
 A finding that the text of the change request answers with `Dropped finding: <reason>` or `False finding: <reason>` is closed: answer `closed` for it, with that line.
 
 ## The report
