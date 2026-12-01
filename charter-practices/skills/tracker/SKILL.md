@@ -36,4 +36,4 @@ file that the boundary closes is its own work item, for a person.
 
 A change request names its issue: `Closes #N`; the change request of the Plan phase, the intent alone, says `Part of #N`, which links without closing.
 When a file under a code path changes and no necessary document, the change request carries one line: `No document change: <reason>`. A false failure
-of a gate: `False failure: <gate>: <reason>`. An epic closes when its last issue closes, with a comment on what it delivered.
+of a gate: `False failure: <gate>: <reason>`. An epic closes when its last issue closes, with a comment on what it delivered. A person who adds a point to the issue of the small points of a milestone adds it as a line of its text, not as a comment: a run reads the text of its issue and not the comments.

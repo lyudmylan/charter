@@ -101,6 +101,22 @@ class Decision(Temp):
         self.assertEqual(code, cc.PASS, out.getvalue())
         return dict(line.split("=", 1) for line in out.getvalue().splitlines())
 
+    def test_the_line_of_the_small_points_says_what_it_counts(self):
+        """points-of-the-reviews-2, check 4: the text of the change request says that the line `Small points:` counts
+        the small points of the reviews of this change request; the line keeps its start; a second answer replaces
+        both lines."""
+        old = self.dir / "old.md"
+        old.write_text("Closes #7\n\nThe change.\n")
+        line = "Small points: 1 corrected, 0 dropped, 0 moved"
+        once = cr.with_small_line(old.read_text(), line)
+        self.assertIn(line, once.splitlines())
+        self.assertIn("The line above counts the small points of the reviews of this change request, not the points of the issue of the small points",
+                      once)
+        self.assertEqual(len([l for l in once.splitlines() if l.startswith("Small points:")]), 1)
+        twice = cr.with_small_line(once, "Small points: 2 corrected, 0 dropped, 0 moved")
+        self.assertEqual(twice.count(cr.SMALL_NOTE), 1)
+        self.assertNotIn(line, twice)
+
     def test_the_answer_on_the_small_points_starts_one_time(self):
         """small-points-of-a-review, check 1: with no open finding at the threshold, a newest report at `low` on the
         head commit, and no answer on the small points before, the answer on the small points starts and the
@@ -228,10 +244,10 @@ class Answers(Temp):
         changed.write_bytes(b"")
         bodies = {
             "a section for the leader": ("Closes #7\n\nDone: A user sees the list\n\n## For the leader\n\nEach check holds.\n\n## Notes\n\nMore.\n",
-                                         "## For the leader\n\nEach check holds.\n" + line + "\n\n## Notes"),
-            "no section": ("Closes #7\n\nThe change.\n", "Closes #7\n" + line + "\n\nThe change."),
+                                         "## For the leader\n\nEach check holds.\n" + line + "\n" + cr.SMALL_NOTE + "\n\n## Notes"),
+            "no section": ("Closes #7\n\nThe change.\n", "Closes #7\n" + line + "\n" + cr.SMALL_NOTE + "\n\nThe change."),
             "a line of an earlier answer": ("Closes #7\n" + "Small points: 0 corrected, 0 dropped, 0 moved\n\nThe change.\n",
-                                            "Closes #7\n" + line + "\n\nThe change."),
+                                            "Closes #7\n" + line + "\n" + cr.SMALL_NOTE + "\n\nThe change."),
         }
         for case, (given, expected) in bodies.items():
             with self.subTest(case=case):

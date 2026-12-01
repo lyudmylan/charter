@@ -224,6 +224,9 @@ MOVED_LINE = re.compile(r"^Moved:\s*(\S.*)$")
 # facts collector reads the line in the comment back: the answer on the small points ran.
 SMALL_LINE = "Small points: {corrected} corrected, {dropped} dropped, {moved} moved"
 SMALL_PREFIX = "Small points:"
+# The line under the counts. The start of the counts stays, because the scripts read it.
+SMALL_NOTE = ("The line above counts the small points of the reviews of this change request, "
+              "not the points of the issue of the small points.")
 DROPPED_BY_AGENT = "Dropped finding: " + cg.AGENT_DROP + "{reason}"
 ANSWER_LINES_LIMIT = 40        # lines of the answers in the comment of an answer
 ANSWER_COMMIT = "Answer the findings of review round {round} (#{number})"
@@ -239,7 +242,7 @@ BRIEF = """You build one work item of this repo, with no person present.
 4. Run the quality commands of the contract, `checks.quality` in `charter.toml`, until they pass. Run them
    as the contract writes them. The commands `charter-gate` and `charter-check` that `AGENTS.md` names do
    not run here: this machine holds no organization source. The checks of the code host run them on the
-   change request.
+   change request. The code host runs the contract checks, so do not ask the leader to confirm them.
 5. When the contract names a product test, `checks.product` in `charter.toml`, run its commands until they pass.
 6. Change no file that the boundary of the contract closes, `boundary.no_write` in `charter.toml`. When the
    work needs such a change, stop and say so in `{blocked}`.
@@ -945,9 +948,10 @@ def with_small_line(text: str, line: str) -> str:
     the last line of the section `## For the leader` when the text has one; else the line under the closing
     line at the top, or the first line when the text has no closing line."""
     lines = text.splitlines()
+    line = f"{line}\n{SMALL_NOTE}"
     held = next((i for i, old in enumerate(lines) if old.strip().startswith(SMALL_PREFIX)), None)
     if held is not None:
-        lines[held] = line
+        lines[held:held + (2 if held + 1 < len(lines) and lines[held + 1].strip() == SMALL_NOTE else 1)] = line.split("\n")
         return "\n".join(lines)
     start = next((i for i, old in enumerate(lines) if old.strip() == LEADER_HEADING), None)
     if start is not None:
@@ -1011,7 +1015,7 @@ def outcome(state: str, reason: str, agent: Path | list[Path], url: str | None, 
     if answered is not None:
         lines.append(ANSWERED_LINE.format(commit=answered.lower()))
         if small and state == STATE_ANSWERED:
-            lines.append(small_line(answer_lines(answers)))
+            lines += [small_line(answer_lines(answers)), SMALL_NOTE]
     if state in (STATE_PUBLISHED, STATE_ANSWERED):
         lines.append(msg("outcome_url", url=url))
     else:
