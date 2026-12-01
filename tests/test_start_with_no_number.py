@@ -41,6 +41,9 @@ class Start(unittest.TestCase):
             with self.subTest(file=name):
                 jobs = conditions(text)
                 self.assertEqual(sorted(jobs), ["decide", "no_number", "run"])
+                for job, part in (("run", "needs.decide.outputs.start == 'true'"), ("decide", "github.event_name == 'workflow_run'"),
+                                  ("no_number", "inputs.issue == ''")):
+                    self.assertIn(part, jobs[job], job)
                 self.assertFalse(evaluate(jobs["run"], BY_HAND), jobs["run"])
                 self.assertFalse(evaluate(jobs["decide"], BY_HAND), jobs["decide"])
                 self.assertTrue(evaluate(jobs["no_number"], BY_HAND), jobs["no_number"])

@@ -17,7 +17,7 @@ agent, and the run of the workflow ends as failed with a reason that the person 
   permission and reads no secret. The stop switch, the variable `CHARTER_RUNS` with the value `off`, stops
   this job too.
 - The reason is one line: the start names no issue and no change request, so no run starts, and the person
-  starts the workflow again with one of the two numbers.
+  starts the workflow again with the number of an issue, or with the number of the change request of a run.
 - A person made this change: the boundary closes the workflow files to a run with no person. A run of an
   agent stopped after the planner, with that reason.
 - The older tests that hold the form of the workflow follow it: the list of the steps, the count of the jobs
@@ -61,5 +61,5 @@ Each check proves one sentence of the goal or of the scope.
 ## Manual checks
 
 6. After the merge, the leader or a session on her word starts the workflow `run` of this repo by hand with
-   no number, one time. The run ends as failed in less than one minute, the job `no number` shows the reason,
-   and no agent starts. who: the leader. Not automatic: no test of this repo starts a workflow of the code host.
+   no number, one time. The run ends as failed in less than one minute, the job `no_number`, with the name
+   "no number" on the code host, shows the reason, and no agent starts. who: the leader. Not automatic: no test of this repo starts a workflow of the code host.
