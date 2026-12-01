@@ -270,8 +270,8 @@ The steps, in this order:
    contract of the main branch are copied outside the folder.
 2. `ready`: the issue is open, it names exactly one intent with the line `Intent: intents/<part>.md`, and
    that intent is a file of the main branch. An issue that names no intent is a planned run, as the section
-   below says. Before that, the step reads whether the secret `CHARTER_RUN_TOKEN` has a value, as step 10
-   says. Else the run ends as blocked, with the reason on the issue.
+   below says. Else the run ends as blocked, with the reason on the issue. Before that, the step reads
+   whether the secret `CHARTER_RUN_TOKEN` has a value, as step 10 says.
 3. The toolchain block of the repo, with the steps of the block of `tests`.
 4. The sandbox of Linux and Claude Code, at the version that the workflow names. The machine is the image
    `ubuntu-24.04`, by its name: on Ubuntu 26.04 the sandbox of Claude Code starts no command.
@@ -407,7 +407,9 @@ charter-milestone small --repo owner/name --issue N --change-request M --points 
    `planner=false`. A small point on the intent of a planned work item is moved or dropped.
 3. `body --small` puts the line `Small points: <n> corrected, <n> dropped, <n> moved` into the text of the
    change request: as the last line of the section `## For the leader`, or else under the closing line. A
-   text that holds such a line gets it replaced. Each line `Dropped finding:` goes into the text as before.
+   text that holds such a line gets it replaced. A second line under it, `The line above counts ...`, says what the first counts: the
+   small points of the reviews of this change request, not the points of the issue of the small points. Each
+   line `Dropped finding:` goes into the text as before.
 4. `outcome --small` puts the same line into the comment of an answer with the state `answered`. The facts
    collector reads it back into the fact `small_points_answered`: true when a comment of the account of the
    workflow holds the line `Answered commit:` and a line that starts with `Small points:`. A facts file of an
@@ -793,8 +795,13 @@ on the change request as its own comment: the reviewer posts a new comment at ea
 earlier one. Each report names the head commit that it covers, in a line `Commit: <identifier>`. A run
 that ends without a new report that names the head commit fails, is no round, and prints the denied
 commands of the agent in its log. The collecting step reads the severity line of each report, and the verdict
-prints `review loop: round <n> of <limit>, highest open severity <level>: ...`. In shadow mode, this line
-changes no verdict.
+prints `review loop: round <n> of <limit>, highest open severity <level>: ...`. Each report of the reviewer
+on the change request counts for the total, also a report of an earlier loop; when the total is more than the
+round, the line names it: `round <n> of <limit>, <total> reports in all`. In shadow mode, this line
+changes no verdict. When each newest report is below the threshold, one of them holds a small point, no answer
+on the small points ran, and a reviewer is at the limit of rounds, the answer on the small points does not
+start, and the verdict prints the line `answer on the small points: not started, <reviewer> is at round <n> of
+<limit>: a person decides`.
 
 ## The reviewer of the code
 
@@ -818,7 +825,7 @@ The collecting step, given `--code-review-workflow review-code.yml`, writes `cod
 severity line of each report of the code review, oldest first, apart from the reports of the intent
 review; `code_review_commit`, the line `Commit:` of the newest one; and `head_commit`, the commit that the
 facts describe. The verdict counts the round as for the intents and prints one line,
-`code review: round <n> of <limit>, highest open severity <level>: ...`.
+`code review: round <n> of <limit>, highest open severity <level>: ...`, with the count of all reports as for the intents.
 
 A report holds one line before the severity line: `Files not read: none`, or `Files not read: <path>, <path>`
 with each changed file outside `intents/` and `plans/` whose diff the reviewer did not read. After the first

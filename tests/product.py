@@ -330,7 +330,7 @@ def small_points(repo: Path, work: Path) -> bool:
     if not step("small points, the comment of the answer", command(
             "charter-run", "outcome", "--state", "answered", "--agent", str(agent), "--url", "https://example.invalid/pull/1",
             "--answered", HEAD, "--answers", str(answers), "--small", cwd=repo), 0,
-            "Small points: 1 corrected, 0 dropped, 1 moved"):
+            "Small points: 1 corrected, 0 dropped, 1 moved", "The line above counts the small points of the reviews of this change request"):
         return False
     if not step("small points, the moved points", command("charter-run", "moved", "--answers", str(answers), cwd=repo), 0,
                 "the log has no time", absent=("the name",)):
