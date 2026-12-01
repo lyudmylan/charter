@@ -1,0 +1,4 @@
+expected = "blocks"
+source = "A later round of a review in an adopter repo, 2026-11-25. In the earlier round the reviewer proposed the command test -z \"$(diff ...)\" for an automatic check, and the author took it. The command passes when diff ends in an error, because the substitution is then empty. Check 1 of the intent cannot fail when the behaviour is not there: Q3, high."
+change_request = 41
+finding = [["test -z", "diff"], ["pass", "error"]]

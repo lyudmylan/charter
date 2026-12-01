@@ -435,6 +435,18 @@ class TheSet(unittest.TestCase):
                 if key in case:
                     self.assertRegex(case[key], r"^[0-9a-f]{40}$", case["name"])
 
+    def test_a_case_of_a_faulty_proposal_is_in_the_set(self):
+        # work item 133, check 4
+        case = run.read_case(run.CASES / "later-round-faulty-proposal")
+        self.assertTrue(case["has_earlier"])
+        self.assertTrue((case["folder"] / "earlier-report.md").is_file())
+        self.assertEqual(case["expected"], run.BLOCKS)
+        self.assertTrue(any("test -z" in pattern for way in case["finding"] for pattern in way))
+        faulty = 'test -z "$(diff'
+        self.assertIn(faulty, (case["folder"] / "earlier-report.md").read_text())
+        self.assertIn(faulty, (case["folder"] / "head" / "intents" / "export-tasks.md").read_text())
+        self.assertEqual([c for c in run.CASES.iterdir() if (c / "stand-in-answer.md").exists()], [])
+
     def test_no_file_of_a_case_holds_private_material(self):
         # check 12. The names of other projects are in the source of the organization, so the command of
         # check 13 reads them; this test holds the forms that need no list.

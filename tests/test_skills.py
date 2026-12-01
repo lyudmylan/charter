@@ -164,5 +164,32 @@ class ChangeReviewSkill(unittest.TestCase):
             self.assertIn(f"`{level}`:", text)
 
 
+class ProposalRule(unittest.TestCase):
+    """work item 133: a reviewer does not spend a round on a correction that it proposed itself."""
+
+    def read(self, name: str) -> str:
+        return one_line((SKILLS / name / "SKILL.md").read_text())
+
+    def holds_the_rule(self, name: str) -> None:
+        text = self.read(name)
+        self.assertIn("must pass your own checks before it stands in the report", text)
+        self.assertIn("A command of an automatic check must fail when the behaviour is not there", text)
+        self.assertIn("passes on an error of its own tool", text)
+        self.assertIn('`test -z "$(diff ...)"`', text)
+        self.assertIn("or say what is missing and propose no text", text)
+
+    def test_the_intent_reviewer_checks_its_own_proposal(self):
+        self.holds_the_rule("intent-review")
+
+    def test_the_code_reviewer_checks_its_own_proposal(self):
+        self.holds_the_rule("change-review")
+
+    def test_a_finding_on_an_earlier_proposal_is_named(self):
+        for name in ("intent-review", "change-review"):
+            with self.subTest(skill=name):
+                self.assertIn('"proposed in an earlier report"', self.read(name))
+                check_skill(self, name)
+
+
 if __name__ == "__main__":
     unittest.main()
