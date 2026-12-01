@@ -903,7 +903,7 @@ def is_code(path: str) -> bool:
 def small_points_at_limit(facts: dict, e: cc.Effective) -> tuple[str, int, int] | None:
     """The reviewer, the round and the limit, when the answer on the small points of a change request of a run
     cannot start because a reviewer that takes part is at the limit of rounds: each newest report is below the
-    threshold, one of them holds a small point, and no such answer ran before. Else None."""
+    threshold, one of them holds a small point (a report at low stands for one), and no such answer ran before. Else None."""
     limit = e.values.get(FIELD_REVIEW_LOOP)
     if limit is None or facts.get(FACT_RUN) is None or facts.get(FACT_SMALL_POINTS) is True:
         return None

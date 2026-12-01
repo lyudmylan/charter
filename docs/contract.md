@@ -798,7 +798,7 @@ commands of the agent in its log. The collecting step reads the severity line of
 prints `review loop: round <n> of <limit>, highest open severity <level>: ...`. Each report of the reviewer
 on the change request counts for the total, also a report of an earlier loop; when the total is more than the
 round, the line names it: `round <n> of <limit>, <total> reports in all`. In shadow mode, this line
-changes no verdict. When each newest report is below the threshold, one of them holds a small point, no answer
+changes no verdict. When each newest report is below the threshold, one of them holds a small point (a newest report at low stands for one), no answer
 on the small points ran, and a reviewer is at the limit of rounds, the answer on the small points does not
 start, and the verdict prints the line `answer on the small points: not started, <reviewer> is at round <n> of
 <limit>: a person decides`.

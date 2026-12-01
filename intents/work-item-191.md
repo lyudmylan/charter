@@ -43,7 +43,7 @@ the limit of rounds. A change of how the gate counts the rounds.
 3. The brief of the developer says that the code host runs the contract checks.
    test: `tests/test_points_of_the_reviews.py::Texts.test_the_brief_names_who_runs_the_contract_checks`
 4. The text of the change request says what the line `Small points:` counts, and the line keeps its start.
-   test: `tests/test_small_points.py::Answers.test_the_line_of_the_small_points_says_what_it_counts`
+   test: `tests/test_small_points.py::Decision.test_the_line_of_the_small_points_says_what_it_counts`
 5. The skill `tracker` says that a person adds a point as a line of the text of the issue; the step 2 of the
    run in `docs/contract.md` has the sentence on the blocked run before the sentence on the secret; both
    manifests name the same next version.
