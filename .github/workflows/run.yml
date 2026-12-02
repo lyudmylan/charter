@@ -64,7 +64,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Take the main branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -521,7 +521,7 @@ jobs:
       small: ${{ steps.answer.outputs.small }}
     steps:
       - name: Take the main branch, for the decision
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false

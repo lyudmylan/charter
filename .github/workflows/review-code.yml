@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The token of the workflow does not stay in the folder: the reviewer reads that folder.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -86,7 +86,7 @@ jobs:
           REPORTS=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
             --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | startswith("<!-- charter-code-review -->"))] | length')
           echo "reports=$REPORTS" >> "$GITHUB_OUTPUT"
-      - uses: anthropics/claude-code-action@v1
+      - uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1.0.292
         id: review
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -191,7 +191,7 @@ jobs:
             echo "no second read: the first report names no changed file as not read, or it is not complete"
           fi
           echo "second=$SECOND" >> "$GITHUB_OUTPUT"
-      - uses: anthropics/claude-code-action@v1
+      - uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1.0.292
         id: second
         if: steps.first.outputs.second == 'true'
         with:

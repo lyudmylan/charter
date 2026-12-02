@@ -253,8 +253,9 @@ class Workflow(unittest.TestCase):
                     block = step_text(text, step)
                     if "secrets.GITHUB_TOKEN" in block:
                         self.assertIn(step, (READY_STEP, OUTCOME_STEP, MOVE_STEP, FIND_STEP, DECIDE_STEP))
-                uses = re.findall(r"uses: (\S+)", text)
-                self.assertEqual(uses, ["actions/checkout@v4", "actions/checkout@v4"])
+                uses = re.findall(r"uses: (\S+)@[0-9a-f]{40} # (v\d+)\.", text)
+                self.assertEqual(uses, [("actions/checkout", "v4"), ("actions/checkout", "v4")])
+                self.assertEqual(len(uses), text.count("uses:"))
                 for step in ("Take the main branch", DECIDE_MAIN_STEP):
                     self.assertIn("          persist-credentials: false\n", step_text(text, step))
 

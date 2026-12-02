@@ -169,7 +169,7 @@ class Workflows(Temp):
                 self.assertLess(checkout, start)
                 self.assertLess(end, gate)
                 for part in ("        with:\n          persist-credentials: false\n",
-                             re.search(r"      - uses: actions/checkout@\S+\n", tests).group(0)):
+                             re.search(r"      - uses: actions/checkout@\S+ # \S+\n", tests).group(0)):
                     self.assertIn(part, product)
                 fetch = re.search(r"      - name: Fetch Charter.*?(?=      - name: Run)", tests, re.S)
                 if fetch:
