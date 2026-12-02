@@ -1363,6 +1363,9 @@ def build_record(facts: dict, verdict: str, origin: str, reasons: list[str], det
         RECORD_MERGE_BY_VERDICT: detail.get(RECORD_MERGE_BY_VERDICT) is True,
         RECORD_WAITS_FOR: detail.get(RECORD_WAITS_FOR) or [],
         FACT_RUN: detail.get(FACT_RUN),
+        # The commit that the record describes. The step that writes the record reads it: a run of the verdict
+        # for an earlier commit must not write over the record of the head commit.
+        FACT_HEAD_COMMIT: facts.get(FACT_HEAD_COMMIT),
         **({FACT_CODE_REVIEW_UNREAD: facts[FACT_CODE_REVIEW_UNREAD]} if FACT_CODE_REVIEW_UNREAD in facts else {}),
     }
 

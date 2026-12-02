@@ -145,6 +145,8 @@ MSG = {
     "network": "GitHub is not reachable: {url}: {error}",
     "graphql": "GitHub answered errors for the review threads: {errors}",
     "record_done": "record {action} on change request {number}",
+    "record_left": ("record not written on change request {number}: the record is of the commit {commit}, and the "
+                    "head commit is {head}. The record of the head commit stays"),
     "record_line": "#{number}\t{verdict}\ttier {tier}\t{time}\tscripts {scripts}\tfalse failures {false}",
     "written": "facts written: {path} ({files} files, {issues} issues, {threads} unresolved threads, checks {checks})",
 }
@@ -380,6 +382,8 @@ def comment_body(record: dict) -> str:
         ("Scripts", record.get(cg.RECORD_KEYS[3]) or "unknown"),
         ("Time", record.get(cg.RECORD_KEYS[2])),
     ]
+    if record.get(cg.FACT_HEAD_COMMIT):
+        rows.insert(1, ("Commit", record[cg.FACT_HEAD_COMMIT]))
     table = "\n".join(f"| {k} | {v} |" for k, v in rows)
     return (f"{RECORD_MARKER}\n{RECORD_TITLE}\n\n| | |\n|---|---|\n{table}\n\n"
             f"{RECORD_FENCE_OPEN}\n{json.dumps(record, indent=2)}\n{RECORD_FENCE_CLOSE}\n")
@@ -631,6 +635,17 @@ def issue_approval(github: GitHub, repo: str, number: int) -> dict:
     return {cg.ISSUE_APPROVED: cm.newest_approval(comments) is not None, cg.ISSUE_APPROVED_TIER: cm.approved_tier(comments)}
 
 
+def other_head(repo: str, number: int, record: dict, github: GitHub) -> str | None:
+    """The head commit of the change request when the record is of another commit, else None. A run of the
+    verdict for an earlier commit can end after the run for the head commit: its record must not take the place
+    of the record of the head. A record that names no commit, from an older gate, is of no other commit."""
+    commit = record.get(cg.FACT_HEAD_COMMIT)
+    if not isinstance(commit, str) or not commit:
+        return None
+    head = ((github.get(f"/repos/{repo}/pulls/{number}") or {}).get(PR_HEAD) or {}).get(HEAD_SHA)
+    return head if isinstance(head, str) and head and head.lower() != commit.lower() else None
+
+
 def put_record(repo: str, number: int, record: dict, github: GitHub, author: str) -> str:
     """Create or update the one record comment of a change request. Returns 'created' or 'updated'."""
     body = comment_body(record)
@@ -721,6 +736,10 @@ def main(argv: list[str] | None = None) -> int:
             return cc.PASS
         if args.command == CMD_RECORD:
             record = json.loads(cc.read_text(args.file))
+            head = other_head(args.repo, args.pr, record, github)
+            if head is not None:
+                print(msg("record_left", number=args.pr, commit=record[cg.FACT_HEAD_COMMIT], head=head))
+                return cc.PASS
             print(msg("record_done", action=put_record(args.repo, args.pr, record, github, args.author), number=args.pr))
             return cc.PASS
         if args.command == CMD_RECORDS:

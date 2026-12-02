@@ -441,7 +441,9 @@ charter-milestone small --repo owner/name --issue N --change-request M --points 
    the small points: the open issue of the milestone of the work item with the title "Each small point of
    this milestone is corrected or dropped with a reason". The line goes at the end of its text, before a last
    line that starts with `Part of`; a line that the text holds already is not added again. With no such
-   issue, the command makes one in that milestone. A work item with no milestone uses an open issue with
+   issue, the command makes one in that milestone. The issue of the run itself is never the place: when the
+   run builds the issue of the small points, its change request closes that issue, so the command takes
+   another open issue with the title, or makes one (version 0.3.44). A work item with no milestone uses an open issue with
    that title and no milestone. The text of a point reaches the code host only through the file.
 
 A point that a report gives after this answer stays in that report, and a person adds a line to the issue
@@ -519,7 +521,9 @@ above, or has no severity line, the planner answers first. Its brief holds the i
 and the issue. It writes the whole corrected intent to `.charter-run/intent.md`, and one line for each
 finding to `.charter-run/answers.md`, in the forms of an answer. `planned` puts the corrected intent at its
 path. Then the developer answers as before; its brief says that the planner corrected the intent, and it
-brings the plan, the code, and the tests in line with the intent. The lines of the planner come first in the
+brings the plan, the code, and the tests in line with the intent. The brief also says that the developer
+writes no line for a finding that the planner corrected: a line `Dropped finding:` for it would say that an
+agent dropped a finding, and it would give the merge to a person (version 0.3.44). The lines of the planner come first in the
 answers of the run. Below the threshold no planner works, and a change of the planned intent fails the gate
 as a closed path.
 
@@ -1037,7 +1041,12 @@ a failure, as before. Needs the version 0.3.42 of the core.
 Each run of the verdict writes the evidence record of the change: the JSON form of the verdict, with
 the fields below. On GitHub, one comment on the change request carries it, updated on each run and
 marked with `<!-- charter-record -->` and written by the account of the workflow; a comment by anyone
-else does not count. The check "verdict" keeps the short text.
+else does not count. The check "verdict" keeps the short text. The record names its commit under
+`head_commit`. A run of the verdict for an earlier commit can end after the run for the head commit: the
+command `record` writes no record whose commit is not the head commit of the change request, prints the two
+commits, and the record of the head commit stays. A record that names no commit, from an earlier version of
+the gate, is written as before, and so is a record when the answer of the code host names no head commit.
+Needs the version 0.3.44 of the core.
 
 | Field | Content |
 |---|---|
@@ -1045,6 +1054,7 @@ else does not count. The check "verdict" keeps the short text.
 | `change_request` | The number of the change request |
 | `time` | When the record was made, UTC |
 | `scripts_version` | The commit of the scripts that made the record |
+| `head_commit` | The commit of the change request that the record describes, `null` when the facts name none. The comment shows it in the row "Commit". Needs the version 0.3.44 of the core |
 | `verdict`, `reasons` | `ready`, `not ready`, or `waits`, and the reasons |
 | `waits_for` | The names that the verdict waits for: a check with no result yet, by its name, and `code review` for the report of the reviewer of the code on the head commit. An empty list when the verdict is ready or not ready. Needs the version 0.3.42 of the core |
 | `source` | The organization source and its version |

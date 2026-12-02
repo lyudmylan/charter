@@ -209,6 +209,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not point_left_on_the_intent(repo, work):
         return False
+    if not record_names_its_commit(repo, work):
+        return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
     review.write_text("<!-- charter-intent-review -->\nCommit: " + HEAD + "\n\n## Answers\n\n### intents/app.md\n"
@@ -450,6 +452,20 @@ def point_left_on_the_intent(repo: Path, work: Path) -> bool:
     return step("a point left on the intent, a dropped finding still goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
                 "merge: a person merges: an agent of a run dropped a finding, and a person reads the reason",
                 absent=("merge: the verdict merges",))
+
+
+def record_names_its_commit(repo: Path, work: Path) -> bool:
+    """The scenario "the record names its commit": the record that the verdict writes holds the commit of the facts
+    under `head_commit`, so the step that writes the record can tell a record of an earlier commit from the record
+    of the head commit."""
+    contract, facts, record = work / MERGE_CONTRACT, work / "commit.json", work / "commit-record.json"
+    facts.write_text(json.dumps(MERGE_FACTS))
+    made = command("charter-gate", "verdict", "--facts", str(facts), "--contract", str(contract), *SOURCE,
+                   "--record", str(record), cwd=repo)
+    if not step("the record names its commit, the verdict", made, 0, "merge: the verdict merges"):
+        return False
+    read = subprocess.CompletedProcess([], 0, record.read_text() if record.is_file() else "", "")
+    return step("the record names its commit, the record", read, 0, f'"head_commit": "{HEAD}"')
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:

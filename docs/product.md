@@ -31,7 +31,7 @@ three questions:
   approves it before the work starts.
 - A **risk tier** says how dangerous a change is, for example low or high. It sets the
   depth of the review and who approves.
-- The **evidence record** keeps what each gate found for every change, and the cost.
+- The **evidence record** keeps what each gate found for every change, and the cost. It describes the head commit of the change request: a late run of the verdict for an earlier commit does not write over it.
   A person examines a sample, not every step.
 - **Stop rules** return control to a person: limits on loops and on repeated refusals,
   and one switch that stops all agents.
