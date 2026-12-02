@@ -410,10 +410,19 @@ charter-milestone small --repo owner/name --issue N --change-request M --points 
    for each point: `Corrected: <the point>: <what changed>`, `Dropped finding: <the point>: <the reason>`, or
    `Moved: <the point>`. It marks no finding as false.
 2. The planner does not work in this answer: `brief --role planner --small` writes no brief and prints
-   `planner=false`. A small point on the intent of a planned work item is moved or dropped.
+   `planner=false`. The intent of a planned run, `intents/work-item-<number>.md` with the number of the issue,
+   is closed to each later run. A small point that only a change of that intent corrects is left: the agent
+   writes one line `Left on the intent: <the point>`. The point is not dropped and not moved. Such a line is
+   no dropped finding, so it alone gives no merge to a person; the point stays in the report of the reviewer
+   and in the comment of the answer. The brief names this form only for the intent of a planned run: the
+   command `brief` decides it from the path of the intent and the number of the issue. A small point on an
+   intent that a person approved through a change request is moved. A point that the agent drops because it
+   contradicts the intent or a fact of the code is a dropped finding, and a person reads the reason before
+   the merge. Needs the version 0.3.43 of the core.
 3. `body --small` puts the line `Small points: <n> corrected, <n> dropped, <n> moved` into the text of the
    change request: as the last line of the section `## For the leader`, or else under the closing line. A
-   text that holds such a line gets it replaced. A second line under it, `The line above counts ...`, says what the first counts: the
+   text that holds such a line gets it replaced. When the answer holds a line `Left on the intent:`, the
+   counts end with `, <n> left on the intent of the run`. A second line under it, `The line above counts ...`, says what the first counts: the
    small points of the reviews of this change request, not the points of the issue of the small points. Each
    line `Dropped finding:` goes into the text as before.
 4. `outcome --small` puts the same line into the comment of an answer with the state `answered`. The facts
@@ -792,7 +801,8 @@ with the line `Highest open severity: <level>`. The author answers each finding 
 correction, or a line `Dropped finding: <reason>` in the change request, which closes the finding for the
 next round. The skill `charter-practices/skills/review-loop/SKILL.md` is the author side of the loop, for
 the agent in the session of the author. After the loop, each small point is corrected, dropped with a reason,
-or moved to the issue of the small points of the milestone, one time.
+or moved to the issue of the small points of the milestone, one time. In the answer of a run, a small point on
+the intent of a planned run is left, with a line that says so: see "The answer on the small points".
 
 The loop ends when the highest open severity is below the threshold, or when the rounds reach
 `limits.review_loop`; then a person decides, with the merge. A round is a report of the reviewer in the

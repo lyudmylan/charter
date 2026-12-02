@@ -35,7 +35,8 @@ adopter showed are gone.
   person does: take the line `Intent:` out of the issue, and the planner of the run writes the intent.
 - The brief of the answer on the small points: when the intent is the intent of a planned run, a file
   `intents/work-item-<number>.md`, a small point on that intent is dropped with a reason, and not moved.
-  No later run can change that intent.
+  No later run can change that intent. The decision E22 (`intents/small-point-on-a-planned-intent.md`)
+  replaced the drop: the point is left.
 - The moved points in the issue of the small points. The lines go before the last lines of the issue that
   start with `Part of` or with `Intent:`, with the empty lines between them. They no longer go after a
   last line `Intent:`.
@@ -86,8 +87,9 @@ adopter showed are gone.
    line `Intent:` out of the issue.
    test: `tests/test_first_use.py::Run.test_the_reason_for_an_intent_that_is_no_file`
 6. The brief of the answer on the small points says that a small point on the intent of a planned run is
-   dropped with a reason, and not moved.
-   test: `tests/test_first_use.py::Run.test_a_point_on_a_planned_intent_is_dropped`
+   not moved. The decision E22 (`intents/small-point-on-a-planned-intent.md`) replaced the drop of such a
+   point: the point is left, with a line of its own.
+   test: `tests/test_first_use.py::Run.test_a_point_on_a_planned_intent_is_not_moved`
 7. The moved points go before a last line `Intent:`, before a last line `Part of`, and before both when
    the issue ends with the two lines. A second call adds no line.
    test: `tests/test_first_use.py::Points.test_the_points_go_before_the_last_lines`

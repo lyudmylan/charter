@@ -206,16 +206,17 @@ class Run(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
-    def test_a_point_on_a_planned_intent_is_dropped(self):
-        """points-from-the-first-use, check 6: the brief of the answer on the small points says that a small point
-        on the intent of a planned run is dropped with a reason, and not moved."""
-        brief = " ".join(cr.SMALL_BRIEF.split())
-        self.assertIn("When `{intent}` is the intent of a planned run, a file `intents/work-item-<number>.md`, a small "
-                      "point on that intent is dropped with the reason that no later run can change the intent. "
-                      "It is not moved.", brief)
+    def test_a_point_on_a_planned_intent_is_not_moved(self):
+        """points-from-the-first-use, check 6, as small-point-on-a-planned-intent changed it: the brief of the answer
+        on the small points says that a small point on the intent of a planned run is not moved. Since the later
+        intent it is left with a line of its own, and no longer dropped."""
+        part = " ".join(cr.SMALL_PLANNED.format(intent="intents/work-item-7.md").split())
+        self.assertIn("`intents/work-item-7.md` is the intent of a planned run, and no later run can change it.", part)
+        self.assertIn("is not dropped and not moved", part)
         formatted = cr.SMALL_BRIEF.format(intent="intents/work-item-7.md", threshold="medium", plan="plans/work-item-7.md",
-                                          answers="answers.md", blocked="blocked.md")
-        self.assertIn("When `intents/work-item-7.md` is the intent of a planned run", " ".join(formatted.split()))
+                                          answers="answers.md", blocked="blocked.md", planned=cr.SMALL_PLANNED.format(
+                                              intent="intents/work-item-7.md"), left_form=cr.SMALL_LEFT_FORM)
+        self.assertIn(part, " ".join(formatted.split()))
 
 
 class Points(unittest.TestCase):

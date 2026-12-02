@@ -207,6 +207,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not verdict_waits(repo, work):
         return False
+    if not point_left_on_the_intent(repo, work):
+        return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
     review.write_text("<!-- charter-intent-review -->\nCommit: " + HEAD + "\n\n## Answers\n\n### intents/app.md\n"
@@ -408,6 +410,46 @@ def merge_by_tier(repo: Path, work: Path) -> bool:
     return step("merge by tier, the label of the leader", command("charter-gate", *verdict, cwd=repo), 0,
                 "tier high from the label `tier:high` of the issue #1",
                 "merge: a person merges: the approver of the tier is leader, not agent", absent=("merge: the verdict merges",))
+
+
+def point_left_on_the_intent(repo: Path, work: Path) -> bool:
+    """The scenario "a point left on the intent": for the planned run of issue 1, the brief of the answer on the small
+    points names the form `Left on the intent:`. The text of the change request after such an answer holds the count
+    of the points left and no dropped finding. With the contract of the scenario "merge by tier", the verdict merges
+    on the facts of that text, and a person merges when the agent dropped a finding."""
+    issue, comments, brief = work / "left-issue.json", work / "left-comments.json", work / "left-brief.md"
+    issue.write_text(json.dumps(PLANNED_ISSUE))
+    comments.write_text(json.dumps([{"user": {"login": WORKFLOW_ACCOUNT}, "body": "<!-- charter-intent-review -->\nCommit: "
+                                     + HEAD + "\n\n## Notes\n- a note on the intent\n\nHighest open severity: low\n"}]))
+    made = command("charter-run", "brief", "--issue", str(issue), "--intent", PLANNED_INTENT, "--reports", str(comments),
+                   "--threshold", "medium", "--small", "--out", str(brief), cwd=repo)
+    if not step("a point left on the intent, the brief is written", made, 0):
+        return False
+    read = subprocess.CompletedProcess([], 0, brief.read_text() if brief.is_file() else "", "")
+    if not step("a point left on the intent, the brief names the form", read, 0,
+                "`Left on the intent: <the point, in a few words>`", "no later run can change it",
+                absent=("is dropped with the reason that no later run can change the intent",)):
+        return False
+    answers, old, changed = work / "left-answers.md", work / "left-old.md", work / "left-changed"
+    answers.write_text("Corrected: the name: renamed\nLeft on the intent: the intent does not name the old test\n")
+    old.write_text("Closes #1\n\nDone: A user sees the list\n\n## For the leader\n\nEach check holds.\n")
+    changed.write_bytes(b"")
+    body = ["body", "--body", str(old), "--answers", str(answers), "--changed", str(changed), "--small"]
+    if not step("a point left on the intent, the text of the change request", command("charter-run", *body, cwd=repo), 0,
+                "Small points: 1 corrected, 0 dropped, 0 moved, 1 left on the intent of the run",
+                absent=("Dropped finding", "Left on the intent:")):
+        return False
+    contract, facts = work / MERGE_CONTRACT, work / "left.json"
+    verdict = ["verdict", "--facts", str(facts), "--contract", str(contract), *SOURCE]
+    facts.write_text(json.dumps({**MERGE_FACTS, "dropped_findings": [], "small_points_answered": True}))
+    if not step("a point left on the intent, the verdict merges", command("charter-gate", *verdict, cwd=repo), 0,
+                "merge: the verdict merges", absent=("not ready", "merge: a person merges")):
+        return False
+    facts.write_text(json.dumps({**MERGE_FACTS, "small_points_answered": True,
+                                 "dropped_findings": ["by the agent of a run: the port: the intent names 8080"]}))
+    return step("a point left on the intent, a dropped finding still goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
+                "merge: a person merges: an agent of a run dropped a finding, and a person reads the reason",
+                absent=("merge: the verdict merges",))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
