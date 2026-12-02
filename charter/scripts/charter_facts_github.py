@@ -122,7 +122,7 @@ PR_MERGED_AT = "merged_at"
 
 # Results of a job or a check run, mapped to the state of a check in the facts file.
 CONCLUSION_SUCCESS = "success"
-CHECK_FAIL, CHECK_PENDING = "fail", "pending"
+CHECK_FAIL, CHECK_PENDING = "fail", cg.CHECK_PENDING
 
 # Keys of the API responses that this script reads.
 PR_BODY, PR_TITLE, PR_NUMBER, PR_HEAD, HEAD_SHA = "body", "title", "number", "head", "sha"

@@ -167,7 +167,7 @@ jobs:
         run: |
           # The denied commands of the run, so that the log names the cause when the reviewer stopped short.
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
-            jq -r '[.] | flatten | .[] | select(.type? == "result") | (.permission_denials // [])[] | "denied: \(.tool_name) \(.tool_input | tojson)"' "$EXECUTION_FILE" || true
+            jq -r '[.] | flatten | .[] | select(.type? == "result") | (.permission_denials // [])[] | "denied: \(.tool_name) \(.tool_input | tojson | .[0:200])"' "$EXECUTION_FILE" || true
           fi
           # One answer: the number of the reports on the first line, then the newest report.
           ANSWER=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \

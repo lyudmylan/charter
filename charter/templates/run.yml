@@ -93,6 +93,13 @@ jobs:
             echo "the secret CHARTER_RUN_TOKEN has no value, so no agent starts and nothing is published" | tee "$RUN/reason"
             exit 1
           fi
+          # A start by hand can name spaces, or another text that is no number, as the issue: the job
+          # `no_number` compares the input with the empty text only. Such a start ends here with the reason,
+          # before the code host is asked.
+          if ! [[ "$ISSUE" =~ ^[0-9]+$ ]]; then
+            echo "the start names no number of an issue, so no run starts: start the workflow again with the number alone" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           cp charter.toml "$RUN/charter.toml"
           gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json number,title,body,state > "$RUN/issue.json"
           if ! python3 "$CHARTER_SCRIPTS/charter_run.py" ready --issue "$RUN/issue.json" --root . > "$RUN/ready.txt"; then
@@ -494,6 +501,8 @@ jobs:
             echo "Reason: $REASON" >> "$RUN/comment.md"
           fi
           cat "$RUN/comment.md"
+          # A start that names no number has no issue for the comment: the first step gave the reason.
+          if ! [[ "$TARGET" =~ ^[0-9]+$ ]]; then exit 0; fi
           gh issue comment "$TARGET" --repo "$GITHUB_REPOSITORY" --body-file "$RUN/comment.md"
           if [ "$STATE" = published ] && [ "${PLANNED:-}" = "true" ]; then
             gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json number,body > "$RUN/issue-now.json"

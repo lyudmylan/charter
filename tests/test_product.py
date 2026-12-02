@@ -245,15 +245,17 @@ class Verdict(Temp):
                 self.assertEqual(record[cg.FACT_CHECKS], checks)
 
     def test_a_failed_product_test_is_not_ready(self):
-        """product-test, check 5."""
-        for state in ("fail", "pending"):
+        """product-test, check 5. A product test with no result yet is not ready either, and its lines say that
+        the result is not there: verdict-waits, check 1."""
+        for state, line, checks in (("fail", "product test: not passed", "checks_pending"),
+                                    ("pending", "product test: no result yet", "checks_waiting")):
             with self.subTest(state=state):
                 facts = {**FACTS, cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: state}}
                 passed, reasons, _ = cg.gate_verdict(facts, self.effective(contract_text(["python3 app.py"], reason=False)))
                 self.assertFalse(passed)
-                self.assertIn("product test: not passed" + MAIN, reasons)
+                self.assertIn(line + MAIN, reasons)
                 self.assertNotIn("product test: passed: ['python3 app.py']" + MAIN, reasons)
-                self.assertIn(cg.msg("checks_pending", names=[cg.CHECK_PRODUCT]), reasons)
+                self.assertIn(cg.msg(checks, names=[cg.CHECK_PRODUCT]), reasons)
 
 
 class Setup(Temp):

@@ -111,7 +111,7 @@ python3 charter/scripts/charter_gate.py verdict   --facts facts.json --contract 
 | `documents` | No file under `documents.code_paths` changed; or a document in `documents.necessary` changed; or the change request records a reason. |
 | `quality` | Each command in `checks.quality` exits with 0. |
 | `product` | Each command in `checks.product` exits with 0; or the contract names no command and a reason in `checks.no_product_reason`. |
-| `verdict` | `link` and `documents` pass, all reported checks passed, no review thread is unresolved, a tier matches the changed files, and, when the contract sets `build.plan_before_code`, the plan of each intent that a linked issue names exists at the head commit (a change of intents alone needs no plan; an intent that the change request removes or renames away needs no plan). The first line of the output is `ready` or `not ready`; the reasons follow. The verdict names the tier and who merges, and prints one line `merge: ...`: the verdict merges, or a person merges and why. |
+| `verdict` | `link` and `documents` pass, all reported checks passed, no review thread is unresolved, a tier matches the changed files, and, when the contract sets `build.plan_before_code`, the plan of each intent that a linked issue names exists at the head commit (a change of intents alone needs no plan; an intent that the change request removes or renames away needs no plan). The first line of the output is `ready`, `not ready`, or `waits for: <names>`, by the section "The verdict that waits"; the reasons follow. The verdict names the tier and who merges, and prints one line `merge: ...`: the verdict merges, or a person merges and why. |
 
 The facts file:
 
@@ -187,8 +187,8 @@ Charter writes no product test.
   code of the change request and holds no secret.
 - **The verdict.** The verdict reads the check `product` beside the check `tests`, so a failed product test
   makes the change request not ready, and the evidence record holds its state. It prints one line:
-  `product test: passed: <the commands>`, `product test: not passed`, `product test: not reported` when no
-  check `product` reached the facts, `product test: none, the contract says: <the reason>`, or, for a
+  `product test: passed: <the commands>`, `product test: not passed`, `product test: no result yet` while
+  the check `product` runs, `product test: not reported` when no check `product` reached the facts, `product test: none, the contract says: <the reason>`, or, for a
   contract with neither field, `product test: none, the contract names no product test`. The line
   `not reported` makes the change request not ready: the contract names commands, and nothing ran them.
   Each other line changes no readiness of its own. Each of these lines ends with
@@ -545,12 +545,13 @@ the one of the last block. Each number is the sum of the blocks that hold it, an
 commit that is no identifier gives no run, and the collection goes on. A change request without the block
 has no fact `run`.
 
-The verdict decides the outcome, one of three:
+The verdict decides the outcome, one of four:
 
 | Outcome | When |
 |---|---|
 | `success` | The head commit is the commit of the run, the verdict is ready, and no reviewer has an open finding at the threshold |
 | `flawed` | The head commit is the commit of the run, and the verdict is not ready, or the newest report of the intent reviewer or of the reviewer of the code is open at the threshold or has no severity line, also in the shadow period of that reviewer |
+| `waits` | The head commit is the commit of the run, no reviewer has an open finding at the threshold, and the verdict waits for a check with no result yet. A later run of the verdict gives the outcome. Needs the version 0.3.42 of the core |
 | `manual` | The head commit is not the commit of the run, or the facts name no head commit: a later push changed what the run built |
 
 A run that opened no change request is `blocked`; that outcome stays on the issue. The verdict prints one
@@ -646,7 +647,7 @@ uses the reader of that script, are the parts that are specific to GitHub.
 | Workflow | Trust | What it does |
 |---|---|---|
 | `tests` | Runs the code of the change request. It gets no secret. | Runs the quality checks of the contract with `--repo-only`, and in a second job, `product`, the gate `product` with `--repo-only`. |
-| `verdict` | Runs from the main branch, with the scripts of the main branch. It never runs the code of the change request. | Reads the files of the change request as data, fetches the organization source from the address in main, runs the contract checks on those files with the schema of the change request (a data file, so that a change request can add a field and use it), collects the facts, runs the verdict, and publishes the check "verdict" on the change request, also when the verdict could not run: the check then says so, and the log of the job holds the cause. When the collector could not run, the check holds its message: the first line as the title, at most 200 characters, and the whole message as the text. The collector asks the code host again after a server error, a status of 500 or above: three tries for a read, with a pause of two seconds. When each try fails, its message says that the code host gave a server error and that this is no verdict on the change request. The check stays a failure, so a person or a later run starts the workflow again. An error of the request, a status of 400 to 499, and each write are tried one time. |
+| `verdict` | Runs from the main branch, with the scripts of the main branch. It never runs the code of the change request. | Reads the files of the change request as data, fetches the organization source from the address in main, runs the contract checks on those files with the schema of the change request (a data file, so that a change request can add a field and use it), collects the facts, runs the verdict, and publishes the check "verdict" on the change request, also when the verdict could not run: the check then says so, and the log of the job holds the cause. When the collector could not run, the check holds its message: the first line as the title, at most 200 characters, and the whole message as the text. The collector asks the code host again after a server error, a status of 500 or above: three tries for a read, with a pause of two seconds. When each try fails, its message says that the code host gave a server error and that this is no verdict on the change request. The check stays a failure, so a person or a later run starts the workflow again. For a verdict that waits, the check is in progress and the run of the workflow ends with success: see "The verdict that waits". An error of the request, a status of 400 to 499, and each write are tried one time. |
 
 The ruleset on `main` demands the check "verdict". The workflow `verdict` starts when `tests`,
 `review-intents`, or `review-code` completes, so that the record carries the last round of the review, and it can also
@@ -879,7 +880,9 @@ Without it, or with `false`, the line blocks nothing. With `true`, the change re
 cases: the facts hold no code review; no report exists; the newest report is open at `review.threshold` or
 above, or has no severity line; the newest report names a changed file that the reviewer did not read; the
 newest report names another commit than the head commit, so a push after the last report is not reviewed
-yet. At the limit of the rounds the verdict stays not ready and says that a person decides.
+yet. At the limit of the rounds the verdict stays not ready and says that a person decides. In two of the
+five cases the report of the head commit is not there yet, and the verdict waits and shows no failure: no
+report exists, or the newest report names another commit. See "The verdict that waits".
 
 Claude Code has a review of its own: the plugin `code-review` of the official marketplace and the command
 `/security-review`. They report faults of correctness as inline comments, and know no intent, no plan, and
@@ -917,7 +920,7 @@ A missing fact means that a person merges. The collecting step writes `review_co
 the newest report of the intent reviewer. The verdict prints one line, `merge: the verdict merges: ...` or
 `merge: a person merges: <the reason>`, and the evidence record holds the decision under `merge_by_verdict`.
 The decision changes no readiness. A change request that stays not ready at a limit waits for the leader in
-each tier.
+each tier. A verdict that waits decides no merge: its line is `merge: no decision yet: the verdict waits`.
 
 ### The tier of a change request
 
@@ -976,6 +979,45 @@ person merges. Three steps by the hand of the leader turn the merge on in a repo
 The contract that the setup step writes sets none of them. Needs the version 0.3.11 of the core, and the
 version 0.3.29 for the label, the intent of a planned run, and the test that exists.
 
+## The verdict that waits
+
+The workflow `verdict` starts after each of three workflows, so one of its runs can start while a check of
+the same commit has no result yet. Such a state is no fault of the change request. The verdict has three
+states:
+
+| State | When | The check "verdict" | The run of the workflow |
+|---|---|---|---|
+| `ready` | Nothing blocks | finished, success | success |
+| `waits` | Each reason that blocks is a result that is not there yet | in progress, no result | success |
+| `not ready` | One reason or more blocks, and no later result of a check takes it away | finished, failure | failure |
+
+Two things count as a result that is not there yet:
+
+- a check of the facts with the state `pending`: no run of the check on the commit has a result. The line
+  is `checks with no result yet: <names>`;
+- with `review.code_blocks`, the report of the reviewer of the code on the head commit: no report exists,
+  or the newest report names a commit that is not the head commit. What the older report says does not
+  count, because the reviewer reads the head commit again. Its name in the list is `code review`.
+
+Each other reason is `not ready`, also next to a result that is not there yet: a failed check, a failed
+gate, an unresolved review thread, no tier, a product test that nothing ran, facts with no code review, a
+report with no line `Commit:`, and a report on the head commit that is open, has no severity line, or
+names a file that was not read. A verdict that waits is not ready to merge: the check has no result, so
+the ruleset on `main` blocks the merge, and the step of the merge does not run.
+
+The first line of the output is `waits for: <names>`, and it is the title of the check. The command ends
+with the exit code 3. The record holds `waits` under `verdict` and the names under `waits_for`. The line
+of the merge is `merge: no decision yet: the verdict waits`, and the outcome of a run is `waits` when no
+reviewer has an open finding.
+
+The step that publishes the check gives it the mark `charter-verdict`, as its external identifier. A later
+run of the verdict on the same commit finds the check in progress by that mark and gives it the new state,
+so no check stays in progress after a verdict that is ready or not ready. A result that never comes leaves
+the check in progress, with the name that it waits for: the workflow of that name shows its own failure,
+or did not start. A new run of a check that failed before shows the earlier failure until it ends, so the
+verdict is not ready and does not wait. A workflow file of a version before 0.3.42 reads the exit code 3 as
+a failure, as before. Needs the version 0.3.42 of the core.
+
 ## The evidence record
 
 Each run of the verdict writes the evidence record of the change: the JSON form of the verdict, with
@@ -989,7 +1031,8 @@ else does not count. The check "verdict" keeps the short text.
 | `change_request` | The number of the change request |
 | `time` | When the record was made, UTC |
 | `scripts_version` | The commit of the scripts that made the record |
-| `verdict`, `reasons` | `ready` or `not ready`, and the reasons |
+| `verdict`, `reasons` | `ready`, `not ready`, or `waits`, and the reasons |
+| `waits_for` | The names that the verdict waits for: a check with no result yet, by its name, and `code review` for the report of the reviewer of the code on the head commit. An empty list when the verdict is ready or not ready. Needs the version 0.3.42 of the core |
 | `source` | The organization source and its version |
 | `tier`, `approver`, `merges` | The tier of the change, the role that merges, and who holds it |
 | `merge_by_verdict` | `true` when the verdict merges the change request, else `false`: a person merges. The line `merge: ...` among the reasons gives the cause |
@@ -1004,7 +1047,7 @@ else does not count. The check "verdict" keeps the short text.
 | `code_review_reports`, `code_review_round`, `code_review_highest_severity` | The same for the reviewer of the code: the severity line of each report, the round of the current loop, and the severity line of the newest report |
 | `code_review_unread` | The changed files that the newest report of the reviewer of the code did not read. Present only when the facts hold `code_review_unread` |
 | `intents` | The intents that the linked issues name, each with whether its plan exists and whether the change request removes or renames it away |
-| `run` | The agent run that built the change request: `outcome` (`success`, `flawed`, or `manual`), `turns`, `duration_seconds`, and `cost_usd`, each number `null` when Claude Code did not report it. `null` when no run built the change request. See "The record of a run" |
+| `run` | The agent run that built the change request: `outcome` (`success`, `flawed`, `waits`, or `manual`), `turns`, `duration_seconds`, and `cost_usd`, each number `null` when Claude Code did not report it. `null` when no run built the change request. See "The record of a run" |
 
 `charter_facts_github.py records --repo owner/name --last N` prints the records of the last merged
 change requests, one line each, for a sample review.
