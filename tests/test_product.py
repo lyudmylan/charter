@@ -246,14 +246,24 @@ class Verdict(Temp):
 
     def test_a_failed_product_test_is_not_ready(self):
         """product-test, check 5."""
-        for state in ("fail", "pending"):
-            with self.subTest(state=state):
-                facts = {**FACTS, cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: state}}
-                passed, reasons, _ = cg.gate_verdict(facts, self.effective(contract_text(["python3 app.py"], reason=False)))
-                self.assertFalse(passed)
-                self.assertIn("product test: not passed" + MAIN, reasons)
-                self.assertNotIn("product test: passed: ['python3 app.py']" + MAIN, reasons)
-                self.assertIn(cg.msg("checks_pending", names=[cg.CHECK_PRODUCT]), reasons)
+        facts = {**FACTS, cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: "fail"}}
+        passed, reasons, detail = cg.gate_verdict(facts, self.effective(contract_text(["python3 app.py"], reason=False)))
+        self.assertFalse(passed)
+        self.assertEqual(detail[cg.RECORD_WAITS_FOR], [])
+        self.assertIn("product test: not passed" + MAIN, reasons)
+        self.assertNotIn("product test: passed: ['python3 app.py']" + MAIN, reasons)
+        self.assertIn(cg.msg("checks_pending", names=[cg.CHECK_PRODUCT]), reasons)
+
+    def test_a_product_test_with_no_result_yet_makes_the_verdict_wait(self):
+        """product-test, check 5, and verdict-waits, check 1: the verdict merges nothing, its lines say that the
+        result is not there, and it waits for the check `product`."""
+        facts = {**FACTS, cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: cg.CHECK_PENDING}}
+        passed, reasons, detail = cg.gate_verdict(facts, self.effective(contract_text(["python3 app.py"], reason=False)))
+        self.assertFalse(passed)
+        self.assertEqual(detail[cg.RECORD_WAITS_FOR], [cg.CHECK_PRODUCT])
+        self.assertIn("product test: no result yet" + MAIN, reasons)
+        self.assertNotIn("product test: passed: ['python3 app.py']" + MAIN, reasons)
+        self.assertIn(cg.msg("checks_waiting", names=[cg.CHECK_PRODUCT]), reasons)
 
 
 class Setup(Temp):

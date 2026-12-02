@@ -205,6 +205,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not merge_by_tier(repo, work):
         return False
+    if not verdict_waits(repo, work):
+        return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
     review.write_text("<!-- charter-intent-review -->\nCommit: " + HEAD + "\n\n## Answers\n\n### intents/app.md\n"
@@ -406,6 +408,30 @@ def merge_by_tier(repo: Path, work: Path) -> bool:
     return step("merge by tier, the label of the leader", command("charter-gate", *verdict, cwd=repo), 0,
                 "tier high from the label `tier:high` of the issue #1",
                 "merge: a person merges: the approver of the tier is leader, not agent", absent=("merge: the verdict merges",))
+
+
+def verdict_waits(repo: Path, work: Path) -> bool:
+    """The scenario "the verdict waits": with the contract of the scenario "merge by tier", the verdict on the facts
+    of a change whose check `tests` has no result yet ends with the exit code 3 and names the check; so does one whose
+    newest report of the reviewer of the code is of another commit. With a failed check next to it, the verdict is
+    not ready."""
+    contract, facts = work / MERGE_CONTRACT, work / "waits.json"
+    verdict = ["verdict", "--facts", str(facts), "--contract", str(contract), *SOURCE]
+    pending = {**MERGE_FACTS["checks"], "tests": "pending"}
+    facts.write_text(json.dumps({**MERGE_FACTS, "checks": pending}))
+    if not step("the verdict waits, a check with no result yet", command("charter-gate", *verdict, cwd=repo), 3,
+                "waits for: tests\n", "checks with no result yet: ['tests']", "merge: no decision yet: the verdict waits",
+                absent=("not ready", "merge: the verdict merges", "merge: a person merges")):
+        return False
+    facts.write_text(json.dumps({**MERGE_FACTS, "code_review_commit": "b" * 40}))
+    if not step("the verdict waits, the report of the head commit is not there", command("charter-gate", *verdict, cwd=repo), 3,
+                "waits for: code review\n", "a push after the last report is not reviewed yet",
+                absent=("not ready", "merge: the verdict merges")):
+        return False
+    facts.write_text(json.dumps({**MERGE_FACTS, "checks": {**pending, "contract": "fail"}}))
+    return step("the verdict waits, a failed check makes it not ready", command("charter-gate", *verdict, cwd=repo), 1,
+                "not ready\n", "checks not passed: ['contract']", "checks with no result yet: ['tests']",
+                absent=("waits for:", "merge: no decision yet"))
 
 
 def main() -> int:

@@ -184,7 +184,7 @@ jobs:
             # prints the denied commands of the second read, so this step prints the ones of the first read. No
             # later step reads the record of the first read.
             mv "$EXECUTION_FILE" "$RUNNER_TEMP/review/first-record.json"
-            jq -r '[.] | flatten | .[] | select(.type? == "result") | (.permission_denials // [])[] | "denied: \(.tool_name) \(.tool_input | tojson)"' "$RUNNER_TEMP/review/first-record.json" || true
+            jq -r '[.] | flatten | .[] | select(.type? == "result") | (.permission_denials // [])[] | "denied: \(.tool_name) \(.tool_input | tojson | .[0:200])"' "$RUNNER_TEMP/review/first-record.json" || true
             echo "the first report names $(wc -l < "$RUNNER_TEMP/review/not-read.txt" | tr -d ' ') changed files as not read: a second read starts"
           else
             echo "no second read: the first report names no changed file as not read, or it is not complete"
@@ -284,7 +284,7 @@ jobs:
         run: |
           # The denied commands of the run, so that the log names the cause when the reviewer stopped short.
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
-            jq -r '[.] | flatten | .[] | select(.type? == "result") | (.permission_denials // [])[] | "denied: \(.tool_name) \(.tool_input | tojson)"' "$EXECUTION_FILE" || true
+            jq -r '[.] | flatten | .[] | select(.type? == "result") | (.permission_denials // [])[] | "denied: \(.tool_name) \(.tool_input | tojson | .[0:200])"' "$EXECUTION_FILE" || true
           fi
           # One answer: the number of the reports on the first line, then the newest report.
           ANSWER=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \

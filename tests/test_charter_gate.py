@@ -633,9 +633,10 @@ class CodeReview(Temp):
         self.assertIn("code review: round 1 of 3, 2 reports in all, no severity line in the report", out)
 
     def test_a_change_of_code_without_a_report_blocks(self):
-        """code-reviewer, check 8: no report yet, and facts without the code review."""
+        """code-reviewer, check 8: no report yet, and facts without the code review. With no report yet the
+        verdict waits and is not ready to merge: verdict-waits, check 2."""
         code, out = self.verdict(True, **self.reviewed([], None))
-        self.assertEqual(code, cc.FAIL, out)
+        self.assertEqual(code, cg.WAITS, out)
         self.assertIn("code review: no review yet", out)
         code, out = self.verdict(True)
         self.assertEqual(code, cc.FAIL, out)
@@ -692,11 +693,13 @@ class CodeReview(Temp):
         self.assertGreaterEqual(tuple(int(part) for part in versions[0].split(".")), (0, 3, 10))
 
     def test_a_report_of_an_older_commit_blocks(self):
-        """code-reviewer, check 14: a push after the last report is not reviewed yet, also after a closed loop."""
-        for commit in (self.OLDER, None):
+        """code-reviewer, check 14: a push after the last report is not reviewed yet, also after a closed loop.
+        A report of another commit makes the verdict wait, and a report with no commit makes it not ready:
+        verdict-waits, check 2."""
+        for commit, expected in ((self.OLDER, cg.WAITS), (None, cc.FAIL)):
             with self.subTest(commit=commit):
                 code, out = self.verdict(True, **self.reviewed(["low"], commit))
-                self.assertEqual(code, cc.FAIL, out)
+                self.assertEqual(code, expected, out)
                 self.assertIn(f"not the head commit {self.HEAD}: a push after the last report is not reviewed yet", out)
         code, out = self.verdict(False, **self.reviewed(["low"], self.OLDER))
         self.assertEqual(code, cc.PASS, out)
@@ -775,14 +778,18 @@ class VerdictMerges(Temp):
         self.assertEqual(self.merge_lines(out), [self.PERSON + "the approver of the tier is leader, not agent"])
 
     def test_a_change_that_is_not_ready_is_not_merged(self):
-        """verdict-merges, check 2: the readiness stays as it was."""
+        """verdict-merges, check 2: the readiness stays as it was. A verdict that waits for the report on the
+        head commit merges nothing either: verdict-waits, check 3."""
         for changes in ({cg.FACT_UNRESOLVED_THREADS: 1}, {cg.FACT_CHECKS: {"tests": "fail"}}, {cg.FACT_LINKED_ISSUES: []},
-                        {cg.FACT_CODE_REVIEW_REPORTS: ["high"]}, {cg.FACT_CODE_REVIEW_COMMIT: self.OTHER}):
+                        {cg.FACT_CODE_REVIEW_REPORTS: ["high"]}):
             with self.subTest(changes=changes):
                 code, out = self.verdict(self.contract(), **self.reviewed(**changes))
                 self.assertEqual(code, cc.FAIL, out)
                 self.assertTrue(out.startswith(cg.VERDICT_NOT_READY + "\n"))
                 self.assertEqual(self.merge_lines(out), [self.PERSON + "the verdict is not ready"])
+        code, out = self.verdict(self.contract(), **self.reviewed(**{cg.FACT_CODE_REVIEW_COMMIT: self.OTHER}))
+        self.assertEqual(code, cg.WAITS, out)
+        self.assertEqual(self.merge_lines(out), [cg.msg("merge_waits")])
 
     def test_the_shadow_period_of_the_code_review_keeps_the_merge_with_a_person(self):
         """verdict-merges, check 2: without the flag, and with false."""
@@ -863,7 +870,9 @@ class VerdictMerges(Temp):
             with self.subTest(case=name):
                 _, out = self.verdict(self.contract(), **self.reviewed(**files, **changes))
                 self.assertEqual(len(self.merge_lines(out)), 1, out)
-                self.assertTrue(self.merge_lines(out)[0].startswith(self.PERSON), out)
+                # The code review of another commit: the verdict waits, and no merge is decided (verdict-waits, check 3).
+                start = "merge: no decision yet" if name == "the code review is of another commit" else self.PERSON
+                self.assertTrue(self.merge_lines(out)[0].startswith(start), out)
 
     def test_the_record_holds_the_merge_and_its_reason(self):
         """verdict-merges, check 4."""

@@ -22,7 +22,7 @@ Commands:
                                        when the file at PATH under DIR (the folder of the contract by
                                        default) is a regular file with the bytes of FILE, the intent that the
                                        script of the run put there. Else it fails.
-  verdict   --facts F --contract C     One verdict: ready or not ready, with the reasons.
+  verdict   --facts F --contract C     One verdict: ready, not ready, or waits, with the reasons.
             [--record FILE] [--scripts-version V]   Also write the evidence record, as JSON.
   tier      --contract C --changed F   The tier of the changed paths in F, and the depth of its review, one on
             [--repo-only]              each line. F is read as for boundary.
@@ -38,7 +38,8 @@ Options:
   --schema PATH, --source PATH, --cache-dir DIR   As in charter_check.
   --json                                          Print the result as one JSON object.
 
-Exit codes: 0 pass, 1 fail, 2 the check could not run. The message names the cause.
+Exit codes: 0 pass, 1 fail, 2 the check could not run. The message names the cause. The command
+`verdict` has one more: 3, the verdict waits for a check with no result yet.
 """
 
 from __future__ import annotations
@@ -111,6 +112,7 @@ INTENT_PATH, INTENT_PLAN, INTENT_REMOVED = "path", "plan", "removed"   # removed
 INTENT_PLAN_PATH = "plan_path"               # optional: the path of the plan that the collector found, at the new or the old place
 STATE_OPEN = "open"
 CHECK_PASS = "pass"
+CHECK_PENDING = "pending"   # no run of the check has a result yet
 CHECK_PRODUCT = "product"                   # the check of the job `product` of the workflow `tests`
 
 # The plan of a work item: `plans/<part>.md` for the intent `intents/<part>.md`, accepted before the code.
@@ -188,6 +190,7 @@ RUN_NUMBERS = (RUN_TURNS, RUN_DURATION, RUN_COST)
 RUN_COUNT = "agent_runs"   # in the fact `run` with more than one block: the number of the blocks; the three numbers are their sums
 RUN_NONE = "none"
 RUN_SUCCESS, RUN_FLAWED, RUN_MANUAL = "success", "flawed", "manual"
+RUN_WAITS = "waits"       # the verdict waits for a check with no result yet, so the outcome is not known
 RUN_OUTCOME = "outcome"
 
 # Fields of the contract that the gates read.
@@ -206,6 +209,11 @@ OUTPUT_TAIL_LINES = 20
 
 # Output.
 VERDICT_READY, VERDICT_NOT_READY = "ready", "not ready"
+# The third state: each reason that blocks is a check with no result yet. The command `verdict` ends with
+# the code WAITS, which is no code of the checker: 0 passes, 1 fails, 2 cannot run.
+VERDICT_WAITS = "waits"
+WAITS = 3
+WAIT_CODE_REVIEW = "code review"   # in the list of the names: the report of the reviewer of the code on the head commit
 OUT_GATE_PASS, OUT_GATE_FAIL = cc.OUT_PASS, cc.OUT_FAIL
 JSON_KEY_GATE, JSON_KEY_RESULT, JSON_KEY_REASONS, JSON_KEY_VERDICT = "gate", "result", "reasons", "verdict"
 JSON_KEY_TIER, JSON_KEY_APPROVER, JSON_KEY_MERGES, JSON_KEY_GATES, JSON_KEY_SOURCE = "tier", "approver", "merges", "gates", cc.OUT_SOURCE
@@ -215,9 +223,11 @@ ARG_RECORD, ARG_SCRIPTS_VERSION = "record", "scripts_version"
 RECORD_FORM = 1
 CODE_REVIEW_ROUND, CODE_REVIEW_SEVERITY = "code_review_round", "code_review_highest_severity"   # the round of the current loop
 RECORD_MERGE_BY_VERDICT = "merge_by_verdict"   # true when the verdict merges the change request, else a person merges
+RECORD_WAITS_FOR = "waits_for"   # the names that the verdict waits for; empty when it is ready or not ready
 RECORD_KEYS = ("record_form", "change_request", "time", "scripts_version", "false_failures", "dropped_findings", "false_findings",
                FACT_REVIEW_ROUNDS, FACT_REVIEW_SEVERITY, FACT_INTENTS, FACT_REVIEW_REPORTS, "review_round",
-               FACT_CODE_REVIEW_REPORTS, CODE_REVIEW_ROUND, CODE_REVIEW_SEVERITY, RECORD_MERGE_BY_VERDICT, FACT_RUN)
+               FACT_CODE_REVIEW_REPORTS, CODE_REVIEW_ROUND, CODE_REVIEW_SEVERITY, RECORD_MERGE_BY_VERDICT, FACT_RUN,
+               RECORD_WAITS_FOR)
 RECORD_REVIEW_ROUND = RECORD_KEYS[11]        # the round of the current loop; `review_rounds` is the number of all reports
 
 MSG = {
@@ -241,10 +251,13 @@ MSG = {
     "product_reason": "no product test, the contract says: {reason}",
     "product_passed": "product test: passed: {commands} (contract of the main branch)",
     "product_not_passed": "product test: not passed (contract of the main branch)",
+    "product_waiting": "product test: no result yet (contract of the main branch)",
     "product_line_none": "product test: none, the contract says: {reason} (contract of the main branch)",
     "product_not_reported": "product test: not reported (contract of the main branch)",
     "product_not_named": "product test: none, the contract names no product test (contract of the main branch)",
     "checks_pending": "checks not passed: {names}",
+    "checks_waiting": "checks with no result yet: {names}",
+    "waits_for": "waits for: {names}",
     "checks_ok": "all checks passed: {names}",
     "no_checks": "no checks reported",
     "threads_open": "{count} unresolved review threads",
@@ -276,6 +289,7 @@ MSG = {
     "merge_verdict": "merge: the verdict merges: the approver of the tier is {approver}, and the reviews by agents closed on the head commit {head}",
     "merge_person": "merge: a person merges: {reason}",
     "merge_not_ready": "the verdict is not ready",
+    "merge_waits": "merge: no decision yet: the verdict waits",
     "merge_approver": "the approver of the tier is {approver}, not {agent}",
     "merge_shadow": "{field} is not true, so the code review is in its shadow period",
     "merge_no_head": "the facts name no head commit",
@@ -667,7 +681,7 @@ def product_line(facts: dict, e: cc.Effective) -> tuple[str, bool]:
             return msg("product_not_reported"), True
         if state == CHECK_PASS:
             return msg("product_passed", commands=commands), False
-        return msg("product_not_passed"), False
+        return msg("product_waiting" if state == CHECK_PENDING else "product_not_passed"), False
     reason = cc.product_reason(e)
     if reason:
         return msg("product_line_none", reason=reason), False
@@ -968,6 +982,23 @@ def code_review_state(facts: dict, e: cc.Effective) -> tuple[str, bool]:
     return line, blocks
 
 
+def code_review_waits(facts: dict, e: cc.Effective) -> bool:
+    """Whether the review of the code blocks only because no report on the head commit is there yet: the contract
+    sets review.code_blocks, a file outside the two folders changed, the facts hold a code review, and no report
+    exists, or the newest report names a commit that is not the head commit of the facts. What an older report
+    says does not count: the reviewer reads the head commit again. A report on the head commit that blocks is no
+    wait."""
+    if not e.values.get(FIELD_CODE_BLOCKS) or not any(is_code(f) for f in facts[FACT_CHANGED_FILES]):
+        return False
+    if FACT_CODE_REVIEW_REPORTS not in facts:
+        return False
+    if not facts[FACT_CODE_REVIEW_REPORTS]:
+        return True
+    # A report with no line `Commit:` is a fault of the report, and no later report is sure to come.
+    head, commit = facts.get(FACT_HEAD_COMMIT), facts.get(FACT_CODE_REVIEW_COMMIT)
+    return bool(head) and bool(commit) and commit != head
+
+
 def test_change(facts: dict, e: cc.Effective) -> tuple[str, dict] | None:
     """The first change of a test that exists, as the message and its values, or None. A file of `checks.test_paths`,
     by its path or by its earlier path, counts when it is removed or renamed, when it has another status than added
@@ -1079,11 +1110,12 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
     return True, msg("merge_verdict", approver=approver, head=head)
 
 
-def run_outcome(facts: dict, e: cc.Effective, ready: bool) -> str | None:
+def run_outcome(facts: dict, e: cc.Effective, ready: bool, waits: bool = False) -> str | None:
     """The outcome of the agent run that built the change request, or None without the fact `run`. `manual`:
     the head commit is missing or is not the commit of the run, so a later push changed what the run built.
     `flawed`: the verdict is not ready, or the newest report of the intent review or of the code review is
-    open at the threshold or has no severity line, also in the shadow period. Else `success`. Information only."""
+    open at the threshold or has no severity line, also in the shadow period. `waits`: no report is open, and
+    the verdict waits for a check with no result yet. Else `success`. Information only."""
     run = facts.get(FACT_RUN)
     if run is None:
         return None
@@ -1095,6 +1127,8 @@ def run_outcome(facts: dict, e: cc.Effective, ready: bool) -> str | None:
         reports = facts.get(key) or []
         if reports and (reports[-1] is None or SEVERITIES.index(reports[-1]) >= SEVERITIES.index(threshold)):
             return RUN_FLAWED
+    if waits:
+        return RUN_WAITS
     return RUN_SUCCESS if ready else RUN_FLAWED
 
 
@@ -1144,41 +1178,54 @@ def gate_plan(facts: dict, e: cc.Effective) -> GateResult | None:
 
 
 def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
+    """Whether the change request is ready, the reasons, and the values of the record. The value `waits_for` of
+    the record holds the names that the verdict waits for: it is not ready, and each reason that blocks is a
+    check with no result yet, or the report of the reviewer of the code on the head commit. With one other
+    reason that blocks, the list is empty: the verdict is not ready."""
     gates = [gate_link(facts), gate_documents(facts, e)]
     plan = gate_plan(facts, e)
     if plan is not None:
         gates.append(plan)
     reasons: list[str] = []
-    passed = all(g.passed for g in gates)
+    # `blocked`: a reason that no later result of a check takes away. `waiting`: the names with no result yet.
+    blocked = not all(g.passed for g in gates)
+    waiting: list[str] = []
     for g in gates:
         reasons += [f"{g.gate}: {r}" for r in g.reasons]
 
     checks: dict[str, str] = facts[FACT_CHECKS]
-    not_passed = sorted(name for name, state in checks.items() if state != CHECK_PASS)
+    pending = sorted(name for name, state in checks.items() if state == CHECK_PENDING)
+    not_passed = sorted(name for name, state in checks.items() if state not in (CHECK_PASS, CHECK_PENDING))
     if not checks:
-        passed = False
+        blocked = True
         reasons.append(msg("no_checks"))
-    elif not_passed:
-        passed = False
-        reasons.append(msg("checks_pending", names=not_passed))
+    elif not_passed or pending:
+        if not_passed:
+            blocked = True
+            reasons.append(msg("checks_pending", names=not_passed))
+        if pending:
+            waiting += pending
+            reasons.append(msg("checks_waiting", names=pending))
     else:
         reasons.append(msg("checks_ok", names=sorted(checks)))
     product, product_blocks = product_line(facts, e)
     reasons.append(product)
     if product_blocks:
-        passed = False
+        blocked = True
 
     threads = facts[FACT_UNRESOLVED_THREADS]
     if threads:
-        passed = False
+        blocked = True
         reasons.append(msg("threads_open", count=threads))
     else:
         reasons.append(msg("threads_ok"))
     reasons.append(review_loop_state(facts, e))
     code_line, code_blocks = code_review_state(facts, e)
     reasons.append(code_line)
-    if code_blocks:
-        passed = False
+    if code_blocks and code_review_waits(facts, e):
+        waiting.append(WAIT_CODE_REVIEW)
+    elif code_blocks:
+        blocked = True
     at_limit = small_points_at_limit(facts, e)
     if at_limit is not None:
         reasons.append(msg("small_not_started", reviewer=at_limit[0], rounds=at_limit[1], limit=at_limit[2]))
@@ -1187,7 +1234,7 @@ def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
     detail: dict = {JSON_KEY_TIER: tier, JSON_KEY_APPROVER: spec.get(TIER_APPROVER), JSON_KEY_MERGES: [],
                     RECORD_REVIEW_ROUND: review_round(facts, e), CODE_REVIEW_ROUND: code_review_round(facts, e)}
     if tier is None:
-        passed = False
+        blocked = True
         reasons.append(msg("no_tier"))
     else:
         who = e.values.get(FIELD_ROLE.format(role=spec.get(TIER_APPROVER)), [])
@@ -1195,10 +1242,13 @@ def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
         if raised is not None:
             reasons.append(raised)
         reasons.append(msg("tier", tier=tier, review=spec.get(TIER_REVIEW), approver=spec.get(TIER_APPROVER), who=who))
+    passed = not blocked and not waiting
+    waits_for = [] if blocked else waiting
     merges, merge_line = merge_decision(facts, e, passed, spec, path_tier)
-    reasons.append(merge_line)
+    reasons.append(msg("merge_waits") if waits_for else merge_line)
     detail[RECORD_MERGE_BY_VERDICT] = merges
-    outcome = run_outcome(facts, e, passed)
+    detail[RECORD_WAITS_FOR] = waits_for
+    outcome = run_outcome(facts, e, passed, bool(waits_for))
     reasons.append(run_line(facts, outcome))
     detail[FACT_RUN] = run_record(facts, outcome)
     if tier is not None:
@@ -1311,6 +1361,7 @@ def build_record(facts: dict, verdict: str, origin: str, reasons: list[str], det
         CODE_REVIEW_ROUND: detail.get(CODE_REVIEW_ROUND, 0),
         CODE_REVIEW_SEVERITY: (facts.get(FACT_CODE_REVIEW_REPORTS) or [None])[-1],
         RECORD_MERGE_BY_VERDICT: detail.get(RECORD_MERGE_BY_VERDICT) is True,
+        RECORD_WAITS_FOR: detail.get(RECORD_WAITS_FOR) or [],
         FACT_RUN: detail.get(FACT_RUN),
         **({FACT_CODE_REVIEW_UNREAD: facts[FACT_CODE_REVIEW_UNREAD]} if FACT_CODE_REVIEW_UNREAD in facts else {}),
     }
@@ -1320,7 +1371,8 @@ def cmd_verdict(args) -> int:
     e = effective(args)
     facts = load_facts(args.facts)
     passed, reasons, detail = gate_verdict(facts, e)
-    verdict = VERDICT_READY if passed else VERDICT_NOT_READY
+    waits_for = detail.get(RECORD_WAITS_FOR) or []
+    verdict = VERDICT_READY if passed else VERDICT_WAITS if waits_for else VERDICT_NOT_READY
     record = build_record(facts, verdict, e.origin, reasons, detail, args.scripts_version,
                           datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
     if args.record:
@@ -1328,10 +1380,11 @@ def cmd_verdict(args) -> int:
     if args.json:
         print(json.dumps(record, indent=2))
     else:
-        print(verdict)
+        # The first line of a verdict that waits names what it waits for: it is the title of the check.
+        print(msg("waits_for", names=", ".join(waits_for)) if waits_for else verdict)
         for r in reasons:
             print(f"  {r}")
-    return cc.PASS if passed else cc.FAIL
+    return cc.PASS if passed else WAITS if waits_for else cc.FAIL
 
 
 def answer_of(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, str, dict]:
