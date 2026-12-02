@@ -34,9 +34,9 @@ adopter showed are gone.
 - The reason of a run for an issue that names an intent which is no file of the main branch says what the
   person does: take the line `Intent:` out of the issue, and the planner of the run writes the intent.
 - The brief of the answer on the small points: when the intent is the intent of a planned run, a file
-  `intents/work-item-<number>.md`, a small point on that intent is dropped with a reason, and not moved.
-  No later run can change that intent. The decision E22 (`intents/small-point-on-a-planned-intent.md`)
-  replaced the drop: the point is left.
+  `intents/work-item-<number>.md`, a small point on that intent is not moved. No later run can change that
+  intent. This work item had such a point dropped with a reason; the decision E22
+  (`intents/small-point-on-a-planned-intent.md`) replaced the drop, and the point is left.
 - The moved points in the issue of the small points. The lines go before the last lines of the issue that
   start with `Part of` or with `Intent:`, with the empty lines between them. They no longer go after a
   last line `Intent:`.

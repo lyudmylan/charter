@@ -45,8 +45,10 @@ sent nearly each planned run to a person.
   still gives the merge to a person.
 - The conditions of the merge themselves. No line of `merge_decision` changes: the newest report of the intent
   reviewer must still be below the threshold on the head commit.
-- A check by a script that a point with the new form is a point on the intent. The agent writes the line. A
-  point of this answer is below the threshold, and the comment of the answer shows each line.
+- A check by a script that a point with the new form is a point on the intent, or that the run is a planned
+  one. The agent writes the line, and the scripts read the form in each answer; only the brief of a planned
+  run names it. A point of this answer is below the threshold, and the comment of the answer shows each line.
+  `docs/contract.md` says this limit.
 - The answer to a finding at the threshold or above. The planner answers such a finding on the intent.
 - The workflow files and the file of the repository instructions. An adopter gets the change with the scripts
   of the version, and changes no file of its repo.

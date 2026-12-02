@@ -220,6 +220,7 @@ class Texts(unittest.TestCase):
         for part in ("`Left on the intent: <the point>`", "The point is not dropped and not moved",
                      "Such a line is no dropped finding, so it alone gives no merge to a person",
                      "The brief names this form only for the intent of a planned run",
+                     "No script checks that a point with this form is a point on the intent, or that the run is a planned one",
                      "the counts end with `, <n> left on the intent of the run`", "Needs the version 0.3.43 of the core"):
             with self.subTest(part=part):
                 self.assertIn(part, section)

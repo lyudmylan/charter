@@ -418,7 +418,10 @@ charter-milestone small --repo owner/name --issue N --change-request M --points 
    command `brief` decides it from the path of the intent and the number of the issue. A small point on an
    intent that a person approved through a change request is moved. A point that the agent drops because it
    contradicts the intent or a fact of the code is a dropped finding, and a person reads the reason before
-   the merge. Needs the version 0.3.43 of the core.
+   the merge. No script checks that a point with this form is a point on the intent, or that the run is a
+   planned one: the scripts read the form in each answer, and only this brief names it. A line of the form
+   in another answer gives no dropped finding and no moved point; the comment of the answer shows it. Needs
+   the version 0.3.43 of the core.
 3. `body --small` puts the line `Small points: <n> corrected, <n> dropped, <n> moved` into the text of the
    change request: as the last line of the section `## For the leader`, or else under the closing line. A
    text that holds such a line gets it replaced. When the answer holds a line `Left on the intent:`, the
