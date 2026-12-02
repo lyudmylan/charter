@@ -1045,7 +1045,8 @@ else does not count. The check "verdict" keeps the short text. The record names 
 `head_commit`. A run of the verdict for an earlier commit can end after the run for the head commit: the
 command `record` writes no record whose commit is not the head commit of the change request, prints the two
 commits, and the record of the head commit stays. A record that names no commit, from an earlier version of
-the gate, is written as before. Needs the version 0.3.44 of the core.
+the gate, is written as before, and so is a record when the answer of the code host names no head commit.
+Needs the version 0.3.44 of the core.
 
 | Field | Content |
 |---|---|

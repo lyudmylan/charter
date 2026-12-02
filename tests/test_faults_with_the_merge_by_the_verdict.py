@@ -131,6 +131,10 @@ class Record(Temp):
                 code, out = self.put(host, earlier)
                 self.assertEqual((code, out), (cc.PASS, "record updated on change request 8\n"))
                 self.assertNotIn(f"/repos/{REPO}/pulls/8", host.asked)
+        # An answer of the code host that names no head commit: the record is written, as before.
+        host = RecordHost("", [old])
+        code, out = self.put(host, record)
+        self.assertEqual((code, out), (cc.PASS, "record updated on change request 8\n"))
 
 
 class IssueHost:
@@ -218,6 +222,7 @@ class Texts(unittest.TestCase):
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
         for part in ("the command `record` writes no record whose commit is not the head commit of the change request",
                      "A record that names no commit, from an earlier version of the gate, is written as before",
+                     "and so is a record when the answer of the code host names no head commit",
                      "| `head_commit` | The commit of the change request that the record describes",
                      "The issue of the run itself is never the place",
                      "the developer writes no line for a finding that the planner corrected"):
