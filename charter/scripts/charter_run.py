@@ -340,7 +340,9 @@ SMALL_PLANNED = """ One exception:
 SMALL_LEFT_FORM = "\n   `Left on the intent: <the point, in a few words>`"
 # The brief of the developer of an answer on a planned work item, after the answer of the planner.
 ANSWER_CORRECTED = """A planner answered the findings on the intent and corrected the intent before this answer. Bring
-the plan, the code, and the tests in line with the intent.
+the plan, the code, and the tests in line with the intent. A finding that the planner corrected in the intent has
+its answer: write no line for it. Do not write `Dropped finding:` for it, because that line says that a finding is
+wrong, and a person reads each one before the merge.
 """
 
 # The brief of the planner. The text of the issue follows the line DATA_LINE.

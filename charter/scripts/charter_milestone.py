@@ -433,7 +433,9 @@ def collect(repo: str, name: str, github: cf.GitHub, closed: int | None = None) 
 
 def small(repo: str, number: int, change_request: int, points: list[str], github: cf.GitHub) -> str:
     """Put the points into the issue of the small points of the milestone of the issue, or make that issue.
-    Returns the line of what changed."""
+    Returns the line of what changed. The issue of the run itself is never the place: when the run builds the
+    issue of the small points, its change request closes that issue, so the points go to a new issue with the
+    same title."""
     lines = point_lines(change_request, points)
     if not lines:
         return msg("no_points")
@@ -441,7 +443,7 @@ def small(repo: str, number: int, change_request: int, points: list[str], github
     milestone = (issue or {}).get(ISSUE_MILESTONE)
     which = str(milestone[MILESTONE_NUMBER]) if milestone else NO_MILESTONE
     found = next((i for i in listed(github, API_ISSUES.format(repo=repo), f"milestone={which}&state=open&")
-                  if cf.ISSUE_IS_PR not in i and is_small_issue(i)), None)
+                  if cf.ISSUE_IS_PR not in i and is_small_issue(i) and i.get(cf.PR_NUMBER) != number), None)
     if found is not None:
         text = found.get(cf.ISSUE_BODY) or ""
         new = with_points(text, lines)
