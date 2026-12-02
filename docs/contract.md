@@ -1035,6 +1035,17 @@ The written workflows fetch Charter at the tag `charter--v<charter.version>` out
 run the scripts from there: `tests` with the version of the change request, `verdict` with the version in
 the main branch, so that a change request cannot pick the scripts that judge it.
 
+Each written workflow names each outside action by its full commit, with the version in a comment:
+`uses: actions/checkout@<commit> # v7.0.1`. The owner of an action can move a tag to other code, and a job
+with a secret of the repo would run that code; a commit names one state of the code. The update of a repo
+brings the commits of a new version of Charter with the workflows. The steps of the block of the toolchain
+are of the repo: the repo names its own actions, and Charter does not change them.
+A person renews a commit in the Charter repo. `git ls-remote https://github.com/<owner>/<repo> 'refs/tags/<version>*'`
+gives the commit of a version: the line that ends with `^{}` when there is one, else the line of the tag.
+The new commit and the new version replace the old ones in each workflow of the Charter repo and in each
+template. The test `tests/test_outside_actions.py` holds the files equal. It uses no network, so the person
+compares the commit with the code host.
+
 The `tests` workflow has a block for the toolchain of the repo: the steps that install its tools, after
 the checkout and before the quality step, between the line `# charter:toolchain:start` and the line
 `# charter:toolchain:end`. The flag `--toolchain FILE` fills the block. The file holds steps as they stand

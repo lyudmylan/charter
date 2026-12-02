@@ -540,8 +540,8 @@ class ReviewerBoundary(unittest.TestCase):
         """reviewer-boundary, check 3: the reviewer reads the folder of the checkout, so no token stays in it."""
         for name, text in self.files.items():
             with self.subTest(file=name):
-                self.assertIn("      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n"
-                              "          persist-credentials: false\n", text)
+                self.assertRegex(text, r"      - uses: actions/checkout@[0-9a-f]{40} # v7\.\d+\.\d+\n        with:\n"
+                                       r"          fetch-depth: 0\n          persist-credentials: false\n")
                 self.assertEqual(text.count("uses: actions/checkout@"), 1)
 
     def test_a_step_posts_the_final_answer_of_the_reviewer(self):
@@ -811,7 +811,7 @@ class Toolchain(unittest.TestCase):
                               ("verdict.yml", "v4"), ("run.yml", "v4"), ("milestone.yml", "v4")):
             for folder in (TEMPLATES, WORKFLOWS):
                 with self.subTest(workflow=name, folder=folder.name):
-                    versions = re.findall(r"uses: actions/checkout@(\S+)", (folder / name).read_text())
+                    versions = re.findall(r"uses: actions/checkout@[0-9a-f]{40} # (v\d+)\.", (folder / name).read_text())
                     self.assertTrue(versions, "no checkout step")
                     self.assertEqual(set(versions), {version})
 
