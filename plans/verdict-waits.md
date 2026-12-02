@@ -1,6 +1,6 @@
 # Plan: a run of the verdict that waits for the tests shows no red mark (#172)
 
-Intent: `intents/verdict-waits.md`, checks 1 to 11 and the manual check 1.
+Intent: `intents/verdict-waits.md`, checks 1 to 12 and the manual check 1.
 The boundary closes the workflow files and the scripts to a run with no person, so a person builds this here.
 
 ## Steps
@@ -28,6 +28,7 @@ The boundary closes the workflow files and the scripts to a run with no person, 
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`
 - `tests/test_verdict_waits.py`
 - `tests/test_charter_gate.py`, `tests/test_product.py`: the cases that now wait
+- `tests/product.py`: the scenario "the verdict waits"
 - `intents/verdict-waits.md`, `plans/verdict-waits.md`
 
 ## Tests
@@ -37,6 +38,9 @@ intent and the number of its check. `Gate` runs the command `verdict` on facts t
 changed, and reads the exit code, the lines, and the record. `Step` and `Points` run a step of a workflow
 with `bash -e` and a stand-in for `gh` that writes down each call; for the read of the list, the stand-in
 runs the filter of the call with `jq` on a list of check runs, so the test tries the filter itself.
+
+`tests/product.py`: the scenario "the verdict waits", three steps through the command `charter-gate` of the
+plugin, in the repo of the setup with the contract of the scenario "merge by tier".
 
 ## Choices
 

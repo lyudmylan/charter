@@ -191,7 +191,8 @@ Charter writes no product test.
   the check `product` runs, `product test: not reported` when no check `product` reached the facts, `product test: none, the contract says: <the reason>`, or, for a
   contract with neither field, `product test: none, the contract names no product test`. The line
   `not reported` makes the change request not ready: the contract names commands, and nothing ran them.
-  Each other line changes no readiness of its own. Each of these lines ends with
+  Each other line changes no readiness of its own. With the line `no result yet`, the check `product` among
+  the checks with no result yet makes the verdict wait. Each of these lines ends with
   ` (contract of the main branch)`: the verdict reads the contract of the main branch, and does not know
   whether the contract of the change differs. The job `product` reads the contract of the change, so on a
   change request that changes `checks.product` a line and that job can differ: the line says what the main

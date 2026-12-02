@@ -245,17 +245,25 @@ class Verdict(Temp):
                 self.assertEqual(record[cg.FACT_CHECKS], checks)
 
     def test_a_failed_product_test_is_not_ready(self):
-        """product-test, check 5. A product test with no result yet is not ready either, and its lines say that
-        the result is not there: verdict-waits, check 1."""
-        for state, line, checks in (("fail", "product test: not passed", "checks_pending"),
-                                    ("pending", "product test: no result yet", "checks_waiting")):
-            with self.subTest(state=state):
-                facts = {**FACTS, cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: state}}
-                passed, reasons, _ = cg.gate_verdict(facts, self.effective(contract_text(["python3 app.py"], reason=False)))
-                self.assertFalse(passed)
-                self.assertIn(line + MAIN, reasons)
-                self.assertNotIn("product test: passed: ['python3 app.py']" + MAIN, reasons)
-                self.assertIn(cg.msg(checks, names=[cg.CHECK_PRODUCT]), reasons)
+        """product-test, check 5."""
+        facts = {**FACTS, cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: "fail"}}
+        passed, reasons, detail = cg.gate_verdict(facts, self.effective(contract_text(["python3 app.py"], reason=False)))
+        self.assertFalse(passed)
+        self.assertEqual(detail[cg.RECORD_WAITS_FOR], [])
+        self.assertIn("product test: not passed" + MAIN, reasons)
+        self.assertNotIn("product test: passed: ['python3 app.py']" + MAIN, reasons)
+        self.assertIn(cg.msg("checks_pending", names=[cg.CHECK_PRODUCT]), reasons)
+
+    def test_a_product_test_with_no_result_yet_makes_the_verdict_wait(self):
+        """product-test, check 5, and verdict-waits, check 1: the verdict merges nothing, its lines say that the
+        result is not there, and it waits for the check `product`."""
+        facts = {**FACTS, cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, cg.CHECK_PRODUCT: cg.CHECK_PENDING}}
+        passed, reasons, detail = cg.gate_verdict(facts, self.effective(contract_text(["python3 app.py"], reason=False)))
+        self.assertFalse(passed)
+        self.assertEqual(detail[cg.RECORD_WAITS_FOR], [cg.CHECK_PRODUCT])
+        self.assertIn("product test: no result yet" + MAIN, reasons)
+        self.assertNotIn("product test: passed: ['python3 app.py']" + MAIN, reasons)
+        self.assertIn(cg.msg("checks_waiting", names=[cg.CHECK_PRODUCT]), reasons)
 
 
 class Setup(Temp):

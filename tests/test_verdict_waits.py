@@ -291,7 +291,7 @@ class Step(Temp):
                 merge = text.split(f"      - name: {MERGE_STEP}\n", 1)[1]
                 self.assertIn("        if: success() && steps.verdict.outputs.code == '0'\n", merge)
         self.assertIn('[ "$VERDICT_CODE" = "0" ] || [ "$VERDICT_CODE" = "3" ]\n', self.script())
-        self.assertIn(f"3) STATE=(-f status=in_progress) ;;\n", self.script())
+        self.assertIn("3) STATE=(-f status=in_progress) ;;\n", self.script())
 
     def test_the_check_of_a_verdict_that_waits_is_in_progress(self):
         """verdict-waits, check 5: with no check in progress, the step reads the list and makes one check. The
@@ -481,6 +481,7 @@ class Texts(unittest.TestCase):
             self.assertIn(part, section)
         whole = " ".join(text.split())
         for part in ("`ready`, `not ready`, or `waits for: <names>`", "`product test: no result yet`",
+                     "With the line `no result yet`, the check `product` among the checks with no result yet makes the verdict wait.",
                      "The verdict decides the outcome, one of four:", "| `waits_for` |",
                      "`merge: no decision yet: the verdict waits`",
                      "For a verdict that waits, the check is in progress and the run of the workflow ends with success"):

@@ -98,6 +98,11 @@ Each check proves one sentence of the goal or of the scope.
     test: `tests/test_verdict_waits.py::Texts.test_the_documents_and_the_version`
 11. The older tests of the verdict, of the workflows, and of the product test pass with the new state.
     command: `python3 -m unittest tests.test_charter_gate tests.test_product tests.test_setup tests.test_verdict_asks_again tests.test_workflows tests.test_run tests.test_start_with_no_number`
+12. The product test shows the state, in its scenario "the verdict waits": through the command `charter-gate`
+    of the plugin, the verdict on facts with a check that has no result yet ends with the exit code 3 and
+    names the check; so does one whose report of the reviewer of the code is of another commit; with a failed
+    check next to it the verdict is not ready.
+    command: `python3 tests/product.py`
 
 ## Manual checks
 
