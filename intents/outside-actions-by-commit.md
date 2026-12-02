@@ -12,8 +12,9 @@ commit and not by a tag.
 - Each line `uses:` of the seven workflows of this repo and of the six workflow templates names the action,
   a full commit of 40 signs, and the full version in a comment: `actions/checkout@<commit> # v7.0.1`.
 - The commits are the ones that the tags `v4` and `v7` of `actions/checkout` and the tag `v1` of
-  `anthropics/claude-code-action` name on the day of this change: the versions 4.4.0, 7.0.1, and 1.0.292. No
-  workflow runs other code than before.
+  `anthropics/claude-code-action` name on the day of this change: the versions 4.4.0, 7.0.1, and 1.0.292. On
+  that day no workflow runs other code than before. After it, a workflow keeps this code until a person
+  renews a commit.
 - The files agree: one commit for one version of an action, one version for one major version of an action,
   and a workflow of this repo names the lines of its template.
 - The setup step writes the lines of the templates into a repo. The update of a repo brings them to a repo

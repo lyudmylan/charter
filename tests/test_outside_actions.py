@@ -60,8 +60,9 @@ class Lines(unittest.TestCase):
     def test_each_line_names_a_full_commit_and_the_version(self):
         """outside-actions-by-commit, check 1."""
         texts = files()
-        self.assertEqual(len([name for name in texts if name.startswith("workflows/")]), 7)
-        self.assertEqual(len([name for name in texts if name.startswith("templates/")]), 6)
+        added = "a workflow or a line `uses:` was added or removed: read it, then change this count"
+        self.assertEqual(len([name for name in texts if name.startswith("workflows/")]), 7, added)
+        self.assertEqual(len([name for name in texts if name.startswith("templates/")]), 6, added)
         count = 0
         for name, text in texts.items():
             lines = uses_of(text)
@@ -71,7 +72,7 @@ class Lines(unittest.TestCase):
                 with self.subTest(file=name, line=line):
                     self.assertIsNotNone(BY_COMMIT.fullmatch(line), "no full commit with the version in a comment")
                     count += 1
-        self.assertEqual(count, 25)
+        self.assertEqual(count, 25, added)
 
     def test_the_form_refuses_a_tag_a_branch_and_a_short_commit(self):
         """outside-actions-by-commit, check 1: the test of the form fails for each other way to name an action."""
@@ -98,7 +99,8 @@ class Lines(unittest.TestCase):
                     self.assertEqual(versions.setdefault(commit, (action, version)), (action, version))
                     self.assertEqual(majors.setdefault((action, major), version), version)
         self.assertEqual(sorted(majors), [("actions/checkout", "v4"), ("actions/checkout", "v7"),
-                                          ("anthropics/claude-code-action", "v1")])
+                                          ("anthropics/claude-code-action", "v1")],
+                         "a new action or a new major version: compare its commit with the code host, then add it here")
 
     def test_a_workflow_of_this_repo_names_the_lines_of_its_template(self):
         """outside-actions-by-commit, check 2."""
@@ -168,6 +170,7 @@ class Texts(unittest.TestCase):
         text = (ROOT / "docs" / "contract.md").read_text()
         section = text[text.index("## The setup step"):text.index("## The checker")]
         for part in ("names each outside action by its full commit", "with the version in a comment",
+                     "can move a tag to other code", "a job\nwith a secret of the repo would run that code",
                      "git ls-remote", "the line that ends with `^{}`", "The steps of the block of the toolchain",
                      "tests/test_outside_actions.py"):
             self.assertIn(part, section)
