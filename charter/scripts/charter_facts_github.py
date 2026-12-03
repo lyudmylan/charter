@@ -144,6 +144,7 @@ MSG = {
                     "This is no verdict on the change request; start the workflow again. {detail}"),
     "network": "GitHub is not reachable: {url}: {error}",
     "graphql": "GitHub answered errors for the review threads: {errors}",
+    "graphql_query": "GitHub answered errors for a query of the GraphQL API: {errors}",
     "record_done": "record {action} on change request {number}",
     "record_left": ("record not written on change request {number}: the record is of the commit {commit}, and the "
                     "head commit is {head}. The record of the head commit stays"),
@@ -566,6 +567,13 @@ class GitHub:
             if len(batch) < PAGE_SIZE:
                 return items
             page += 1
+
+    def graphql(self, query: str, variables: dict) -> dict:
+        """The data of one query of the GraphQL API. An answer with errors cannot run."""
+        data = self._request(f"{API}/graphql", {"query": query, "variables": variables})
+        if not isinstance(data, dict) or data.get("errors") or not isinstance(data.get("data"), dict):
+            raise cc.CannotRun(msg("graphql_query", errors=data.get("errors") if isinstance(data, dict) else data))
+        return data["data"]
 
     def unresolved_threads(self, owner: str, name: str, number: int) -> int:
         unresolved = 0

@@ -494,9 +494,10 @@ class Texts(unittest.TestCase):
             # The new row came last in its group; planner-writes-the-intent adds the row E16 after it,
             # intent-against-the-done-line the row E17, small-points-of-a-review the row E18, files-not-read
             # the row E19, merge-by-tier the row E20, reviewer-reads-each-file the row E21,
-            # small-point-on-a-planned-intent the row E22, and reviewer-judges-tests-and-drops the row E23.
+            # small-point-on-a-planned-intent the row E22, reviewer-judges-tests-and-drops the row E23, and
+            # scope-of-a-release the row E24.
             later = [row for row in rows if row.startswith("| ")]
-            self.assertIn(found[0], later[-9:], "the new row is the last of its group, or before E16, E17, E18, E19, E20, E21, E22, and E23")
+            self.assertIn(found[0], later[-10:], "the new row is the last of its group, or before E16 to E24")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())

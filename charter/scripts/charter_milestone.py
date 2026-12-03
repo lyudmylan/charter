@@ -38,12 +38,24 @@ Commands:
                                        work item with no milestone uses an open issue with that title and no
                                        milestone. With no such issue, make one. With an empty FILE, do nothing.
 
+  scope   --repo owner/name --milestone NAME [--write [--start]] [--time TEXT]
+                                       The scope of the release of a started milestone. Print one line for each
+                                       work item of the milestone, open or closed, with its state: merged and by
+                                       which change request, closed with no merge, started, or why it waits.
+                                       Then the count of the merged ones, and the line `complete=true` when no
+                                       work item is open, else `complete=false`. The description of the
+                                       milestone holds the same lines in one block, with the plan at the start:
+                                       a work item that came after it, or that left the milestone, shows as a
+                                       change of the plan. With --write, write the block when the description
+                                       holds one already; with --start too, also the first one. The text of the
+                                       description outside the block stays as it is.
+
 The issue of the small points starts last: only when it is the only open work item of its milestone.
 
 FILE of --issues is the JSON that `collect` wrote. A comment counts only when the account of the workflow
 wrote it and it begins with the marker line.
 
-The token of `collect`, of `done`, and of `small` comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
+The token of `collect`, of `done`, of `small`, and of `scope` comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
 
 Exit codes: 0 done, 2 the command could not run. The message names the cause.
 """
@@ -67,7 +79,8 @@ import charter_run as cr  # noqa: E402
 # Configuration. Every name, key, and message lives here, once.
 # ---------------------------------------------------------------------------
 
-CMD_COLLECT, CMD_APPROVE, CMD_NEXT, CMD_DONE, CMD_SMALL = "collect", "approve", "next", "done", "small"
+CMD_COLLECT, CMD_APPROVE, CMD_NEXT, CMD_DONE, CMD_SMALL, CMD_SCOPE = "collect", "approve", "next", "done", "small", "scope"
+ARG_WRITE, ARG_START, ARG_TIME = "write", "start", "time"
 ARG_REPO, ARG_MILESTONE, ARG_OUT, ARG_CLOSED = "repo", "milestone", "out", "closed"
 ARG_CHANGE_REQUEST, ARG_ISSUE, ARG_POINTS = "change_request", "issue", "points"
 ARG_ISSUES, ARG_BY, ARG_DATE, ARG_FAILED, ARG_ROOT = "issues", "by", "date", "failed", "root"
@@ -134,7 +147,52 @@ WAITS_FOR = "waits for {numbers}"
 WAITS_FOR_OTHERS = "waits for the other work items"
 START_LINE = "start={number}"
 
+# The scope of a release: the state of each work item of a milestone, open or closed. The same lines stand in
+# one block of the description of the milestone, between two marker lines. The last line of the block holds
+# the plan at the start: the numbers of the work items of the milestone when the block was first written. A
+# later write keeps that line, so a work item that came later, or that left, shows as a change of the plan.
+KEY_DESCRIPTION, KEY_MILESTONE_NUMBER, KEY_DONE, KEY_LEFT = "description", "milestone_number", "closed_issues", "left"
+KEY_REASON, KEY_MERGED_BY = "reason", "merged_by"
+API_MILESTONE = "/repos/{repo}/milestones/{number}"
+MILESTONE_DESCRIPTION = "description"
+GRAPHQL_SCOPE = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    milestone(number: $number) {
+      issues(first: 100, after: $after) {
+        nodes {
+          number title state stateReason
+          labels(first: 50) { nodes { name } }
+          closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { number merged } }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+"""
+GRAPHQL_OPEN, GRAPHQL_NOT_PLANNED = "OPEN", "NOT_PLANNED"
+SCOPE_OPEN, SCOPE_CLOSE = "<!-- charter-scope -->", "<!-- /charter-scope -->"
+SCOPE_TITLE = "## Scope of the release"
+SCOPE_COUNT = "{merged} of {count} work items are merged."
+SCOPE_TIME = "State of {time}."
+COUNT_WITH_TIME = re.compile(r"^(\d+ of \d+ work items are merged\.) State of .*\.$", re.MULTILINE)
+SCOPE_LINE = "- #{number} {state}: {title}"
+SCOPE_PLAN = "Plan at the start: {numbers}"
+PLAN_LINE = re.compile(r"^Plan at the start: (.*)$", re.MULTILINE)
+PLAN_NUMBER = re.compile(r"#(\d+)")
+PLAN_NONE = "no work item"
+MERGED, MERGED_BY = "merged", "merged by {requests}"
+NOT_PLANNED, NO_MERGE = "closed as not planned", "closed with no merged change request"
+CAN_START = "can start"
+ADDED = ", added after the start"
+LEFT, LEFT_TO = "left the milestone after the start", "left the milestone after the start, now in the milestone {name}"
+COMPLETE_LINE = "complete={value}"
+
 MSG = {
+    "scope_no_block": "the description of the milestone {name} holds no block of the scope: nothing is written; the start of the milestone writes the first one",
+    "scope_written": "the scope of the release is written to the description of the milestone {name}",
+    "scope_same": "the description of the milestone {name} holds this scope already",
     "no_token": f"no token: set the environment variable {cf.ENV_TOKEN}",
     "bad_repo": "the repo must be owner/name: {repo}",
     "no_milestone": "the repo {repo} has no milestone with the name {name}",
@@ -339,6 +397,14 @@ def next_work_item(data: dict) -> tuple[int | None, dict[int, str], list[str]]:
     closed = data.get(KEY_CLOSED)
     if closed is not None and not closed.get(KEY_APPROVED):
         return None, {}, [msg("closed_no_approval", number=closed.get(KEY_NUMBER)), START_LINE.format(number="")]
+    start, states, comments = decide(data)
+    lines = [msg("state", number=i[KEY_NUMBER], state=states[i[KEY_NUMBER]], title=title_of(i)) for i in work_items(data)]
+    return start, comments, lines + [START_LINE.format(number="" if start is None else start)]
+
+
+def decide(data: dict) -> tuple[int | None, dict[int, str], dict[int, str]]:
+    """The work item that starts, or None; the state of each open work item; and the comments to write. The
+    command `next` and the command `scope` read the same decision."""
     items = work_items(data)
     started = [i[KEY_NUMBER] for i in items if is_started(i.get(KEY_COMMENTS) or [])]
     states: dict[int, str] = {}
@@ -371,8 +437,82 @@ def next_work_item(data: dict) -> tuple[int | None, dict[int, str], list[str]]:
         states[number] = STARTS_NOW if number == start else WAITS_FOR.format(numbers=f"#{holder}")
     if start is not None:
         comments[start] = START
-    lines = [msg("state", number=i[KEY_NUMBER], state=states[i[KEY_NUMBER]], title=title_of(i)) for i in items]
-    return start, comments, lines + [START_LINE.format(number="" if start is None else start)]
+    return start, states, comments
+
+
+# ---------------------------------------------------------------------------
+# The scope of a release
+# ---------------------------------------------------------------------------
+
+
+def plan_of(description: str) -> list[int] | None:
+    """The numbers of the plan at the start, from the block of the scope in the description of a milestone; None
+    when the description holds no block, or a block with no line of the plan."""
+    block = scope_block(description)
+    found = PLAN_LINE.search(block) if block is not None else None
+    if found is None:
+        return None
+    return sorted({int(number) for number in PLAN_NUMBER.findall(found.group(1))})
+
+
+def scope_block(description: str) -> str | None:
+    """The block of the scope of a description: from the first opening marker to the first closing marker after
+    it, both with their lines. None when one of the two is missing."""
+    start = description.find(SCOPE_OPEN)
+    end = description.find(SCOPE_CLOSE, start + len(SCOPE_OPEN)) if start >= 0 else -1
+    return None if end < 0 else description[start:end + len(SCOPE_CLOSE)]
+
+
+def with_scope(description: str, block: str) -> str:
+    """The description with the block of the scope: in the place of the block that it holds, or after its text.
+    No character outside the block changes."""
+    old = scope_block(description)
+    if old is not None:
+        return description.replace(old, block, 1)
+    text = description.rstrip()
+    return (text + "\n\n" if text else "") + block + "\n"
+
+
+def closed_state(issue: dict) -> str:
+    """The state of a closed work item: merged, with each merged change request that closed it; else how it closed."""
+    merged = issue.get(KEY_MERGED_BY) or []
+    if merged:
+        return MERGED_BY.format(requests=", ".join(f"#{number}" for number in merged))
+    return NOT_PLANNED if issue.get(KEY_REASON) == GRAPHQL_NOT_PLANNED else NO_MERGE
+
+
+def scope(data: dict, time: str | None = None) -> tuple[list[str], str, bool]:
+    """The scope of the release of a milestone: the lines that the command prints, the block for the description
+    of the milestone, and whether the release is complete. One line for each work item, open or closed, by its
+    number: its state and its title. An issue with the label `epic` is no work item. The count line names the
+    merged work items of all work items that are in the milestone now. The plan at the start is the line of
+    the block that the description holds; with no such line, it is the work items of now. A work item that is
+    not of the plan shows as added, and one of the plan that is no longer in the milestone shows as left. The
+    release is complete when the milestone holds a work item and none is open."""
+    _, states, _ = decide(data)
+    rows: dict[int, tuple[str, str]] = {}
+    for issue in work_items(data):
+        state = states[issue[KEY_NUMBER]]
+        rows[issue[KEY_NUMBER]] = (CAN_START if state == STARTS_NOW else state, title_of(issue))
+    is_open = set(rows)
+    for issue in data.get(KEY_DONE) or []:
+        if not is_epic(issue):
+            rows[issue[KEY_NUMBER]] = (closed_state(issue), title_of(issue))
+    recorded = plan_of(data.get(KEY_DESCRIPTION) or "")
+    plan = sorted(rows) if recorded is None else recorded
+    merged = len([number for number, (state, _) in rows.items() if number not in is_open and state.startswith(MERGED)])
+    items = [SCOPE_LINE.format(number=number, state=state + ("" if number in plan else ADDED), title=title)
+             for number, (state, title) in sorted(rows.items())]
+    for issue in data.get(KEY_LEFT) or []:
+        if issue[KEY_NUMBER] in plan and issue[KEY_NUMBER] not in rows:
+            state = LEFT_TO.format(name=issue[KEY_MILESTONE]) if issue.get(KEY_MILESTONE) else LEFT
+            items.append(SCOPE_LINE.format(number=issue[KEY_NUMBER], state=state, title=title_of(issue)))
+    count = SCOPE_COUNT.format(merged=merged, count=len(rows))
+    complete = bool(rows) and not is_open
+    numbers = ", ".join(f"#{number}" for number in plan) or PLAN_NONE
+    head = count + (" " + SCOPE_TIME.format(time=time) if time else "")
+    block = "\n".join([SCOPE_OPEN, SCOPE_TITLE, "", head, "", *items, "", SCOPE_PLAN.format(numbers=numbers), SCOPE_CLOSE])
+    return [*items, count, COMPLETE_LINE.format(value=str(complete).lower())], block, complete
 
 
 # ---------------------------------------------------------------------------
@@ -429,6 +569,45 @@ def collect(repo: str, name: str, github: cf.GitHub, closed: int | None = None) 
         data[KEY_CLOSED] = {KEY_NUMBER: closed,
                             KEY_APPROVED: newest_approval(comments_of(github, repo, closed)) is not None}
     return data
+
+
+def read_scope(repo: str, name: str, github: cf.GitHub) -> dict:
+    """The milestone with the name, for its scope: the open issues as `collect` gives them, each closed issue
+    with its title, its labels, the reason of its close, and the merged change requests that closed it, the
+    description of the milestone, and each issue of the plan of that description that is no longer in the
+    milestone, with the milestone that holds it now."""
+    data = collect(repo, name, github)
+    milestone = next(m for m in listed(github, API_MILESTONES.format(repo=repo), "state=all&") if m.get(MILESTONE_TITLE) == name)
+    owner, _, short = repo.partition("/")
+    closed, seen, after = [], {issue[KEY_NUMBER] for issue in data[KEY_ISSUES]}, None
+    while True:
+        found = github.graphql(GRAPHQL_SCOPE, {"owner": owner, "name": short, "number": milestone[MILESTONE_NUMBER], "after": after})
+        issues = (((found.get("repository") or {}).get("milestone") or {}).get("issues")) or {}
+        for node in issues.get("nodes") or []:
+            seen.add(node["number"])
+            if node.get("state") == GRAPHQL_OPEN:
+                continue
+            closing = ((node.get("closedByPullRequestsReferences") or {}).get("nodes")) or []
+            closed.append({
+                KEY_NUMBER: node["number"],
+                KEY_TITLE: node.get("title") or "",
+                KEY_LABELS: [label.get(LABEL_NAME) for label in ((node.get("labels") or {}).get("nodes")) or []],
+                KEY_REASON: node.get("stateReason"),
+                KEY_MERGED_BY: sorted(pr["number"] for pr in closing if pr and pr.get("merged") is True),
+            })
+        page = issues.get("pageInfo") or {}
+        if not page.get("hasNextPage"):
+            break
+        after = page.get("endCursor")
+    description = milestone.get(MILESTONE_DESCRIPTION) or ""
+    left = []
+    for number in plan_of(description) or []:
+        if number in seen:
+            continue
+        issue = github.get(API_ISSUE.format(repo=repo, number=number), optional=True) or {}
+        left.append({KEY_NUMBER: number, KEY_TITLE: issue.get(cf.PR_TITLE) or "",
+                     KEY_MILESTONE: (issue.get(ISSUE_MILESTONE) or {}).get(MILESTONE_TITLE)})
+    return {**data, KEY_MILESTONE_NUMBER: milestone[MILESTONE_NUMBER], KEY_DESCRIPTION: description, KEY_DONE: closed, KEY_LEFT: left}
 
 
 def small(repo: str, number: int, change_request: int, points: list[str], github: cf.GitHub) -> str:
@@ -536,6 +715,39 @@ def cmd_small(args) -> int:
     return cc.PASS
 
 
+def cmd_scope(args) -> int:
+    if "/" not in args.repo:
+        raise cc.CannotRun(msg("bad_repo", repo=args.repo))
+    token = os.environ.get(cf.ENV_TOKEN)
+    if not token:
+        raise cc.CannotRun(msg("no_token"))
+    github = cf.GitHub(token)
+    data = read_scope(args.repo, args.milestone, github)
+    lines, block, _ = scope(data, args.time)
+    for line in lines:
+        print(line)
+    if not args.write:
+        return cc.PASS
+    description = data[KEY_DESCRIPTION]
+    old = scope_block(description)
+    if old is None and not args.start:
+        print(msg("scope_no_block", name=args.milestone))
+        return cc.PASS
+    # The time alone is no new state: a block whose lines are the lines of today is not written again.
+    if old is not None and scope(data, None)[1] == scope_without_time(old):
+        print(msg("scope_same", name=args.milestone))
+        return cc.PASS
+    github.send(API_MILESTONE.format(repo=args.repo, number=data[KEY_MILESTONE_NUMBER]),
+                {MILESTONE_DESCRIPTION: with_scope(description, block)}, "PATCH")
+    print(msg("scope_written", name=args.milestone))
+    return cc.PASS
+
+
+def scope_without_time(block: str) -> str:
+    """A block of the scope with no time in its count line, to compare two states."""
+    return COUNT_WITH_TIME.sub(r"\1", block)
+
+
 def cmd_approve(args) -> int:
     if not DATE_FORM.match(args.date):
         raise cc.CannotRun(msg("bad_date", date=args.date))
@@ -584,8 +796,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(f"--{ARG_ISSUE}", type=int, required=True, help="the number of the issue of the work item")
     p.add_argument("--change-request", dest=ARG_CHANGE_REQUEST, type=int, required=True, help="the number of the change request")
     p.add_argument(f"--{ARG_POINTS}", type=Path, required=True, help="the moved points, one on each line")
+    p = sub.add_parser(CMD_SCOPE)
+    p.add_argument(f"--{ARG_REPO}", required=True, help="owner/name")
+    p.add_argument(f"--{ARG_MILESTONE}", required=True, help="the name of the milestone")
+    p.add_argument(f"--{ARG_WRITE}", action="store_true", help="write the block of the scope when the description holds one")
+    p.add_argument(f"--{ARG_START}", action="store_true", help="with --write: write also the first block, with the plan at the start")
+    p.add_argument(f"--{ARG_TIME}", default=None, help="the time of the state, for the count line of the block")
     commands = {CMD_COLLECT: cmd_collect, CMD_APPROVE: cmd_approve, CMD_NEXT: cmd_next, CMD_DONE: cmd_done,
-                CMD_SMALL: cmd_small}
+                CMD_SMALL: cmd_small, CMD_SCOPE: cmd_scope}
     args = parser.parse_args(argv)
     try:
         return commands[args.command](args)

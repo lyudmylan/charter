@@ -25,6 +25,7 @@ permissions:
   contents: read
   issues: write
   actions: write   # the start of the workflow `run`
+  pull-requests: read   # the scope of the release names the merged change request that closed an issue
 
 # One decision at a time, so that two decisions do not start two work items. The others wait in the order of
 # their start: without `queue: max` the code host keeps one waiting decision, and a new one cancels it.
@@ -110,3 +111,19 @@ jobs:
             gh issue comment "$START" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/milestone/failed.md"
             exit 1
           fi
+
+      # The scope of the release: which work items of the milestone are merged, which are open, and which wait
+      # and why. The script prints the lines, and writes them into one block at the end of the description of
+      # the milestone; the text of the leader outside the block stays as it is. A start by hand writes the first
+      # block, with the plan at the start; a later run writes only a block that exists. The step runs after the
+      # start, so a work item that started shows as started, and also when the start of the run failed.
+      - name: Write the scope of the release
+        if: always() && env.MILESTONE != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          FIRST=()
+          if [ "$BY_HAND" = "true" ]; then FIRST=(--start); fi
+          python3 "$CHARTER_SCRIPTS/charter_milestone.py" scope --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE" \
+            --write "${FIRST[@]}" --time "$(date -u -Iminutes)"

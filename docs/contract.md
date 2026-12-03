@@ -600,6 +600,7 @@ charter-milestone approve --issues issues.json --by ACCOUNT --date YYYY-MM-DD --
 charter-milestone next    --issues issues.json --out <folder>
 charter-milestone done    --repo owner/name --change-request N --out lines.json
 charter-milestone small   --repo owner/name --issue N --change-request M --points points.txt
+charter-milestone scope   --repo owner/name --milestone NAME [--write [--start]] [--time TEXT]
 ```
 
 `collect` reads the milestone from the code host: each open issue of it, with its title, its labels, its
@@ -607,7 +608,7 @@ comments with their accounts, and the issues that block it with their state, fro
 the code host. An unknown name ends it with the code 2. `approve` writes the text of each approval. `next`
 decides. Code decides, no model. `done` writes the "done" line of each issue that a change request links,
 for question 9 of the intent reviewer. `small` puts the moved points of an answer into the issue of the small
-points.
+points. `scope` says the scope of the release: see "The scope of a release".
 
 The workflow writes its comments on the issue of a work item. Each begins with the marker line, and the reader takes
 a comment as an approval or as a start only when the account of the workflow wrote it and it begins with
@@ -658,6 +659,46 @@ The variable `CHARTER_RUNS` with the value `off` stops the start of this workflo
 `run`. One group, `charter-milestone`, runs one decision at a time. The workflow uses the token of the
 workflow only: the permission `actions: write` starts the workflow `run`, and the documentation of the code
 host says that such a start starts that workflow.
+
+## The scope of a release
+
+For a started milestone, one command says which work items are merged, which are open, and which wait and
+why: `charter-milestone scope --repo owner/name --milestone NAME`. Code decides, no model. It prints one line
+for each work item of the milestone, open or closed, by its number: `- #<number> <state>: <title>`. An issue
+with the label `epic` has no line. The states:
+
+- `merged by #<change request>`: the issue is closed, and a merged change request closed it. The code host
+  names that change request; one that closed the issue and is not merged does not count.
+- `closed as not planned`, and `closed with no merged change request`: the issue is closed with no merge.
+- `started`, `waits for #<number>`, `waits for the other work items`, `not approved`, and
+  `title changed after the approval`: the states of the decision of the workflow, from the same code.
+- `can start`: the work item can start, and none is started. The command starts nothing: the next decision of
+  the workflow does.
+
+Then the count line, `<n> of <n> work items are merged.`, over the work items that are in the milestone now,
+and the line `complete=true` when the milestone holds a work item and none is open, else `complete=false`.
+
+The same state is on the code host in one place: a block at the end of the description of the milestone,
+between the lines `<!-- charter-scope -->` and `<!-- /charter-scope -->`. It holds a heading, the count line
+with the time of the state, the line of each work item, and a last line `Plan at the start:` with the numbers
+of the work items of the milestone when the block was first written. A later write keeps that line. So a
+change of the plan shows: a work item that is not of the plan has the words `added after the start` after
+its state, and a work item of the plan that is no longer in the milestone has a line with the state
+`left the milestone after the start`, and the milestone that holds it now. No character of the description
+outside the block changes: the text of the leader stays as it is, also a text after the block.
+
+`--write` writes the block when the description holds one already, and `--start` with it writes also the
+first one. The last step of the workflow `milestone` runs the command with `--write` after each decision, and
+with `--start` when a person started the workflow: the start by the leader records the plan, and the close
+of an issue in a milestone that the leader never started writes nothing. A block whose lines are the lines
+of today is not written again, so the time of the block is the time of its last change. The step runs also
+when the start of a run failed. A milestone that was started before this version gets its first block at the
+next start by hand. The command reads the closed issues through the GraphQL API of the code host and
+changes the description with the token of the workflow, under the permission `issues: write` that the
+workflow holds already. The workflow gets one permission more, `pull-requests: read`: without it, the code
+host can leave out the change requests that closed an issue of a private repo, and each merged work item
+would show as closed with no merged change request. A person who runs the command by hand needs a token
+that reads the change requests. Needs the version 0.3.46 of the core.
 
 ## On the code host
 
