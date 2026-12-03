@@ -56,7 +56,9 @@ correction, or a dropped finding with its reason.
   writes the words `by the agent of a run:` into each such line, and the verdict merges no change request
   that holds one: a person reads the reason before the merge. The condition acts only in a tier whose
   approver is `agent`. In a tier that a person merges, the line of the verdict on the merge and the
-  readiness stay as they are, and the person reads the line in the text of the change request.
+  readiness stay as they are, and the person reads the line in the text of the change request. The decision
+  E23 (`intents/reviewer-judges-tests-and-drops.md`) gives the read of the reason to the reviewer of the code:
+  the verdict merges when that reviewer accepts each reason.
 - The outcome: a comment on the change request, with the head commit that the agent answered, the three
   numbers, and the lines of its answers.
 - The skill `review-loop`: on the branch of a run with `factory`, a session answers no finding.

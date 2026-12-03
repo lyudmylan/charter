@@ -371,6 +371,15 @@ def code_review_unread(comments: list[dict], author: str) -> list[str] | None:
     return None if report is None else cg.unread_files(report)
 
 
+def code_review_judgments(comments: list[dict], author: str) -> tuple[dict[str, str] | None, list[int] | None]:
+    """What the newest report of the reviewer of the code says on the changed tests and on the findings that an
+    agent of a run dropped: each path of a line `Test change:` with its answer, and the two counts of the line of
+    the dropped findings. Each is None before the first report; the counts are None for a report with no such
+    line. A comment of another account is no report."""
+    report = newest_report(comments, author, CODE_REVIEW_MARKER)
+    return (None, None) if report is None else (cg.test_judgments(report), cg.drop_judgment(report))
+
+
 def comment_body(record: dict) -> str:
     """The comment that carries the record: a marker, a short table, and the JSON."""
     checks = ", ".join(f"{name} {state}" for name, state in record.get(cg.FACT_CHECKS, {}).items())
@@ -447,7 +456,8 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
                 code_review: list[str | None] | None = None, code_commit: str | None = None,
                 head: str | None = None, review_commit: str | None = None,
                 answered: list[str] | None = None, small: bool | None = None, unread: list[str] | None = None,
-                approvals: dict[int, dict] | None = None) -> dict:
+                approvals: dict[int, dict] | None = None, tests: dict[str, str] | None = None,
+                drops: list[int] | None = None) -> dict:
     """The facts file, from the API data. Numbers that are not issues are left out. The review loop
     facts are written only when the caller named a reviewer workflow: `review` holds the severity line of each
     report, oldest first; the round count and the newest severity come from it; `review_commit` is the line
@@ -462,7 +472,9 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
     of an agent handled, and `small_points_answered` whether the answer on the small points ran; both are
     written when the caller read the comments. `approvals` holds, for each linked issue, whether it holds an approval
     of a milestone and the line `Tier:` of the newest one; each linked issue carries them when the caller gives them.
-    `changed_details` is written for each file of the list."""
+    `changed_details` is written for each file of the list. `tests` and `drops` hold what the newest report of the
+    code review says on the changed tests and on the dropped findings of an agent; each fact is written only when
+    the caller gives it."""
     linked = [linked_issue(number, issue, (approvals or {}).get(number))
               for number, issue in issues.items()
               if issue is not None and ISSUE_IS_PR not in issue]
@@ -493,6 +505,8 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
         **({} if answered is None else {cg.FACT_ANSWERED: answered}),
         **({} if small is None else {cg.FACT_SMALL_POINTS: small}),
         **({} if unread is None else {cg.FACT_CODE_REVIEW_UNREAD: unread}),
+        **({} if tests is None else {cg.FACT_CODE_REVIEW_TESTS: tests}),
+        **({} if drops is None else {cg.FACT_CODE_REVIEW_DROPS: drops}),
         **branch_facts(pr),
     }
 
@@ -605,6 +619,7 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
         runs = github.get(f"/repos/{repo}/commits/{commit}/check-runs?per_page={PAGE_SIZE}")
         checks.update(conclusions(runs.get(RUNS, []), run_names))
     review, review_commit, code_review, code_commit, answered, small, unread = None, None, None, None, None, None, None
+    tests, drops = None, None
     if review_workflow or code_review_workflow:
         comments = github.pages(f"/repos/{repo}/issues/{number}/comments")
         answered = answered_commits(comments, author)
@@ -618,13 +633,14 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
             code_review = review_reports(comments, author, CODE_REVIEW_MARKER)
             code_commit = report_commit(comments, author, CODE_REVIEW_MARKER)
             unread = code_review_unread(comments, author)
+            tests, drops = code_review_judgments(comments, author)
     approvals = {k: issue_approval(github, repo, k) for k, issue in issues.items() if issue is not None and ISSUE_IS_PR not in issue}
     # The plan exists at `plans/<part>.md`, or at the old place `intents/<part>.plan.md`; the first place found is recorded.
     plans = {intent: next((found for found in (place(intent) for place in (cg.plan_of, cg.old_plan_of))
                            if github.get(f"/repos/{repo}/contents/{found}?ref={commit}", optional=True) is not None), None)
              for intent in intent_paths(issues)}
     return build_facts(pr, files, issues, unresolved, checks, review, plans, removed_paths(files),
-                       code_review, code_commit, commit, review_commit, answered, small, unread, approvals)
+                       code_review, code_commit, commit, review_commit, answered, small, unread, approvals, tests, drops)
 
 
 def issue_approval(github: GitHub, repo: str, number: int) -> dict:

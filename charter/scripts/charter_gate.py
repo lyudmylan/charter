@@ -142,6 +142,21 @@ UNREAD_FORM = "Files not read: {paths}"
 UNREAD_MARKS = "`"   # marks of code around a path
 UNREAD_HERE = "./"   # a path with this start names the same file as the path without it
 REPORT_SEVERITY = re.compile(r"^Highest open severity:", re.IGNORECASE | re.MULTILINE)
+# The two judgments of the reviewer of the code, on lines of a report before the severity line. One line for each
+# test file that loses a line or has a new name: `Test change: <path>: <answer>`, with one of three answers. One
+# line with the counts of the findings that an agent of a run dropped: `Dropped findings of the agent: <n>
+# accepted, <n> not accepted`. The collector reads them from the newest report, and the merge by the verdict
+# counts them only when that report names the head commit. A report of an older version holds no such line.
+TEST_KEEPS, TEST_FOLLOWS, TEST_WEAKENS = "keeps its checks", "follows check", "weakens a test"
+TEST_CHANGE_LINE = re.compile(
+    r"^(?:[-*][ \t]+)?Test change:[ \t]*(\S.*?)[ \t]*:[ \t]*"
+    r"(keeps[ \t]+its[ \t]+checks|follows[ \t]+checks?[ \t]+[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*|weakens[ \t]+a[ \t]+test)[ \t]*\.?[ \t]*$",
+    re.IGNORECASE | re.MULTILINE)
+DROPS_LINE = re.compile(
+    r"^(?:[-*][ \t]+)?Dropped findings of the agent:[ \t]*([0-9]+)[ \t]+accepted,[ \t]*([0-9]+)[ \t]+not accepted[ \t]*\.?[ \t]*$",
+    re.IGNORECASE | re.MULTILINE)
+FACT_CODE_REVIEW_TESTS = "code_review_test_changes"   # optional: {path: answer}, the lines `Test change:` of the newest report of the code review
+FACT_CODE_REVIEW_DROPS = "code_review_drops"          # optional: [accepted, not accepted], the line of the dropped findings of that report
 # The answer to the findings of the reviewers on the change request of a run. The factory starts it only when
 # the contract says so; without a value a person starts each answer.
 FIELD_ANSWER_START = "run.answer_start"
@@ -305,6 +320,7 @@ MSG = {
     "merge_test_deleted": "{count} lines of the test file {path} are deleted, and a person reads a change of a test that exists",
     "merge_test_status": "the test file {path} has the status {status}, and a person reads a change of a test that exists",
     "merge_test_unknown": "the test file {path} changed, and the facts hold no status or no count of deleted lines for it",
+    "merge_test_weakens": "the reviewer of the code says that the change of the test file {path} weakens a test",
     "merge_code_review": "the newest report of the code review is missing, is not closed, or names another commit than the head commit",
     "merge_unread": "the newest report of the code review names {count} changed files that the reviewer did not read",
     "merge_plan_none": "a file under {plans} changed, and the facts hold no report of the intent reviewer",
@@ -329,6 +345,9 @@ MSG = {
     "answer_small": "answer on the small points: round {rounds} of {limit}, closed below {threshold}: {reviewers}",
     "answer_small_no_limit": "answer on the small points: round {rounds}, no limit in the contract, closed below {threshold}: {reviewers}",
     "merge_agent_drop": "an agent of a run dropped a finding, and a person reads the reason",
+    "merge_drop_refused": "the reviewer of the code does not accept the reason of {count} findings that an agent of a run dropped",
+    "merge_drop_count": "the reviewer of the code accepted the reason of {judged} findings that an agent of a run dropped, and the text of the change request holds {count}",
+    "merge_small_first": "merge: no merge yet: the answer on the small points of the reviewers comes first",
     "answer_not_open": "no answer: the change request is not open, its state is {state}",
     "answer_fork": "no answer: the change request is not known to come from a branch of this repo",
     "answer_no_branch": "no answer: the branch {branch} is not the branch of a run, {form}",
@@ -466,6 +485,13 @@ def load_facts(path: Path) -> dict:
     details = facts.get(FACT_CHANGED_DETAILS, [])
     if not (isinstance(details, list) and all(_is_detail(d) for d in details)):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_CHANGED_DETAILS, path=path))
+    tests = facts.get(FACT_CODE_REVIEW_TESTS, {})
+    if not (isinstance(tests, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in tests.items())):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_CODE_REVIEW_TESTS, path=path))
+    drops = facts.get(FACT_CODE_REVIEW_DROPS, [0, 0])
+    if not (isinstance(drops, list) and len(drops) == 2
+            and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in drops)):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_CODE_REVIEW_DROPS, path=path))
     return facts
 
 
@@ -546,6 +572,41 @@ def unread_files(report: str) -> list[str] | None:
     """The files that a report of the reviewer of the code did not read, or None when it holds no such line."""
     line = unread_line(report)
     return None if line is None else unread_paths(line.group(1))
+
+
+def test_judgments(report: str) -> dict[str, str]:
+    """The lines `Test change:` of a report of the reviewer of the code that stand before the severity line: each
+    path with its answer, in small letters and with one blank between two words. The marks of code around a path
+    and a `./` at its start are removed. A path with two lines that differ has the answer that weakens."""
+    severity = REPORT_SEVERITY.search(report)
+    out: dict[str, str] = {}
+    for match in TEST_CHANGE_LINE.finditer(report, 0, severity.start() if severity else len(report)):
+        path = match.group(1).strip().strip(UNREAD_MARKS).strip()
+        path = path[len(UNREAD_HERE):] if path.startswith(UNREAD_HERE) else path
+        answer = " ".join(match.group(2).lower().split())
+        if path and out.get(path) != TEST_WEAKENS:
+            out[path] = answer
+    return out
+
+
+def drop_judgment(report: str) -> list[int] | None:
+    """The line of the dropped findings of a report of the reviewer of the code, as the two counts, accepted and
+    not accepted, or None when no such line stands before the severity line. The last such line counts."""
+    severity = REPORT_SEVERITY.search(report)
+    found = list(DROPS_LINE.finditer(report, 0, severity.start() if severity else len(report)))
+    return [int(found[-1].group(1)), int(found[-1].group(2))] if found else None
+
+
+def test_accepted(answer: str | None) -> bool:
+    """The reviewer of the code accepts the change of a test file: it keeps what the test checked, or it follows
+    an acceptance check of the intent."""
+    return answer == TEST_KEEPS or (isinstance(answer, str) and answer.startswith(TEST_FOLLOWS))
+
+
+def judged_on_head(facts: dict) -> bool:
+    """The newest report of the reviewer of the code names the head commit, so its judgments count."""
+    head = facts.get(FACT_HEAD_COMMIT)
+    return bool(head) and facts.get(FACT_CODE_REVIEW_COMMIT) == head
 
 
 def changed_paths(text: str) -> tuple[list[str], bool]:
@@ -1000,13 +1061,17 @@ def code_review_waits(facts: dict, e: cc.Effective) -> bool:
 
 
 def test_change(facts: dict, e: cc.Effective) -> tuple[str, dict] | None:
-    """The first change of a test that exists, as the message and its values, or None. A file of `checks.test_paths`,
-    by its path or by its earlier path, counts when it is removed or renamed, when it has another status than added
-    or modified, or when a line of it is deleted. Without the fact `changed_details`, from an older collector, and for
-    a changed path of the test paths that the fact does not name, the decision cannot know that no line was deleted."""
+    """The first change of a test that exists and that a person reads, as the message and its values, or None. A
+    file of `checks.test_paths`, by its path or by its earlier path, counts when it is removed or renamed, when it
+    has another status than added or modified, or when a line of it is deleted. A renamed file and a file with a
+    deleted line do not count when the newest report of the reviewer of the code names the head commit and accepts
+    the change of that file; with the answer that weakens, the message says so. Without the fact `changed_details`,
+    from an older collector, and for a changed path of the test paths that the fact does not name, the decision
+    cannot know that no line was deleted."""
     patterns = e.values.get(FIELD_TEST_PATHS)
     patterns = DEFAULT_TEST_PATHS if patterns is None else patterns
     details = facts.get(FACT_CHANGED_DETAILS)
+    answers = (facts.get(FACT_CODE_REVIEW_TESTS) or {}) if judged_on_head(facts) else {}
     named: set[str] = set()
     for detail in details or []:
         path, previous = detail[DETAIL_PATH], detail.get(DETAIL_PREVIOUS)
@@ -1016,13 +1081,22 @@ def test_change(facts: dict, e: cc.Effective) -> tuple[str, dict] | None:
         status, deleted = detail[DETAIL_STATUS], detail[DETAIL_DELETED]
         if status == STATUS_REMOVED:
             return "merge_test_removed", dict(path=path)
+        answer = answers.get(path) or (answers.get(previous) if previous else None)
         if status == STATUS_RENAMED:
+            if test_accepted(answer):
+                continue
+            if answer == TEST_WEAKENS:
+                return "merge_test_weakens", dict(path=path)
             return "merge_test_renamed", dict(path=path, previous=previous)
         if status not in (STATUS_ADDED, STATUS_MODIFIED):
             return "merge_test_status", dict(path=path, status=status)
         if deleted is None:
             return "merge_test_unknown", dict(path=path)
         if deleted > 0:
+            if test_accepted(answer):
+                continue
+            if answer == TEST_WEAKENS:
+                return "merge_test_weakens", dict(path=path)
             return "merge_test_deleted", dict(path=path, count=deleted)
     for path in facts[FACT_CHANGED_FILES]:
         if path not in named and cc.matches(path, patterns):
@@ -1053,8 +1127,18 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
     head = facts.get(FACT_HEAD_COMMIT)
     if not head:
         return person("merge_no_head")
-    if any(str(reason).lower().startswith(AGENT_DROP.strip().lower()) for reason in facts.get(FACT_DROPPED_FINDINGS) or []):
-        return person("merge_agent_drop")
+    # A finding that an agent of a run dropped: the reviewer of the code reads the reason. The merge stays with
+    # the verdict when its newest report names the head commit, accepts as many reasons as the text of the change
+    # request holds, and accepts each one. With no such line, a person reads the reason, as before.
+    by_agent = [r for r in facts.get(FACT_DROPPED_FINDINGS) or [] if str(r).lower().startswith(AGENT_DROP.strip().lower())]
+    if by_agent:
+        drops = facts.get(FACT_CODE_REVIEW_DROPS) if judged_on_head(facts) else None
+        if drops is None:
+            return person("merge_agent_drop")
+        if drops[1] > 0:
+            return person("merge_drop_refused", count=drops[1])
+        if drops[0] != len(by_agent):
+            return person("merge_drop_count", judged=drops[0], count=len(by_agent))
     # The change request of a run links the open issue of its branch: the labels and the approval of that issue
     # give the tier, so a text that links another issue must not hide them. The rule holds for each branch
     # `run/<number>`, also when the text of the change request holds no block of a run.
@@ -1107,6 +1191,12 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
         commit = facts.get(FACT_REVIEW_COMMIT)
         if commit != head:
             return person("merge_plan_commit", commit=commit, head=head, **folders)
+    # The answer on the small points comes before the merge: while the factory can still start it, the verdict
+    # does not merge. The answer gives a new commit, and the verdict of that commit decides the merge.
+    if facts.get(FACT_RUN) is not None:
+        starts, _, _, small = answer_state(facts, e, False)
+        if starts and small:
+            return False, msg("merge_small_first")
     return True, msg("merge_verdict", approver=approver, head=head)
 
 
@@ -1367,6 +1457,8 @@ def build_record(facts: dict, verdict: str, origin: str, reasons: list[str], det
         # for an earlier commit must not write over the record of the head commit.
         FACT_HEAD_COMMIT: facts.get(FACT_HEAD_COMMIT),
         **({FACT_CODE_REVIEW_UNREAD: facts[FACT_CODE_REVIEW_UNREAD]} if FACT_CODE_REVIEW_UNREAD in facts else {}),
+        # What the reviewer of the code said on the changed tests and on the findings that an agent of a run dropped.
+        **({key: facts[key] for key in (FACT_CODE_REVIEW_TESTS, FACT_CODE_REVIEW_DROPS) if key in facts}),
     }
 
 

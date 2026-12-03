@@ -360,13 +360,17 @@ The job `run` then works as for an issue, with these differences:
    small points. It marks no finding as false. It writes one line for each finding to `.charter-run/answers.md`.
 3. The step of the agent opens the branch of the run. `result --answer-round <n>` commits with the message
    `Answer the findings of review round <n> (#<number>)`. No changed path is a result too: the agent can
-   drop each finding. The gate checks the paths that this answer changed.
+   drop each finding. Such an answer gives a commit with no changed file, so that the push starts the
+   reviewers on a new head commit and they read the answer (version 0.3.45). The gate checks the paths that
+   this answer changed.
 4. The publishing: a script pushes the commit to the branch, with no force, and changes the text of the
    change request. `body` keeps the text and adds each line `Dropped finding:` of the answers that the text
    does not hold yet; no other line of the agent reaches the text. The script writes the words
-   `by the agent of a run:` right after `Dropped finding:`. The reviewers read the line as each dropped
-   finding, so the finding is closed for them; the words tell a person that no person dropped it, and the
-   verdict merges no change request that holds such a line. One more block of a run follows. An answer
+   `by the agent of a run:` right after `Dropped finding:`. The words tell a person and the reviewers that
+   no person dropped the finding. The reviewer of intents reads the line as each dropped finding, so the
+   finding is closed for it. The reviewer of the code judges the reason, and the verdict merges a change
+   request that holds such a line only when that reviewer accepts each reason: see "The merge by the
+   verdict". One more block of a run follows. An answer
    that changed no path and dropped no finding publishes nothing.
 5. The outcome goes on the change request, not on the issue: `answered` or `blocked`, the line
    `Answered commit:` with the head commit whose reports the agent answered, the three numbers, and the
@@ -417,8 +421,8 @@ charter-milestone small --repo owner/name --issue N --change-request M --points 
    and in the comment of the answer. The brief names this form only for the intent of a planned run: the
    command `brief` decides it from the path of the intent and the number of the issue. A small point on an
    intent that a person approved through a change request is moved. A point that the agent drops because it
-   contradicts the intent or a fact of the code is a dropped finding, and a person reads the reason before
-   the merge. No script checks that a point with this form is a point on the intent, or that the run is a
+   contradicts the intent or a fact of the code is a dropped finding, and the reviewer of the code judges
+   the reason before the merge: see "The merge by the verdict". No script checks that a point with this form is a point on the intent, or that the run is a
    planned one: the scripts read the form in each answer, and only this brief names it. A line of the form
    in another answer gives no dropped finding and no moved point; the comment of the answer shows it. Needs
    the version 0.3.43 of the core.
@@ -879,6 +883,26 @@ of each. The reviewer reads each file of the list with the Read tool, the tests 
 product test too. With no list, from a fetched Charter without the command, it reads the change file by file
 with `git diff origin/<base>...HEAD -- <path>`, and never the whole change with one command.
 
+The same command writes a second list into the folder, `test-changes.md`: each test file that existed before
+the change and that loses a line or has a new name, with the count of its deleted lines. A test file that the
+change adds or removes, and one that only gets lines, has no line in it. The test paths are `checks.test_paths`
+of the repo contract at the base, or the default list: this run has no access to the organization source, so a
+value that only the organization source sets is not read here.
+
+The reviewer of the code gives two judgments, and the file `judgments.md` of the skill `change-review` holds
+their rules. For each test file of the list, the report holds one line before the line `Files not read:`,
+`Test change: <path>: <answer>`, with one of three answers: `keeps its checks`, when each case and each
+assertion of the test is still there; `follows check <n>`, when a case or an assertion is removed or changed
+and acceptance check `<n>` of the intent asks for the new behaviour; `weakens a test`, when no acceptance check
+asks for it, which is also a finding of the severity `high`. When the text of the change request holds a line
+`Dropped finding: by the agent of a run:`, the report holds one line
+`Dropped findings of the agent: <n> accepted, <n> not accepted`. The reviewer accepts a reason when a fact of
+the intent, the plan, the code, or a document makes the finding wrong, or when the change corrected the
+finding since. A finding whose reason it does not accept is open again. The collector reads the lines of the
+newest report into the facts `code_review_test_changes` and `code_review_drops`. No script checks an answer
+against the diff: the line is what the reviewer says, and the record keeps it. Needs the version 0.3.45 of
+the core.
+
 After the first run, a step reads the line `Files not read:` of its report with
 `charter-review code --report <file> --changed <file> --not-read <file>`. The option writes each path of the
 line that is a changed file outside `intents/` and `plans/`, one on each line. With one such path or more, the
@@ -916,15 +940,20 @@ not hold, and a person merges:
 - the approver of the tier of the change is `agent`, and so is the approver of the tier of its changed paths;
 - `review.code_blocks` is true, so the reviewer of the code is past its shadow period;
 - the facts name the head commit;
-- the text of the change request holds no finding that an agent of a run dropped: a person reads the reason;
+- for each finding that an agent of a run dropped, by its line in the text of the change request: the newest
+  report of the reviewer of the code names the head commit, and its line of the dropped findings accepts as
+  many reasons as the text holds such lines, and none is not accepted. With no such line in that report, a
+  person reads the reason, as before the version 0.3.45;
 - a change request on a branch `run/<number>` links the open issue of that number, also when its text holds
   no block of a run: the labels and the approval of that issue give the tier, so a text that links another
   issue must not hide them;
-- no file of `checks.test_paths`, by its path or by its earlier path, is removed or renamed, and no line of
-  one is deleted: a person reads a change of a test that exists. A test file that the change adds, or adds
-  lines to, does not stop the merge. A change of such a file also goes to a person when the facts hold no
-  status or no count of deleted lines for it, or another status than added, modified, removed, or renamed:
-  the verdict cannot know that no line was deleted;
+- no file of `checks.test_paths`, by its path or by its earlier path, is removed. For such a file that is
+  renamed, or that loses a line: the newest report of the reviewer of the code names the head commit, and its
+  line `Test change:` for the file says `keeps its checks` or `follows check <n>`. With the answer
+  `weakens a test`, and with no line for the file, a person reads the change of a test that exists. A test
+  file that the change adds, or adds lines to, does not stop the merge. A change of such a file also goes to a
+  person when the facts hold no status or no count of deleted lines for it, or another status than added,
+  modified, removed, or renamed: the verdict cannot know that no line was deleted;
 - no file under `intents/`, by its path or by its earlier path, changed other than the intent of the planned
   run of the change request: a person approves each other intent, whatever tier the contract gives to that folder;
 - when the change holds the intent of its planned run, by the conditions of "The tier of a change request":
@@ -932,7 +961,14 @@ not hold, and a person merges:
 - when the change holds a file outside `intents/` and `plans/`: the newest report of the reviewer of the
   code is closed on the head commit, and it names no changed file that the reviewer did not read;
 - when the change holds a file under `plans/`: the newest report of the intent reviewer is below
-  `review.threshold` and names the head commit. In such a tier, this review is the acceptance of the plan.
+  `review.threshold` and names the head commit. In such a tier, this review is the acceptance of the plan;
+- for the change request of a run: the factory cannot start the answer on the small points now. While it can,
+  each other condition holds and the verdict still does not merge: its line says that the answer on the small
+  points of the reviewers comes first, and no person is named. That answer gives a new commit, and the
+  verdict of that commit decides the merge. The verdict does not wait when a person starts each answer
+  (`run.answer_start`), when a reviewer is at the limit of rounds, or when that answer ran already. When that
+  answer ends blocked, no new commit comes and no verdict runs again: a person merges, or starts the workflow
+  `verdict` by hand for the change request.
 
 A missing fact means that a person merges. The collecting step writes `review_commit`, the line `Commit:` of
 the newest report of the intent reviewer. The verdict prints one line, `merge: the verdict merges: ...` or
@@ -994,8 +1030,9 @@ person merges. Three steps by the hand of the leader turn the merge on in a repo
 3. the secret `CHARTER_MERGE_TOKEN`: a fine-grained token for this repo only, with write access to the
    contents and the pull requests, and no access to the workflow files.
 
-The contract that the setup step writes sets none of them. Needs the version 0.3.11 of the core, and the
-version 0.3.29 for the label, the intent of a planned run, and the test that exists.
+The contract that the setup step writes sets none of them. Needs the version 0.3.11 of the core, the
+version 0.3.29 for the label, the intent of a planned run, and the test that exists, and the version 0.3.45
+for the two judgments of the reviewer of the code and for the answer on the small points before the merge.
 
 ## The verdict that waits
 
@@ -1070,6 +1107,8 @@ Needs the version 0.3.44 of the core.
 | `review_reports` | The severity line of each report of the intent reviewer, oldest first (`null` for a report without the line) |
 | `code_review_reports`, `code_review_round`, `code_review_highest_severity` | The same for the reviewer of the code: the severity line of each report, the round of the current loop, and the severity line of the newest report |
 | `code_review_unread` | The changed files that the newest report of the reviewer of the code did not read. Present only when the facts hold `code_review_unread` |
+| `code_review_test_changes` | What the newest report of the reviewer of the code says on each test file that loses a line or has a new name: the path with the answer of its line `Test change:`. Present only when the facts hold it. Needs the version 0.3.45 of the core |
+| `code_review_drops` | The two counts of the line of the dropped findings of that report: the reasons of an agent of a run that the reviewer accepts, and the ones that it does not accept. Present only when the report holds the line. Needs the version 0.3.45 of the core |
 | `intents` | The intents that the linked issues name, each with whether its plan exists and whether the change request removes or renames it away |
 | `run` | The agent run that built the change request: `outcome` (`success`, `flawed`, `waits`, or `manual`), `turns`, `duration_seconds`, and `cost_usd`, each number `null` when Claude Code did not report it. `null` when no run built the change request. See "The record of a run" |
 
