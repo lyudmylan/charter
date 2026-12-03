@@ -2,8 +2,11 @@
 # secret. Its result is one input of the verdict; the verdict itself runs from the main branch.
 name: tests
 
+# The workflow `milestone` calls this workflow for the main branch when each work item of a milestone is closed:
+# the record of the release holds the result of each job. Such a call gets no secret either.
 on:
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read

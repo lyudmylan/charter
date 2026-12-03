@@ -348,7 +348,8 @@ class Workflow(Temp):
                 self.assertIn("permissions:\n  contents: read\n  issues: write\n  actions: write", text)
                 self.assertIn("concurrency:\n  group: charter-milestone\n  cancel-in-progress: false\n", text)
                 self.assertEqual(text.count("concurrency:"), 1)
-                self.assertEqual(re.findall(r"(?m)^    runs-on: (.+)$", text), ["ubuntu-24.04"])
+                # The job that decides, and the job of the record of a release (record-of-a-release).
+                self.assertEqual(re.findall(r"(?m)^    runs-on: (.+)$", text), ["ubuntu-24.04", "ubuntu-24.04"])
                 job_if = re.search(r"^    if: (.*)$", text, re.M).group(1)
                 for context, runs in (({"github.event_name": "workflow_dispatch"}, True),
                                       ({"github.event_name": "issues"}, True),
@@ -358,13 +359,15 @@ class Workflow(Temp):
                     with self.subTest(context=context):
                         self.assertEqual(evaluate(job_if, context), runs, job_if)
                 # The checkout of the main branch only, with no credential, and no value of the event in a script.
-                self.assertEqual(text.count("uses: actions/checkout@"), 1)
+                # One checkout in each of the two jobs that run a script (record-of-a-release added the second).
+                self.assertEqual(text.count("uses: actions/checkout@"), 2)
                 self.assertIn("        with:\n          ref: ${{ github.event.repository.default_branch }}\n"
                               "          persist-credentials: false\n", text)
-                self.assertEqual(re.findall(r"(?m)^\s+ref: (.*)$", text), ["${{ github.event.repository.default_branch }}"])
+                self.assertEqual(re.findall(r"(?m)^\s+ref: (.*)$", text), ["${{ github.event.repository.default_branch }}"] * 2)
                 steps = re.findall(r"^      - name: (.*)$", text, re.M)
                 for step in steps:
-                    block = step_text(text, step)
+                    # The last step of a job ends where the next job begins: a blank line, then a line of the jobs.
+                    block = re.split(r"\n\n  (?! )", step_text(text, step), 1)[0]
                     script = block.split("        run: |\n", 1)[1] if "        run: |\n" in block else ""
                     self.assertNotIn("${{", script, step)
                     self.assertIsNone(RUNS_A_FILE.search(script), step)
@@ -387,8 +390,9 @@ class Workflow(Temp):
         header = ("# The scripts come from Charter, fetched at the version that the contract names.\n",
                   "# The scripts come from the main branch, in a git worktree outside the folder of the checkout.\n")
         expected = self.files["the template"]
-        for old, new in ((fetch, own), header):
-            self.assertEqual(expected.count(old), 1, old)
+        # The step of the scripts stands in the job that decides and in the job of the record of a release.
+        for old, new, count in ((fetch, own, 2), (*header, 1)):
+            self.assertEqual(expected.count(old), count, old)
             expected = expected.replace(old, new)
         self.assertEqual(self.files["this workflow"], expected)
         # The step that starts the run: the workflow `run` with the number of the issue.
@@ -494,10 +498,10 @@ class Texts(unittest.TestCase):
             # The new row came last in its group; planner-writes-the-intent adds the row E16 after it,
             # intent-against-the-done-line the row E17, small-points-of-a-review the row E18, files-not-read
             # the row E19, merge-by-tier the row E20, reviewer-reads-each-file the row E21,
-            # small-point-on-a-planned-intent the row E22, reviewer-judges-tests-and-drops the row E23, and
-            # scope-of-a-release the row E24.
+            # small-point-on-a-planned-intent the row E22, reviewer-judges-tests-and-drops the row E23,
+            # scope-of-a-release the row E24, and record-of-a-release the row E25.
             later = [row for row in rows if row.startswith("| ")]
-            self.assertIn(found[0], later[-10:], "the new row is the last of its group, or before E16 to E24")
+            self.assertIn(found[0], later[-11:], "the new row is the last of its group, or before E16 to E25")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())

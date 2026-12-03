@@ -49,13 +49,23 @@ Commands:
                                        change of the plan. With --write, write the block when the description
                                        holds one already; with --start too, also the first one. The text of the
                                        description outside the block stays as it is.
+  release --repo owner/name --milestone NAME --commit SHA --run ID [--job NAME] [--write]
+                                       The record of the release of a milestone whose scope is complete: the
+                                       line of each work item, the result of each job of the tests that the run
+                                       ID of a workflow ran on the main branch at SHA, and whether the release
+                                       is ready. The jobs are the ones of the job NAME of that run (default:
+                                       `test`). Print the record. With --write, put it on a draft release page
+                                       of the code host: a new one, or the draft that holds the mark of this
+                                       milestone. A published release is not changed. A person publishes the
+                                       draft, and that makes the tag. A milestone with an open work item, and one
+                                       whose description holds no block of the scope, gets no record.
 
 The issue of the small points starts last: only when it is the only open work item of its milestone.
 
 FILE of --issues is the JSON that `collect` wrote. A comment counts only when the account of the workflow
 wrote it and it begins with the marker line.
 
-The token of `collect`, of `done`, of `small`, and of `scope` comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
+The token of `collect`, of `done`, of `small`, of `scope`, and of `release` comes from the environment variable GITHUB_TOKEN. The workflow of GitHub sets it.
 
 Exit codes: 0 done, 2 the command could not run. The message names the cause.
 """
@@ -81,6 +91,8 @@ import charter_run as cr  # noqa: E402
 
 CMD_COLLECT, CMD_APPROVE, CMD_NEXT, CMD_DONE, CMD_SMALL, CMD_SCOPE = "collect", "approve", "next", "done", "small", "scope"
 ARG_WRITE, ARG_START, ARG_TIME = "write", "start", "time"
+CMD_RELEASE = "release"
+ARG_COMMIT, ARG_RUN, ARG_JOB = "commit", "run", "job"
 ARG_REPO, ARG_MILESTONE, ARG_OUT, ARG_CLOSED = "repo", "milestone", "out", "closed"
 ARG_CHANGE_REQUEST, ARG_ISSUE, ARG_POINTS = "change_request", "issue", "points"
 ARG_ISSUES, ARG_BY, ARG_DATE, ARG_FAILED, ARG_ROOT = "issues", "by", "date", "failed", "root"
@@ -189,7 +201,32 @@ ADDED = ", added after the start"
 LEFT, LEFT_TO = "left the milestone after the start", "left the milestone after the start, now in the milestone {name}"
 COMPLETE_LINE = "complete={value}"
 
+# The record of a release: the scope of a complete milestone, and the result of the tests on the main branch. Its
+# place on the code host is a draft release page. The first line of its text is the mark of the milestone, by
+# the number of the milestone, so a later write finds the draft. A person publishes the draft: the factory
+# makes no tag. The tag of a new draft is the title of the milestone in the form of a tag, and the person can
+# change it before the release is published.
+API_RELEASES, API_RELEASE = "/repos/{repo}/releases", "/repos/{repo}/releases/{number}"
+API_RUN_JOBS = "/repos/{repo}/actions/runs/{run}/jobs"
+RELEASE_ID, RELEASE_BODY, RELEASE_DRAFT, RELEASE_TAG, RELEASE_NAME, RELEASE_TARGET = "id", "body", "draft", "tag_name", "name", "target_commitish"
+RUN_JOBS, JOB_NAME, JOB_CONCLUSION, JOB_STATUS = "jobs", "name", "conclusion", "status"
+JOB_OF_THE_TESTS, JOB_SEPARATOR, JOB_SUCCESS = "test", " / ", "success"
+RELEASE_MARK = "<!-- charter-release: milestone {number} -->"
+RELEASE_WORK, RELEASE_TEST = "## The work items of this release", "## The test of this release"
+RELEASE_COMMIT = "The tests ran on the main branch, at the commit {commit}."
+RELEASE_JOB = "- {name}: {result}"
+RELEASE_READY = "Release: ready"
+RELEASE_FAILED = "Release: not ready: {names} did not pass"
+RELEASE_NO_RESULT = "Release: not ready: the tests gave no result"
+TAG_OTHER = re.compile(r"[^A-Za-z0-9._]+")
+TAG_EMPTY = "release"
+
 MSG = {
+    "release_open": "the milestone {name} holds an open work item, or no work item: no record of a release",
+    "release_not_started": "the description of the milestone {name} holds no block of the scope: the workflow never started it, so it gets no record of a release",
+    "release_published": "the release of the milestone {name} is published: nothing is written",
+    "release_made": "the draft release page of the milestone {name} is made, with the tag {tag}: a person publishes it",
+    "release_changed": "the draft release page of the milestone {name} holds the record of today: a person publishes it",
     "scope_no_block": "the description of the milestone {name} holds no block of the scope: nothing is written; the start of the milestone writes the first one",
     "scope_written": "the scope of the release is written to the description of the milestone {name}",
     "scope_same": "the description of the milestone {name} holds this scope already",
@@ -515,6 +552,30 @@ def scope(data: dict, time: str | None = None) -> tuple[list[str], str, bool]:
     return [*items, count, COMPLETE_LINE.format(value=str(complete).lower())], block, complete
 
 
+def tag_of(title: str) -> str:
+    """The title of a milestone in the form of a tag: small letters, and one `-` for each run of other signs
+    than letters, digits, `.` and `_`."""
+    return TAG_OTHER.sub("-", title.strip()).strip("-").lower() or TAG_EMPTY
+
+
+def release_text(data: dict, results: list[tuple[str, str]], commit: str) -> tuple[str, bool]:
+    """The text of the record of a release, and whether the release is ready: the mark of the milestone, the line
+    of each work item with the count line, the commit of the tests, the result of each job, and the line of
+    the release. The release is ready when the tests gave a result and each job passed."""
+    lines, _, _ = scope(data)
+    failed = [name for name, result in results if result != JOB_SUCCESS]
+    if not results:
+        last = RELEASE_NO_RESULT
+    elif failed:
+        last = RELEASE_FAILED.format(names=", ".join(failed))
+    else:
+        last = RELEASE_READY
+    text = [RELEASE_MARK.format(number=data[KEY_MILESTONE_NUMBER]), last, "", RELEASE_WORK, "", *lines[:-2], "", lines[-2], "",
+            RELEASE_TEST, "", RELEASE_COMMIT.format(commit=commit), "",
+            *[RELEASE_JOB.format(name=name, result=result) for name, result in results]]
+    return "\n".join(text).rstrip() + "\n", last == RELEASE_READY
+
+
 # ---------------------------------------------------------------------------
 # The code host
 # ---------------------------------------------------------------------------
@@ -608,6 +669,34 @@ def read_scope(repo: str, name: str, github: cf.GitHub) -> dict:
         left.append({KEY_NUMBER: number, KEY_TITLE: issue.get(cf.PR_TITLE) or "",
                      KEY_MILESTONE: (issue.get(ISSUE_MILESTONE) or {}).get(MILESTONE_TITLE)})
     return {**data, KEY_MILESTONE_NUMBER: milestone[MILESTONE_NUMBER], KEY_DESCRIPTION: description, KEY_DONE: closed, KEY_LEFT: left}
+
+
+def test_results(repo: str, run: int, job: str, github: cf.GitHub) -> list[tuple[str, str]]:
+    """The result of each job of the tests in a run of a workflow, by the name of the job: the jobs that the job
+    with the name called, whose names begin with that name and ` / `. A job with no conclusion yet has its status."""
+    found = github.get(f"{API_RUN_JOBS.format(repo=repo, run=run)}?filter=latest&per_page={cf.PAGE_SIZE}") or {}
+    start = job + JOB_SEPARATOR
+    return sorted((str(j.get(JOB_NAME))[len(start):], str(j.get(JOB_CONCLUSION) or j.get(JOB_STATUS)))
+                  for j in found.get(RUN_JOBS) or [] if str(j.get(JOB_NAME) or "").startswith(start))
+
+
+def write_release(repo: str, data: dict, text: str, commit: str, github: cf.GitHub) -> str:
+    """Put the record on the draft release page of the milestone, and return the line of what happened. The page
+    is the release whose text begins with the mark of the milestone. A published one is not changed. A draft
+    gets the text and the commit, and keeps its name and its tag, which a person can have changed. With no such
+    release, a new draft is made, with the title of the milestone as its name."""
+    name, mark = data[KEY_MILESTONE], RELEASE_MARK.format(number=data[KEY_MILESTONE_NUMBER])
+    found = next((r for r in listed(github, API_RELEASES.format(repo=repo))
+                  if (r.get(RELEASE_BODY) or "").startswith(mark)), None)
+    if found is None:
+        tag = tag_of(name)
+        github.send(API_RELEASES.format(repo=repo), {RELEASE_TAG: tag, RELEASE_TARGET: commit, RELEASE_NAME: name,
+                                                     RELEASE_BODY: text, RELEASE_DRAFT: True}, "POST")
+        return msg("release_made", name=name, tag=tag)
+    if not found.get(RELEASE_DRAFT):
+        return msg("release_published", name=name)
+    github.send(API_RELEASE.format(repo=repo, number=found[RELEASE_ID]), {RELEASE_BODY: text, RELEASE_TARGET: commit}, "PATCH")
+    return msg("release_changed", name=name)
 
 
 def small(repo: str, number: int, change_request: int, points: list[str], github: cf.GitHub) -> str:
@@ -748,6 +837,27 @@ def scope_without_time(block: str) -> str:
     return COUNT_WITH_TIME.sub(r"\1", block)
 
 
+def cmd_release(args) -> int:
+    if "/" not in args.repo:
+        raise cc.CannotRun(msg("bad_repo", repo=args.repo))
+    token = os.environ.get(cf.ENV_TOKEN)
+    if not token:
+        raise cc.CannotRun(msg("no_token"))
+    github = cf.GitHub(token)
+    data = read_scope(args.repo, args.milestone, github)
+    if not scope(data)[2]:
+        print(msg("release_open", name=args.milestone))
+        return cc.PASS
+    if plan_of(data[KEY_DESCRIPTION]) is None:
+        print(msg("release_not_started", name=args.milestone))
+        return cc.PASS
+    text, _ = release_text(data, test_results(args.repo, args.run, args.job, github), args.commit)
+    print(text, end="")
+    if args.write:
+        print(write_release(args.repo, data, text, args.commit, github))
+    return cc.PASS
+
+
 def cmd_approve(args) -> int:
     if not DATE_FORM.match(args.date):
         raise cc.CannotRun(msg("bad_date", date=args.date))
@@ -802,8 +912,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(f"--{ARG_WRITE}", action="store_true", help="write the block of the scope when the description holds one")
     p.add_argument(f"--{ARG_START}", action="store_true", help="with --write: write also the first block, with the plan at the start")
     p.add_argument(f"--{ARG_TIME}", default=None, help="the time of the state, for the count line of the block")
+    p = sub.add_parser(CMD_RELEASE)
+    p.add_argument(f"--{ARG_REPO}", required=True, help="owner/name")
+    p.add_argument(f"--{ARG_MILESTONE}", required=True, help="the name of the milestone")
+    p.add_argument(f"--{ARG_COMMIT}", required=True, help="the commit of the main branch that the tests ran on")
+    p.add_argument(f"--{ARG_RUN}", type=int, required=True, help="the number of the run of the workflow that ran the tests")
+    p.add_argument(f"--{ARG_JOB}", default=JOB_OF_THE_TESTS, help="the name of the job that called the tests")
+    p.add_argument(f"--{ARG_WRITE}", action="store_true", help="put the record on a draft release page")
     commands = {CMD_COLLECT: cmd_collect, CMD_APPROVE: cmd_approve, CMD_NEXT: cmd_next, CMD_DONE: cmd_done,
-                CMD_SMALL: cmd_small, CMD_SCOPE: cmd_scope}
+                CMD_SMALL: cmd_small, CMD_SCOPE: cmd_scope, CMD_RELEASE: cmd_release}
     args = parser.parse_args(argv)
     try:
         return commands[args.command](args)

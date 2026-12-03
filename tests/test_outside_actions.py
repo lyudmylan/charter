@@ -32,9 +32,13 @@ TOOLCHAIN_STEP = "- uses: example/setup-tool@v1"
 WRITTEN = ".github/workflows"
 
 
+LOCAL = "./"   # a workflow of the same repo, at the same commit: no outside action
+
+
 def uses_of(text: str) -> list[str]:
-    """What stands after `uses:` in each such line of a workflow, with its comment."""
-    return USES.findall(text)
+    """What stands after `uses:` in each such line of a workflow that names an outside action, with its comment.
+    A line that calls a workflow of the same repo, `uses: ./<path>`, is left out: it names no outside code."""
+    return [line for line in USES.findall(text) if not line.startswith(LOCAL)]
 
 
 def files() -> dict[str, str]:
@@ -67,12 +71,15 @@ class Lines(unittest.TestCase):
         for name, text in texts.items():
             lines = uses_of(text)
             self.assertTrue(lines, f"{name}: no line `uses:`")
-            self.assertEqual(len(lines), text.count("uses:"), f"{name}: a line `uses:` in another form")
+            local = [line for line in USES.findall(text) if line.startswith(LOCAL)]
+            # record-of-a-release: the workflow `milestone` calls the workflow `tests` of the same repo, and no other one.
+            self.assertEqual(local, ["./.github/workflows/tests.yml"] if name.endswith("/milestone.yml") else [], name)
+            self.assertEqual(len(lines) + len(local), text.count("uses:"), f"{name}: a line `uses:` in another form")
             for line in lines:
                 with self.subTest(file=name, line=line):
                     self.assertIsNotNone(BY_COMMIT.fullmatch(line), "no full commit with the version in a comment")
                     count += 1
-        self.assertEqual(count, 25, added)
+        self.assertEqual(count, 27, added)
 
     def test_the_form_refuses_a_tag_a_branch_and_a_short_commit(self):
         """outside-actions-by-commit, check 1: the test of the form fails for each other way to name an action."""

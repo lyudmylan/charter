@@ -601,6 +601,7 @@ charter-milestone next    --issues issues.json --out <folder>
 charter-milestone done    --repo owner/name --change-request N --out lines.json
 charter-milestone small   --repo owner/name --issue N --change-request M --points points.txt
 charter-milestone scope   --repo owner/name --milestone NAME [--write [--start]] [--time TEXT]
+charter-milestone release --repo owner/name --milestone NAME --commit SHA --run ID [--job NAME] [--write]
 ```
 
 `collect` reads the milestone from the code host: each open issue of it, with its title, its labels, its
@@ -608,7 +609,8 @@ comments with their accounts, and the issues that block it with their state, fro
 the code host. An unknown name ends it with the code 2. `approve` writes the text of each approval. `next`
 decides. Code decides, no model. `done` writes the "done" line of each issue that a change request links,
 for question 9 of the intent reviewer. `small` puts the moved points of an answer into the issue of the small
-points. `scope` says the scope of the release: see "The scope of a release".
+points. `scope` says the scope of the release: see "The scope of a release". `release` writes the record of
+a release: see "The record of a release".
 
 The workflow writes its comments on the issue of a work item. Each begins with the marker line, and the reader takes
 a comment as an approval or as a start only when the account of the workflow wrote it and it begins with
@@ -699,6 +701,49 @@ workflow holds already. The workflow gets one permission more, `pull-requests: r
 host can leave out the change requests that closed an issue of a private repo, and each merged work item
 would show as closed with no merged change request. A person who runs the command by hand needs a token
 that reads the change requests. Needs the version 0.3.46 of the core.
+
+## The record of a release
+
+When no work item of a started milestone is open, the workflow `milestone` tests the main branch and writes
+one record: the work items of the release, and the result of each job of the test. A script writes it, with
+no model. The tester as a role of its own, with its own instructions and its own list of tools, is decided
+after the first record.
+
+The job that decides gives the line `complete=true` of the scope as its output. Two jobs follow it then:
+
+- The job `test` calls the workflow `tests` of the repo for the main branch, through its trigger
+  `workflow_call`: the quality checks and the product test of the contract, with the steps of the toolchain
+  that the repo holds there. It runs the code of the main branch, with the read of the contents, no secret,
+  and no write access.
+- The job `record` runs after it, also after a failed test. It runs
+  `charter-milestone release --repo owner/name --milestone NAME --commit SHA --run ID` with `--write`: the
+  commit is the commit of the main branch that the tests ran on, and the run is the run of the workflow. The
+  command reads the result of each job that the job `test` called, by its name, from the jobs of that run.
+
+The record is the text of a draft release page of the code host. Its first line is the mark of the milestone,
+`<!-- charter-release: milestone <number> -->`, with the number of the milestone, and its second line says
+whether the release is ready: `Release: ready` when the tests gave a result and each job passed,
+`Release: not ready: <names> did not pass` with each job that did not, or
+`Release: not ready: the tests gave no result`. Then the line of each work item and the count line, as the
+scope gives them, the commit of the tests, and one line for each job with its result.
+
+With no release that holds the mark, the command makes a draft: its name is the title of the milestone, its
+tag is that title in the form of a tag, and its commit is the commit of the tests. A draft that holds the
+mark gets the record and the commit of today, and keeps its name and its tag, which a person can have
+changed. A release with the mark that is published is not changed. A person publishes the draft, and that
+makes the tag: before it, the person gives the draft the name and the tag of the version. The factory makes
+no tag, and it publishes nothing. A milestone with an open work item gets no record, and so does a milestone
+whose description holds no block of the scope: the workflow never started it. After a failed test, a
+correction closes a new issue of the milestone, the workflow runs again, and the draft gets the new record.
+
+The job `record` is the one job of Charter with `contents: write`: the code host needs that permission for a
+release page, also for a draft. It holds three reads besides it, of the issues, of the change requests, and
+of the runs of workflows. It starts no agent and no workflow, and it runs no file of the product: it reads
+the version line of the contract and runs the script of Charter. With that token a job can also make a tag
+or a branch; the rules of the main branch of the repo still hold for it. In a repo that fetches Charter by
+its tag, the script of this job is the script of that tag, so this job is one more reason to name the fetch
+of Charter by its commit: the open part of the work item on outside actions. Needs the version 0.3.47 of
+the core.
 
 ## On the code host
 
