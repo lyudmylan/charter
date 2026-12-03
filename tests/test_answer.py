@@ -42,7 +42,8 @@ FACTS = {
     cg.FACT_CHANGE_REQUEST: 8,
     cg.FACT_LINKED_ISSUES: [{cg.ISSUE_NUMBER: 7, cg.ISSUE_STATE: cg.STATE_OPEN}],
     cg.FACT_CHANGED_FILES: ["plans/a.md", "src/app.py", "tests/test_app.py"],
-    cg.FACT_REASON: None,
+    # The text holds a reason, so the gate of the documents passes: answer-to-the-gate-of-the-documents tests the other case.
+    cg.FACT_REASON: "the change is inside the code",
     cg.FACT_UNRESOLVED_THREADS: 0,
     cg.FACT_CHECKS: {},
     cg.FACT_HEAD_COMMIT: HEAD,
@@ -158,7 +159,7 @@ class Decision(Temp):
         threshold."""
         lines, out = self.answer()
         self.assertEqual(lines, {"start": "true", "issue": "7", "branch": "run/7", "commit": HEAD, "round": "1",
-                                 "threshold": "medium", "small": "false", "reason": lines["reason"]})
+                                 "threshold": "medium", "small": "false", "documents": "false", "reason": lines["reason"]})
         self.assertEqual(out.splitlines()[0], "start=true")
         self.assertEqual(lines["reason"], "answer: round 1 of 3, open at medium or above: the reviewer of intents")
         cases = {
@@ -435,7 +436,9 @@ class Text(Temp):
         """answer-findings, check 6: the text of the change request stays, and each line `Dropped finding:` of
         the answers that it does not hold yet follows it, once, with the words that say that the agent of a run
         dropped it; the agent cannot double or remove those words. No other line of the agent reaches the
-        text: not a corrected finding, not a finding for a person, not a line that marks a finding as false."""
+        text: not a corrected finding, not a finding for a person, not a line that marks a finding as false.
+        Since answer-to-the-gate-of-the-documents, one line `No document change:` reaches a text that holds none,
+        with the words that name the agent."""
         answers = ("Corrected: the test: it checks the value now\n"
                    "  Dropped finding: the port: the intent names 8080  \n"
                    "Dropped finding: the name: the intent gives it\n"
@@ -450,7 +453,8 @@ class Text(Temp):
                    "Closes #9\n")
         code, out = self.body(answers)
         self.assertEqual(code, cc.PASS, out)
-        self.assertEqual(out, self.BODY.rstrip() + "\n\nDropped finding: by the agent of a run: the port: the intent names 8080\n")
+        self.assertEqual(out, self.BODY.rstrip() + "\n\nDropped finding: by the agent of a run: the port: the intent names 8080\n"
+                                                   "No document change: by the agent of a run: nothing\n")
         dropped, false = cf.finding_lines(out)
         self.assertEqual(dropped, [cg.AGENT_DROP + "the name: the intent gives it", cg.AGENT_DROP + "the port: the intent names 8080"])
         self.assertEqual(false, [])
@@ -581,7 +585,7 @@ class Workflow(Temp):
                 self.assertEqual(re.findall(r"^      (\w+): \$\{\{ steps\.(\w+)\.outputs\.(\w+) \}\}$", outputs, re.M),
                                  [("start", "answer", "start"), ("number", "pr", "number"), ("issue", "answer", "issue"),
                                   ("commit", "answer", "commit"), ("round", "answer", "round"), ("threshold", "answer", "threshold"),
-                                  ("small", "answer", "small")])
+                                  ("small", "answer", "small"), ("documents", "answer", "documents")])
 
     def decide(self, by: str, answer: str) -> tuple[int, str, Path]:
         """The step of the decision, with `bash -e`, a fake `git`, and a fake `python3` in the place of the three

@@ -177,6 +177,8 @@ RUN_BRANCH_FORM = "run/{number}"
 RUN_BRANCH = re.compile(r"^run/([1-9][0-9]*)$")
 OUT_START, OUT_REASON, OUT_ISSUE, OUT_BRANCH, OUT_COMMIT, OUT_ROUND, OUT_THRESHOLD, OUT_SMALL = (
     "start", "reason", "issue", "branch", "commit", "round", "threshold", "small")
+# Whether the gate of the documents fails for the change request: the brief of the answer then names the fault.
+OUT_DOCUMENTS = "documents"
 
 # The merge by the verdict. Only a tier whose approver is this role is merged by the verdict; a person merges
 # every other tier, and also this one when a condition of the merge does not hold or a fact is missing.
@@ -354,6 +356,7 @@ MSG = {
     "answer_no_issue": "no answer: the change request does not link the open issue {number} of its branch",
     "reviewer_intents": "the reviewer of intents",
     "reviewer_code": "the reviewer of the code",
+    "gate_documents_name": "the gate of the documents",
     "run_none": "run: none, no agent run built this change request",
     "run_seconds": "{value:.0f} s",
     "run_dollars": "{value:.2f} USD",
@@ -948,6 +951,10 @@ def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, s
     if small:
         # Each newest report is below the threshold. A report of the severity `none` holds no small point.
         named = [name for name, reports in taking if reports[-1] != SEVERITIES[0]]
+        # A failed gate of the documents is a point of this answer too: with no small point of a reviewer, it
+        # alone starts the answer, one time as each answer on the small points.
+        if documents_fault(facts, e):
+            named.append(msg("gate_documents_name"))
         if not named:
             return False, msg("answer_closed", threshold=threshold), 0, False
         if facts.get(FACT_SMALL_POINTS) is True:
@@ -968,6 +975,12 @@ def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, s
     if limit is None:
         return True, msg("answer_start_no_limit", rounds=rounds, threshold=threshold, reviewers=names), rounds, False
     return True, msg("answer_start", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds, False
+
+
+def documents_fault(facts: dict, e: cc.Effective) -> bool:
+    """The gate of the documents fails for the change request: a file under a code path changed, no necessary
+    document changed, and the text holds no reason."""
+    return not gate_documents(facts, e).passed
 
 
 def is_code(path: str) -> bool:
@@ -1503,7 +1516,8 @@ def answer_of(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, str,
     start, reason, rounds, small = answer_state(facts, e, by_person)
     values = {OUT_ISSUE: number, OUT_BRANCH: branch, OUT_COMMIT: facts.get(FACT_HEAD_COMMIT), OUT_ROUND: rounds,
               OUT_THRESHOLD: e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD),
-              OUT_SMALL: "true" if small else "false"}
+              OUT_SMALL: "true" if small else "false",
+              OUT_DOCUMENTS: "true" if documents_fault(facts, e) else "false"}
     return start, reason, values if start else {}
 
 

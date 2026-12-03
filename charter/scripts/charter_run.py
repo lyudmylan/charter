@@ -123,6 +123,8 @@ ARG_REPORTS, ARG_THRESHOLD, ARG_ANSWER_ROUND = "reports", "threshold", "answer_r
 ARG_ANSWERED, ARG_ANSWERS, ARG_BODY = "answered", "answers", "body"
 ARG_ROLE, ARG_CORRECTED, ARG_ANSWERS_OUT, ARG_PLANNED = "role", "corrected", "answers_out", "planned"
 ARG_FIRST, ARG_INTO, ARG_SMALL, ARG_BRIEF, ARG_SECOND = "first", "into", "small", "brief", "second"
+ARG_DOCUMENTS = "documents"
+SANDBOX_START = "The sandbox of this machine puts empty files and folders into this folder"
 ARG_SETTINGS = "settings"
 
 # The issue, as JSON of the code host.
@@ -218,7 +220,21 @@ STATES = (STATE_PUBLISHED, STATE_BLOCKED, STATE_ANSWERED)
 # answer, and it never reaches the change request from here. The answer on the small points of a planned run
 # has a fourth form, `Left on the intent:`, for a point that only a change of the intent of the run corrects:
 # no later run changes that intent. Such a line is no dropped finding, so it gives no merge to a person.
-ANSWER_LINE = re.compile(r"^(Corrected|Dropped finding|For a person|Moved|Left on the intent):\s*\S.*$")
+ANSWER_LINE = re.compile(r"^(Corrected|Dropped finding|For a person|Moved|Left on the intent|No document change):\s*\S.*$")
+# The answer to a failed gate of the documents: one line with the reason why no necessary document changes. The
+# script puts it into the text of the change request, with the words that name the agent, when the text holds
+# no such line. The gate reads it there.
+NO_DOCUMENT_LINE = re.compile(r"^No document change:\s*(\S.*)$")
+NO_DOCUMENT_BY_AGENT = "No document change: " + cg.AGENT_DROP + "{reason}"
+DOCUMENTS_FAULT = """The gate of the documents fails for this change request: a file under a code path changed
+(`documents.code_paths` in `charter.toml`), no necessary document changed (`documents.necessary`), and the text of
+the change request holds no reason. Answer it in one of two ways. When the change makes a necessary document
+stale, change that document. Else write one more line in your answers, with a fact of the change as the reason:
+`No document change: <the reason>`
+The reviewer of the code reads each necessary document against the change, so a reason that is not true
+comes back as a finding.
+
+"""
 DROPPED_LINE = re.compile(r"^Dropped finding:\s*(\S.*)$")
 CORRECTED_LINE = re.compile(r"^Corrected:")
 MOVED_LINE = re.compile(r"^Moved:\s*(\S.*)$")
@@ -701,12 +717,13 @@ def planner_answer_brief(issue: dict, intent: str, comments: list, threshold: st
 
 
 def answer_brief(issue: dict, intent: str, comments: list, threshold: str, author: str = cf.RECORD_AUTHOR,
-                 corrected: bool = False, small: bool = False) -> str:
+                 corrected: bool = False, small: bool = False, documents: bool = False) -> str:
     """The brief of an answer: the fixed text, then, under the line that marks them as data, the newest report
     of each reviewer and the issue. Raises Blocked when the comments hold no report. With `corrected`, the
     fixed text says that the planner corrected the intent before this answer. With `small`, the fixed text is
     the one of the answer on the small points; it names the form `Left on the intent:` only when the intent is
-    the one of the planned run of the issue."""
+    the one of the planned run of the issue. With `documents`, the fixed text names the failed gate of the
+    documents and the two ways to answer it, before the paragraph on the sandbox."""
     comments = [c for c in comments if isinstance(c, dict)]
     reports = [(heading, cf.newest_report(comments, author, marker)) for marker, heading in REPORT_HEADING.items()]
     reports = [(heading, body) for heading, body in reports if body]
@@ -723,6 +740,9 @@ def answer_brief(issue: dict, intent: str, comments: list, threshold: str, autho
     if corrected and not small:
         first, rest = fixed.split("\n\n", 1)
         fixed = f"{first}\n{ANSWER_CORRECTED}\n{rest}"
+    if documents:
+        before, mark, after = fixed.partition(SANDBOX_START)
+        fixed = before + DOCUMENTS_FAULT + mark + after
     parts = [f"{heading}\n\n{body.strip()}" for heading, body in reports]
     heading = ISSUE_HEADING.format(number=issue.get(ISSUE_NUMBER), title=issue.get(ISSUE_TITLE) or "")
     parts.append(f"{heading}\n\n{issue.get(ISSUE_BODY) or ''}")
@@ -1012,6 +1032,11 @@ def body(old: Path, answers: Path, changed: Path | None = None, small: bool = Fa
     marked = [DROPPED_BY_AGENT.format(reason=reason[len(cg.AGENT_DROP):] if reason.lower().startswith(cg.AGENT_DROP.lower()) else reason)
               for reason in reasons]
     new = [line for line in dict.fromkeys(marked) if line not in held]
+    # The reason of a failed gate of the documents: the first such line of the answers, when the text holds none.
+    reasons = [match.group(1).strip() for match in map(NO_DOCUMENT_LINE.match, lines) if match]
+    if reasons and cf.recorded_reason(text) is None:
+        reason = reasons[0]
+        new.append(NO_DOCUMENT_BY_AGENT.format(reason=reason[len(cg.AGENT_DROP):] if reason.lower().startswith(cg.AGENT_DROP.lower()) else reason))
     if changed is not None and not new and not (small and lines) and not changed.read_bytes().strip(b"\0\n"):
         raise Blocked(msg("no_answer"))
     text = text + ("\n\n" + "\n".join(new) if new else "")
@@ -1141,7 +1166,7 @@ def cmd_brief(args) -> int:
         text = brief(issue, args.intent)
     else:
         text = answer_brief(issue, args.intent, load_list(args.reports), args.threshold, corrected=args.corrected,
-                            small=args.small)
+                            small=args.small, documents=args.documents)
     args.out.write_text(text, encoding="utf-8")
     return cc.PASS
 
@@ -1230,6 +1255,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="the brief of the developer of an answer: the planner corrected the intent before it")
     p.add_argument(f"--{ARG_SMALL}", action="store_true",
                    help="the brief of the answer on the small points; the planner writes none")
+    p.add_argument(f"--{ARG_DOCUMENTS}", action="store_true",
+                   help="the brief of the developer of an answer: the gate of the documents fails for the change request")
     p.add_argument(f"--{ARG_ROOT}", type=Path, default=None,
                    help="the folder of the repo: the brief of the planner shows lines of tests of its intents")
     p.add_argument(f"--{ARG_SETTINGS}", type=Path, default=None,

@@ -49,7 +49,8 @@ FACTS = {
     cg.FACT_CHANGE_REQUEST: 8,
     cg.FACT_LINKED_ISSUES: [{cg.ISSUE_NUMBER: 7, cg.ISSUE_STATE: cg.STATE_OPEN}],
     cg.FACT_CHANGED_FILES: ["plans/a.md", "src/app.py", "tests/test_app.py"],
-    cg.FACT_REASON: None,
+    # The text holds a reason, so the gate of the documents passes: answer-to-the-gate-of-the-documents tests the other case.
+    cg.FACT_REASON: "the change is inside the code",
     cg.FACT_UNRESOLVED_THREADS: 0,
     cg.FACT_CHECKS: {},
     cg.FACT_HEAD_COMMIT: HEAD,
@@ -124,7 +125,7 @@ class Decision(Temp):
         when a person starts an answer. With an open finding, the answer of today starts."""
         lines = self.answer()
         self.assertEqual(lines, {"start": "true", "reason": lines["reason"], "issue": "7", "branch": "run/7", "commit": HEAD,
-                                 "round": "2", "threshold": "medium", "small": "true"})
+                                 "round": "2", "threshold": "medium", "small": "true", "documents": "false"})
         self.assertEqual(lines["reason"], "answer on the small points: round 2 of 3, closed below medium: the reviewer of the code")
         # A person starts it too, also with no limit in the contract.
         self.assertEqual(self.answer(start=None, by="person")["small"], "true")
