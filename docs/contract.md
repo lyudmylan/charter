@@ -375,9 +375,18 @@ The job `run` then works as for an issue, with these differences:
 5. The outcome goes on the change request, not on the issue: `answered` or `blocked`, the line
    `Answered commit:` with the head commit whose reports the agent answered, the three numbers, and the
    lines of the answers. The facts collector reads that line back into the fact `answered_commits`.
+6. The gate of the documents. The reviewers do not report a failed gate, so the decision reads it: its lines
+   hold `documents=true` when the gate of the documents fails for the change request, and the workflow then
+   gives the flag `--documents` to the brief of the developer. The brief names the fault and two ways to
+   answer it: change the necessary document that the change made stale, or write one more line in the
+   answers, `No document change: <the reason>`. `body` puts the first such line into a text that holds none,
+   as `No document change: by the agent of a run: <reason>`, and the gate reads it there. The reviewer of the
+   code reads each necessary document against the change in each round, so a reason that is not true comes
+   back as a finding. The fault alone starts the answer on the small points, one time, when no finding is open
+   and no reviewer holds a small point. Needs the version 0.3.48 of the core.
 
 ```
-charter-run brief  --issue issue.json --intent intents/<part>.md --reports comments.json --threshold <severity> --out brief.md
+charter-run brief  --issue issue.json --intent intents/<part>.md --reports comments.json --threshold <severity> --out brief.md [--documents]
 charter-run body --body body.md --answers answers.md [--changed <file>] [--small]
 charter-run outcome --state answered|blocked --agent agent.json --url URL --answered <commit> --answers answers.md [--small]
 ```

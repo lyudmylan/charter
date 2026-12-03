@@ -213,6 +213,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not reviewer_judges(repo, work):
         return False
+    if not gate_of_the_documents(repo, work):
+        return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
     review.write_text("<!-- charter-intent-review -->\nCommit: " + HEAD + "\n\n## Answers\n\n### intents/app.md\n"
@@ -495,6 +497,49 @@ def reviewer_judges(repo: Path, work: Path) -> bool:
     return step("the reviewer of the code judges, a reason that is not accepted goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
                 "merge: a person merges: the reviewer of the code does not accept 1 of the reasons of the findings that an agent of a run dropped",
                 absent=("merge: the verdict merges",))
+
+
+def gate_of_the_documents(repo: Path, work: Path) -> bool:
+    """The scenario "the gate of the documents": the change request of a run changed a file under a code path, no
+    necessary document, and holds no reason, and the reports of the reviewers are at `none`. The decision names the
+    fault, and the fault alone starts the answer on the small points. The brief of that answer names the fault and
+    the form of the line. The text of the change request after the answer holds the line with the words that name
+    the agent. On the facts of that text the gate of the documents passes, and the decision names no fault."""
+    facts = work / "documents.json"
+    fault = {**ANSWER_FACTS, "code_review_reports": ["medium", "none"]}
+    facts.write_text(json.dumps(fault))
+    decision = ["answer", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, "--by", "person"]
+    if not step("the gate of the documents, the fault alone starts the answer", command("charter-gate", *decision, cwd=repo), 0,
+                "start=true", "small=true", "documents=true", "closed below medium: the gate of the documents",
+                absent=("start=false",)):
+        return False
+    issue, comments, brief = work / "documents-issue.json", work / "documents-comments.json", work / "documents-brief.md"
+    issue.write_text(json.dumps(PLANNED_ISSUE))
+    comments.write_text(json.dumps([{"user": {"login": WORKFLOW_ACCOUNT}, "body": "<!-- charter-code-review -->\nCommit: "
+                                     + HEAD + "\n\n| item | finding |\n\nHighest open severity: none\n"}]))
+    made = command("charter-run", "brief", "--issue", str(issue), "--intent", PLANNED_INTENT, "--reports", str(comments),
+                   "--threshold", "medium", "--small", "--documents", "--out", str(brief), cwd=repo)
+    if not step("the gate of the documents, the brief is written", made, 0):
+        return False
+    if not step("the gate of the documents, the brief names the fault", file(brief), 0,
+                "The gate of the documents fails for this change request", "`No document change: <the reason>`"):
+        return False
+    answers, old, changed = work / "documents-answers.md", work / "documents-old.md", work / "documents-changed"
+    answers.write_text("No document change: the change is inside one function, and no document names it\n")
+    old.write_text("Closes #1\n\nThe sample change.\n")
+    changed.write_bytes(b"")
+    line = "No document change: by the agent of a run: the change is inside one function, and no document names it"
+    body = ["body", "--body", str(old), "--answers", str(answers), "--changed", str(changed), "--small"]
+    if not step("the gate of the documents, the text of the change request", command("charter-run", *body, cwd=repo), 0, line):
+        return False
+    facts.write_text(json.dumps({**fault, "reason_for_no_document_change": line.split(": ", 1)[1], "small_points_answered": True}))
+    if not step("the gate of the documents, the gate passes", command(
+            "charter-gate", "verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, cwd=repo), 0,
+            "ready", absent=("not ready",)):
+        return False
+    facts.write_text(json.dumps({**fault, "reason_for_no_document_change": line.split(": ", 1)[1]}))
+    return step("the gate of the documents, no fault with the reason", command("charter-gate", *decision, cwd=repo), 0,
+                "start=false", "no answer: no reviewer has an open finding at medium or above", absent=("documents=true",))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
