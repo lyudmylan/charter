@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -23,6 +24,8 @@ import charter_check as cc  # noqa: E402
 import charter_facts_github as cf  # noqa: E402
 import charter_milestone as cm  # noqa: E402
 from test_milestone import TEMPLATES, WORKFLOWS  # noqa: E402
+from test_run import run_step  # noqa: E402
+from test_workflows import run_block  # noqa: E402
 from test_scope_of_a_release import APPROVED, LEADER_TEXT, OPEN, Host, block, closed, node, one_line  # noqa: E402
 
 COMMIT = "c" * 40
@@ -172,6 +175,12 @@ class Command(unittest.TestCase):
                                  cc.CANNOT_RUN)
 
 
+STUB = """import os, sys
+print(os.environ["LINES"])
+sys.exit(int(os.environ["CODE"]))
+"""
+
+
 def job_text(workflow: str, name: str) -> str:
     """The text of one job of a workflow: from its line to the blank line before the next job, or to the end."""
     start = workflow.index(f"\n  {name}:\n") + 1
@@ -196,11 +205,13 @@ class Workflow(unittest.TestCase):
                 self.assertIn("""grep -x 'complete=true' "$RUNNER_TEMP/scope.txt" >> "$GITHUB_OUTPUT" || echo "complete=false" >> "$GITHUB_OUTPUT\"""", decides)
                 test = job_text(text, "test")
                 self.assertEqual([line.strip() for line in test.splitlines() if not line.strip().startswith("#")],
-                                 ["test:", "name: test", "needs: milestone", "if: needs.milestone.outputs.complete == 'true'",
+                                 ["test:", "name: test", "needs: milestone",
+                                  "if: needs.milestone.outputs.complete == 'true' && github.ref_name == github.event.repository.default_branch",
                                   "permissions:", "contents: read", "uses: ./.github/workflows/tests.yml"])
                 made = job_text(text, "record")
                 self.assertIn("    needs: [milestone, test]\n", made)
                 self.assertIn("    if: always() && needs.milestone.outputs.complete == 'true' && "
+                              "github.ref_name == github.event.repository.default_branch && "
                               "(needs.test.result == 'success' || needs.test.result == 'failure')\n", made)
                 permissions = made[made.index("    permissions:\n"):made.index("    env:\n")]
                 self.assertEqual([line.split("#")[0].strip() for line in permissions.splitlines()[1:]],
@@ -220,6 +231,34 @@ class Workflow(unittest.TestCase):
                 self.assertNotIn("secrets.", tests)
 
 
+    def test_the_step_of_the_scope_gives_the_output_and_fails_with_the_script(self):
+        """record-of-a-release, check 5: the step that writes the scope gives `complete=true` as its output only when
+        the script printed that line, else `complete=false`; when the script fails, the step fails, and the output
+        of the script is in the log; a run of another branch than the main branch starts no test and no record."""
+        for name in ("this workflow", "the template"):
+            text = ((WORKFLOWS if name == "this workflow" else TEMPLATES) / "milestone.yml").read_text()
+            script = run_block(text, "Write the scope of the release")
+            for case, lines, code, expected in (("complete", "- #10 merged by #31: A user sees the list\ncomplete=true", 0, (0, "complete=true\n")),
+                                                ("not complete", "- #11 started: A user opens the list\ncomplete=false", 0, (0, "complete=false\n")),
+                                                ("a title with the line in it", "- #11 started: complete=true\ncomplete=false", 0, (0, "complete=false\n")),
+                                                ("the script fails", "cannot run: the code host gave no answer", 2, (2, ""))):
+                with self.subTest(file=name, case=case), tempfile.TemporaryDirectory() as temp:
+                    folder = Path(temp)
+                    (folder / "scripts").mkdir()
+                    (folder / "scripts" / "charter_milestone.py").write_text(STUB)
+                    (folder / "bin").mkdir()
+                    env = {"MILESTONE": "v1", "BY_HAND": "true", "GITHUB_REPOSITORY": "o/r", "RUNNER_TEMP": temp, "CHARTER_SCRIPTS": str(folder / "scripts"),
+                           "GITHUB_OUTPUT": str(folder / "output"), "LINES": lines, "CODE": str(code)}
+                    done, out = run_step(script, folder, env, folder / "bin")
+                    output = (folder / "output").read_text() if (folder / "output").exists() else ""
+                    self.assertEqual((done, output), expected, out)
+                    self.assertIn(lines.splitlines()[0], out)
+            for job in ("test", "record"):
+                with self.subTest(file=name, job=job):
+                    job_if = re.search(r"^    if: (.*)$", job_text(text, job), re.M).group(1)
+                    self.assertIn("github.ref_name == github.event.repository.default_branch", job_if)
+
+
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
         """record-of-a-release, check 6: the contract document names the command, the record and its mark, the two
@@ -228,7 +267,7 @@ class Texts(unittest.TestCase):
         0.3.47 or later."""
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
         for part in ("`charter-milestone release --repo owner/name --milestone NAME --commit SHA --run ID`", "`<!-- charter-release: milestone <number> -->`",
-                     "`Release: ready`", "`Release: not ready: <names> did not pass`", "`contents: write`", "A person publishes the draft",
+                     "`Release: ready`", "`Release: not ready: <names> did not pass`", "`contents: write`", "A person publishes the draft", "The first line of the text, the mark, must stay",
                      "The factory makes no tag", "`workflow_call`", "Needs the version 0.3.47"):
             with self.subTest(file="contract.md", part=part):
                 self.assertIn(part, contract)

@@ -23,6 +23,8 @@ the code host. The release tag stays an action of the leader: she publishes the 
   the form of a tag. A draft that exists gets the record of today and keeps its name and its tag. A published
   release is not changed.
 - A milestone with an open work item gets no record, and so does a milestone that the workflow never started.
+- The test and the record run only for a run of the main branch: a start by hand from another branch gives
+  none, because its commit is no commit of the main branch.
 - One job holds the write access to the contents of the repo that the code host needs for a release page. It
   starts no agent and no workflow, and it runs no file of the product. No other job of the workflow holds
   that access.
@@ -65,6 +67,9 @@ Each check proves one sentence of the goal or of the scope.
    test, holds the write of the contents and three reads, starts no agent and no workflow, and runs the
    command. No other place of the workflow holds the write of the contents. The workflow `tests` can be called.
    test: `tests/test_record_of_a_release.py::Workflow.test_the_two_jobs_of_a_release`
+   The step that writes the scope gives the output `complete`, and fails when the script fails. A run of
+   another branch than the main branch starts no test and no record.
+   test: `tests/test_record_of_a_release.py::Workflow.test_the_step_of_the_scope_gives_the_output_and_fails_with_the_script`
 6. The documents say the rules, the decisions hold the row E25, and both manifests name one version, 0.3.47
    or later.
    test: `tests/test_record_of_a_release.py::Texts.test_the_documents_and_the_version`

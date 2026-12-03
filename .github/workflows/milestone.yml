@@ -126,6 +126,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
+          # The output goes through `tee`, so the step fails only with this line when the script fails.
+          set -o pipefail
           FIRST=()
           if [ "$BY_HAND" = "true" ]; then FIRST=(--start); fi
           python3 "$CHARTER_SCRIPTS/charter_milestone.py" scope --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE" \
@@ -134,11 +136,12 @@ jobs:
 
   # The test of a release. When no work item of the milestone is open, the tests of the repo run on the main
   # branch: the workflow `tests`, with its quality checks and its product test. It runs the code of the main
-  # branch, with no secret and with no write access.
+  # branch, with no secret and with no write access. A start by hand from another branch gives no test and no
+  # record: the commit of such a run is no commit of the main branch.
   test:
     name: test
     needs: milestone
-    if: needs.milestone.outputs.complete == 'true'
+    if: needs.milestone.outputs.complete == 'true' && github.ref_name == github.event.repository.default_branch
     permissions:
       contents: read
     uses: ./.github/workflows/tests.yml
@@ -150,7 +153,7 @@ jobs:
   record:
     name: record
     needs: [milestone, test]
-    if: always() && needs.milestone.outputs.complete == 'true' && (needs.test.result == 'success' || needs.test.result == 'failure')
+    if: always() && needs.milestone.outputs.complete == 'true' && github.ref_name == github.event.repository.default_branch && (needs.test.result == 'success' || needs.test.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

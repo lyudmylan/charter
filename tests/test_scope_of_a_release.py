@@ -297,7 +297,7 @@ class Workflow(unittest.TestCase):
                 step = text[text.index("      - name: Write the scope of the release\n"):text.index("\n  test:\n")]
                 self.assertNotIn("      - name:", step[10:])
                 self.assertLess(text.index("      - name: Start the run of the work item\n"), text.index("      - name: Write the scope of the release\n"))
-                for part in ("        if: always() && env.MILESTONE != ''\n", "BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}",
+                for part in ("        if: always() && env.MILESTONE != ''\n", "          set -o pipefail\n", "BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}",
                              'if [ "$BY_HAND" = "true" ]; then FIRST=(--start); fi',
                              'charter_milestone.py" scope --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE"',
                              '--write "${FIRST[@]}" --time "$(date -u -Iminutes)" | tee "$RUNNER_TEMP/scope.txt"'):

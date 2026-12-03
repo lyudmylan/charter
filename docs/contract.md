@@ -712,7 +712,9 @@ after the first record.
 The job that decides gives the line `complete=true` of the scope as its output. Two jobs follow it then:
 
 - The job `test` calls the workflow `tests` of the repo for the main branch, through its trigger
-  `workflow_call`: the quality checks and the product test of the contract, with the steps of the toolchain
+  `workflow_call`, at the commit of the run. Both jobs run only when the run is of the main branch: the
+  close of an issue always is, and a start by hand from another branch gives no test and no record. The job
+  runs the quality checks and the product test of the contract, with the steps of the toolchain
   that the repo holds there. It runs the code of the main branch, with the read of the contents, no secret,
   and no write access.
 - The job `record` runs after it, also after a failed test. It runs
@@ -730,7 +732,8 @@ scope gives them, the commit of the tests, and one line for each job with its re
 With no release that holds the mark, the command makes a draft: its name is the title of the milestone, its
 tag is that title in the form of a tag, and its commit is the commit of the tests. A draft that holds the
 mark gets the record and the commit of today, and keeps its name and its tag, which a person can have
-changed. A release with the mark that is published is not changed. A person publishes the draft, and that
+changed. The first line of the text, the mark, must stay: a draft with no mark is no draft of the milestone,
+and the next record makes a new one. A release with the mark that is published is not changed. A person publishes the draft, and that
 makes the tag: before it, the person gives the draft the name and the tag of the version. The factory makes
 no tag, and it publishes nothing. A milestone with an open work item gets no record, and so does a milestone
 whose description holds no block of the scope: the workflow never started it. After a failed test, a
