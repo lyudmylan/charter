@@ -27,16 +27,19 @@ reports of the two reviewers, and it can add only lines of dropped findings to t
   that name the agent. A text that holds such a line gets no second one.
 - With no open finding and no small point of a reviewer, the fault alone starts the answer on the small
   points, one time.
-- `docs/contract.md` and the decision E26 in `docs/decisions.md` say the rules. Both manifests name the
-  version 0.3.48.
+- The reviewer of the code still judges a stale document in each round: this work item changes no rule of
+  that reviewer.
+- `docs/contract.md` and the decision E26 in `docs/decisions.md` say the rules. `docs/product.md` says the
+  rule in one sentence, and one sentence of it that was stale since the version 0.3.45 is corrected. Both
+  manifests name the version 0.3.48.
+- The product test holds the scenario "the gate of the documents".
 - A person made this change: the boundary closes the scripts and the workflows to a run with no person.
 
 ## Out of scope
 
 - A second turn of the developer in the first run, before the change request exists.
 - An answer to another gate. A failed check shows in the results that the reviewers read.
-- A check by a script that the reason of the line is true. The reviewer of the code reads each necessary
-  document against the change in each round.
+- A check by a script that the reason of the line is true.
 - A second answer for the fault after the answer on the small points ran: a person decides then.
 - The answer of the planner: the planner changes the intent only.
 
@@ -62,6 +65,11 @@ Each check proves one sentence of the goal or of the scope.
 5. The documents say the rules, the decisions hold the row E26, and both manifests name one version, 0.3.48
    or later.
    test: `tests/test_answer_to_the_gate_of_the_documents.py::Texts.test_the_documents_and_the_version`
+6. The scenario "the gate of the documents" of the product test: through the commands `charter-gate` and
+   `charter-run` of the plugin, the fault alone starts the answer on the small points, the brief of that
+   answer names the fault, the text of the change request gets the line, and with that line the gate passes
+   and the decision names no fault.
+   command: `python3 tests/product.py`
 
 ## Manual checks
 
