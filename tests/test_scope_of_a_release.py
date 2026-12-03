@@ -287,22 +287,23 @@ class Command(unittest.TestCase):
 
 class Workflow(unittest.TestCase):
     def test_the_step_writes_the_scope(self):
-        """scope-of-a-release, check 6: the workflow `milestone` and its template hold one last step that writes
-        the scope: after the start of the run, also when that start failed, only for an issue in a milestone,
-        with `--start` only for a start by hand, and with no percent sign, which the template reads as a mark."""
+        """scope-of-a-release, check 6: the job `milestone` of the workflow and of its template ends with one step
+        that writes the scope: after the start of the run, also when that start failed, only for an issue in a
+        milestone, with `--start` only for a start by hand, and with no percent sign, which the template reads as
+        a mark. The job holds the read of the change requests and no write of the contents."""
         for name in ("this workflow", "the template"):
             text = ((WORKFLOWS if name == "this workflow" else TEMPLATES) / "milestone.yml").read_text()
             with self.subTest(file=name):
-                step = text[text.index("      - name: Write the scope of the release\n"):]
+                step = text[text.index("      - name: Write the scope of the release\n"):text.index("\n  test:\n")]
                 self.assertNotIn("      - name:", step[10:])
                 self.assertLess(text.index("      - name: Start the run of the work item\n"), text.index("      - name: Write the scope of the release\n"))
-                for part in ("        if: always() && env.MILESTONE != ''\n", "BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}",
+                for part in ("        if: always() && env.MILESTONE != ''\n", "          set -o pipefail\n", "BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}",
                              'if [ "$BY_HAND" = "true" ]; then FIRST=(--start); fi',
                              'charter_milestone.py" scope --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE"',
-                             '--write "${FIRST[@]}" --time "$(date -u -Iminutes)"'):
+                             '--write "${FIRST[@]}" --time "$(date -u -Iminutes)" | tee "$RUNNER_TEMP/scope.txt"'):
                     self.assertIn(part, step)
                 self.assertNotIn("%", step)
-                self.assertNotIn("contents: write", text)
+                self.assertNotIn("contents: write", text[:text.index("\n  test:\n")])
                 # The read of the change requests: without it, a private repo gets no change request that closed an issue.
                 permissions = text[text.index("permissions:\n"):text.index("\n\n", text.index("permissions:\n"))]
                 self.assertEqual([line.split("#")[0].strip() for line in permissions.splitlines()[1:]],

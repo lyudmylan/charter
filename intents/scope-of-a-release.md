@@ -69,8 +69,8 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/test_scope_of_a_release.py::Command.test_the_command_needs_a_repo_a_token_and_a_milestone`
 6. The workflow `milestone` and its template hold one last step that writes the scope: after the start of the
    run, also when that start failed, only for an issue in a milestone, and with `--start` only for a start
-   by hand. The workflow holds the permission to read the change requests, and no permission to write the
-   contents.
+   by hand. The job that decides holds the permission to read the change requests, and no permission to write
+   the contents.
    test: `tests/test_scope_of_a_release.py::Workflow.test_the_step_writes_the_scope`
 7. The documents say the rules, the decisions hold the row E24, and both manifests name one version, 0.3.46
    or later.
