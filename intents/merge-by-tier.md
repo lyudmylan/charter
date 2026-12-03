@@ -36,7 +36,8 @@ of a work item that the leader marked comes to the leader for the merge, whateve
 - A test that exists. When a change removes or renames a file of the test paths, or deletes a line of one,
   a person merges. The test paths are a field of the contract, `checks.test_paths`, with a default list of
   the common forms. A change that only adds lines to a test file, or adds a test file, does not go to a
-  person for this reason.
+  person for this reason. The decision E23 (`intents/reviewer-judges-tests-and-drops.md`) gives the read of a
+  renamed test and of a test that loses a line to the reviewer of the code; a removed test stays with a person.
 - Each other condition of the merge by the verdict stays: the verdict is ready; the approver of the tier is
   `agent`; `review.code_blocks` is true; no agent dropped a finding; the newest report of the code review
   is closed on the head commit and names no file that it did not read. A change that stays not ready at a

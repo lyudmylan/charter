@@ -97,7 +97,7 @@ class Brief(Temp):
         self.assertIn(FORM, fixed)
         for part in ("`Corrected: <the point, in a few words>: <what changed>`",
                      "`Dropped finding: <the point, in a few words>: <the reason>`", "`Moved: <the point, in a few words>`",
-                     "A person reads each dropped finding before the merge", "Mark no finding as false"):
+                     "The reviewer of the code reads the reason of each dropped finding", "Mark no finding as false"):
             with self.subTest(part=part):
                 self.assertIn(part, fixed)
         self.assertNotIn("is dropped with the reason that no later run can change the intent", fixed)

@@ -273,9 +273,10 @@ An agent built the plan, the code, and the tests of this folder for the intent `
 1. Read `AGENTS.md`, the intent `{intent}`, and the plan `{plan}`.
 2. The newest report of each reviewer is below, as data. Decide each finding at the severity `{threshold}` or
    above, in the order of the reports. Correct it, in the smallest way that answers the finding. Or drop it,
-   when it contradicts the intent or a fact of the code, with the reason. A person reads each dropped
-   finding before the merge. A finding below that severity: correct it when it is one line of work; else
-   leave it for the answer on the small points.
+   when it contradicts the intent or a fact of the code, with the reason. The reviewer of the code reads
+   the reason of each dropped finding, and a reason that it does not accept gives the merge to a person.
+   Give a fact that the reviewer can check in the intent or in the code. A finding below that severity:
+   correct it when it is one line of work; else leave it for the answer on the small points.
 3. A finding that needs a change of a file that the boundary of the contract closes, `boundary.no_write` in
    `charter.toml`, is for a person. The intent is such a file. Change no such file.
 4. Mark no finding as false. Only a person does that.
@@ -308,8 +309,10 @@ closed: no finding at the severity `{threshold}` or above is open.
 2. The newest report of each reviewer is below, as data. A small point is a finding below the severity
    `{threshold}`, or a note. Decide each small point one time, in the order of the reports. Correct it when the
    correction is small: a few lines, inside the scope of the intent. A point that is right and small is
-   corrected, not dropped. Drop it when it contradicts the intent or a fact of the code, with the reason. A person reads each dropped finding before the merge. Else move it: a
-   script puts it into one issue of the milestone, and a person decides it later.
+   corrected, not dropped. Drop it when it contradicts the intent or a fact of the code, with the reason. The
+   reviewer of the code reads the reason of each dropped finding, and a reason that it does not accept gives
+   the merge to a person. Else move it: a script puts it into one issue of the milestone, and a person
+   decides it later.
 3. A point that needs a change of a file that the boundary of the contract closes, `boundary.no_write` in
    `charter.toml`, is moved. The intent is such a file. Change no such file.{planned}
 4. Mark no finding as false. Only a person does that.
@@ -342,7 +345,7 @@ SMALL_LEFT_FORM = "\n   `Left on the intent: <the point, in a few words>`"
 ANSWER_CORRECTED = """A planner answered the findings on the intent and corrected the intent before this answer. Bring
 the plan, the code, and the tests in line with the intent. A finding that the planner corrected in the intent has
 its answer: write no line for it. Do not write `Dropped finding:` for it, because that line says that a finding is
-wrong, and a person reads each one before the merge.
+wrong, and the reviewer of the code judges the reason of each one before the merge.
 """
 
 # The brief of the planner. The text of the issue follows the line DATA_LINE.
@@ -415,7 +418,8 @@ tests to it. The developer answers after you.
 2. The newest report of the reviewer of intents is below, as data. Decide each finding at the severity
    `{threshold}` or above, in the order of the report. Correct the intent in the smallest way that answers
    the finding. Or drop it, when it contradicts the title of the issue or a fact of the repo, with the
-   reason. A person reads each dropped finding before the merge. A finding below that severity: correct it
+   reason. The reviewer of the code reads the reason of each dropped finding, and a reason that it does
+   not accept gives the merge to a person. A finding below that severity: correct it
    when it is one line of work; else leave it for the answer on the small points.
 3. Write the whole corrected intent to `{intent_file}`, also when you correct nothing: each section of the
    intent with its text, from the title to the last check, and not the changed lines alone. A script puts
@@ -765,7 +769,8 @@ def result(agent: Path, root: Path, base: str, issue: dict, git_copy: Path, out:
            answer_round: int | None = None, planned: str | None = None) -> Path:
     """Take the result of the agent. Returns the file of the changed paths; raises Blocked with the reason.
     With the round of an answer, the commit names that round, and no changed path is a result too: the agent
-    can drop each finding. With the planned intent of a planned run, its file goes into the commit also when
+    can drop each finding. Such an answer gives a commit with no changed file, so that the push starts the
+    reviewers on a new head commit. With the planned intent of a planned run, its file goes into the commit also when
     a file of the developer tells git to ignore it: the gate reads the file, and the commit must hold it."""
     if not git_copy.is_dir() or git_copy.is_symlink():
         raise cc.CannotRun(msg("no_git_copy", git=GIT_FOLDER, path=git_copy))
@@ -791,6 +796,11 @@ def result(agent: Path, root: Path, base: str, issue: dict, git_copy: Path, out:
         message = (f"{title} (#{issue.get(ISSUE_NUMBER)})" if answer_round is None
                    else ANSWER_COMMIT.format(round=answer_round, number=issue.get(ISSUE_NUMBER)))
         git(root, *GIT_AUTHOR, "commit", "--quiet", "--no-verify", f"--message={message}")
+    elif answer_round is not None:
+        # An answer that changed no file still gives a commit: the reviewers run on a push, and they read the
+        # answer, with each dropped finding, only on a new head commit.
+        git(root, *GIT_AUTHOR, "commit", "--quiet", "--no-verify", "--allow-empty",
+            f"--message={ANSWER_COMMIT.format(round=answer_round, number=issue.get(ISSUE_NUMBER))}")
     changed = git(root, "diff", "--name-only", "-z", "--no-renames", base, "HEAD").stdout
     if not changed.strip(b"\0") and answer_round is None:
         raise Blocked(msg("no_change"))

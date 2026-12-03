@@ -392,16 +392,23 @@ class Result(Temp):
         self.assertFalse((root / ".charter-run").exists())
 
     def test_an_answer_with_no_changed_path_is_a_result(self):
-        """answer-findings, check 5: the agent can drop each finding, so no changed path passes for an answer,
-        with no commit; for a run it stays blocked."""
+        """answer-findings, check 5: the agent can drop each finding, so no changed path passes for an answer; for
+        a run it stays blocked. reviewer-judges-tests-and-drops, check 6: such an answer gives a commit with no
+        changed file, which names the round, so that the push starts the reviewers on a new head commit."""
         root, base = self.repo()
         (root / ".charter-run").mkdir()
         (root / ".charter-run" / "answers.md").write_text("Dropped finding: the name: the intent gives it\n")
         code, out = self.result(root, base, "--answer-round", "1")
         self.assertEqual(code, cc.PASS, out)
         self.assertEqual((self.dir / "out" / "changed").read_bytes(), b"")
-        head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-        self.assertEqual(head, base)
+        log = subprocess.run(["git", "-C", str(root), "log", "--format=%H %P %s", "-1"], capture_output=True, text=True).stdout.strip()
+        commit, parent, subject = log.split(" ", 2)
+        self.assertNotEqual(commit, base)
+        self.assertEqual(parent, base)
+        self.assertEqual(subject, "Answer the findings of review round 1 (#7)")
+        tree = ["git", "-C", str(root), "rev-parse"]
+        self.assertEqual(subprocess.run([*tree, "HEAD^{tree}"], capture_output=True, text=True).stdout,
+                         subprocess.run([*tree, f"{base}^{{tree}}"], capture_output=True, text=True).stdout)
         shutil.rmtree(self.dir / "out")
         shutil.copytree(root / ".git", self.dir / "git", symlinks=True)
         code, out = self.result(root, base)

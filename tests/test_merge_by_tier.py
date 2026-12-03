@@ -510,7 +510,9 @@ class Texts(unittest.TestCase):
         decisions = (ROOT / "docs" / "decisions.md").read_text()
         control = decisions[decisions.index("## C. Control"):decisions.index("## D.")]
         c12 = next(row for row in control.splitlines() if row.startswith("| C12 |"))
-        for part in ("other than the intent of a planned run", "no test that exists is removed, renamed, or loses a line"):
+        # reviewer-judges-tests-and-drops changed the condition on a test that is renamed or loses a line (E23).
+        for part in ("other than the intent of a planned run", "no test that exists is removed, and the reviewer of the code "
+                     "accepts the change of each test that is renamed or loses a line (E20, E23)"):
             self.assertIn(part, c12)
         rows = decisions[decisions.index("## E. Agent boundary"):decisions.index("## F.")].splitlines()
         row = [r for r in rows if r.startswith("| E20 |")]

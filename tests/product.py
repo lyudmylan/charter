@@ -211,6 +211,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not record_names_its_commit(repo, work):
         return False
+    if not reviewer_judges(repo, work):
+        return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
     review.write_text("<!-- charter-intent-review -->\nCommit: " + HEAD + "\n\n## Answers\n\n### intents/app.md\n"
@@ -466,6 +468,33 @@ def record_names_its_commit(repo: Path, work: Path) -> bool:
         return False
     read = subprocess.CompletedProcess([], 0, record.read_text() if record.is_file() else "", "")
     return step("the record names its commit, the record", read, 0, f'"head_commit": "{HEAD}"')
+
+
+def reviewer_judges(repo: Path, work: Path) -> bool:
+    """The scenario "the reviewer of the code judges": with the contract of the scenario "merge by tier", a change of
+    a run deletes lines of a test that exists and holds a finding that the agent dropped. The verdict merges when the
+    newest report of the reviewer of the code accepts the change of the test and the reason. A person merges when the
+    reviewer says that the change weakens a test, and when it does not accept the reason."""
+    contract, facts = work / MERGE_CONTRACT, work / "judged.json"
+    verdict = ["verdict", "--facts", str(facts), "--contract", str(contract), *SOURCE]
+    test = "tests/test_list.py"
+    changed = {**MERGE_FACTS, "small_points_answered": True, "changed_files": [*MERGE_FACTS["changed_files"], test],
+               "changed_details": [*MERGE_FACTS["changed_details"],
+                                   {"path": test, "status": "modified", "previous_path": None, "deleted_lines": 2}],
+               "dropped_findings": ["by the agent of a run: the port: the intent names 8080"]}
+    facts.write_text(json.dumps({**changed, "code_review_test_changes": {test: "follows check 2"}, "code_review_drops": [1, 0]}))
+    if not step("the reviewer of the code judges, the verdict merges", command("charter-gate", *verdict, cwd=repo), 0,
+                "merge: the verdict merges", absent=("not ready", "merge: a person merges")):
+        return False
+    facts.write_text(json.dumps({**changed, "code_review_test_changes": {test: "weakens a test"}, "code_review_drops": [1, 0]}))
+    if not step("the reviewer of the code judges, a weakened test goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
+                f"merge: a person merges: the reviewer of the code says that the change of the test file {test} weakens a test",
+                absent=("merge: the verdict merges",)):
+        return False
+    facts.write_text(json.dumps({**changed, "code_review_test_changes": {test: "keeps its checks"}, "code_review_drops": [0, 1]}))
+    return step("the reviewer of the code judges, a reason that is not accepted goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
+                "merge: a person merges: the reviewer of the code does not accept 1 of the reasons of the findings that an agent of a run dropped",
+                absent=("merge: the verdict merges",))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:

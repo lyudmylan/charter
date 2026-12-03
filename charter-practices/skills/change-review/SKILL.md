@@ -25,7 +25,7 @@ change: secrets, input from the code host, and the code that a workflow runs.
 `blocker`: the change breaks a part or cannot work. `high`: an acceptance check is not met, a test does not test its
 check, or a security fault. `medium`: a step or a file outside the plan, a stale document, or a fault with a small
 effect. `low`: a preference of wording or form. A finding that the change request text answers with
-`Dropped finding: <reason>` or `False finding: <reason>` is closed: do not report it again.
+`Dropped finding: <reason>` or `False finding: <reason>` is closed: do not report it again. One exception: a line that starts with `Dropped finding: by the agent of a run:` closes its finding only when you accept its reason. The file `judgments.md`, next to this file, says how you judge such a reason and each changed test: read it before the report, and follow it.
 
 ## The report
 Line 1: `<!-- charter-code-review -->`; line 2: `Commit: <the full identifier of the head commit>`. After the first
@@ -35,5 +35,5 @@ file with its changed lines in a few words. Then one table with one row per item
 in one sentence or "no finding". Then at most five findings in detail, by severity: the severity, the file and the line,
 the fault, the proposed correction. The line is the line of the file, as the Read tool shows it, and not the line of the diff. No praise. Under 700 words. The report is a new comment on the change request at each run; change no earlier comment. A text that the report proposes (a command, a test line, a sentence) must pass your own checks before it stands in the report: read it as you read the text of an author. A command of an automatic check must fail when the behaviour is not there; a command whose test passes on an error of its own tool, such as `test -z "$(diff ...)"` when `diff` ends in an error, is a failing proposal. Change a proposal that does not pass, or say what is missing and propose no text. When you find a fault in a text that your own earlier report proposed, say in the finding that it was "proposed in an earlier report".
 The report covers each file of the list of the diff files, the tests and the scenarios of the product test too, read file by file and never as the whole change with one command.
-Before the last line: `Files not read: none`, or `Files not read: <path>, <path>` with each changed file whose diff you did not read. After the first report, read each file that
+Before the line `Files not read:`, the lines of `judgments.md`: one line `Test change: <path>: <answer>` for each test file that the list `test-changes.md` names, and one line `Dropped findings of the agent: <n> accepted, <n> not accepted` when the change request text holds a finding that an agent of a run dropped. Before the last line: `Files not read: none`, or `Files not read: <path>, <path>` with each changed file whose diff you did not read. After the first report, read each file that
 this line of the newest earlier report names, or name it again. The last line, exactly in this form, with the highest severity of the open findings: `Highest open severity: blocker|high|medium|low|none`.

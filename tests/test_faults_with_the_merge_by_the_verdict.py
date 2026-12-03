@@ -206,7 +206,7 @@ class Brief(Temp):
         text = out.read_text()
         fixed = one_line(text[:text.index(cr.ANSWER_DATA_LINE)])
         self.assertIn(SENTENCE, fixed)
-        self.assertIn("a person reads each one before the merge", fixed)
+        self.assertIn("the reviewer of the code judges the reason of each one before the merge", fixed)
         self.assertLess(fixed.index(SENTENCE), fixed.index("1. Read `AGENTS.md`"))
         code, printed = run_cli(*base)
         self.assertEqual(code, cc.PASS, printed)

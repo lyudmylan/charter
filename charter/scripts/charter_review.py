@@ -41,7 +41,10 @@ Commands:
                                        to a file of its own in DIR, `001.diff` for the first path in the order of
                                        the paths, and the list `index.md` with one line for each: the diff file,
                                        the path, and the count of the lines of the diff. Make DIR when it is
-                                       missing; remove no other file of it. Print the count of the files.
+                                       missing; remove no other file of it. Print the count of the files. Write
+                                       also the list `test-changes.md`: each test file that existed before the
+                                       change and that loses a line or has a new name. The test paths come from
+                                       the repo contract at REF, or from the default list.
 
 FILE of --changed holds the changed paths with a NUL character between them, as `git diff --name-only -z`
 writes them.
@@ -59,6 +62,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -114,6 +118,12 @@ TURNS_BASE, TURNS_PER_FILE, TURNS_MAX = 40, 2, 120
 # The diff of each changed file that the reviewer of the code reviews, one file each, and the list of them.
 DIFF_NAME, DIFF_INDEX = "{number:03d}.diff", "index.md"
 DIFF_LINE = "- {name}: {path} ({count} lines)"
+# The list of the test files that lose a line or have a new name, next to the list of the diff files. The reviewer
+# writes one line `Test change:` for each. The test paths come from the contract of the base, or the default list.
+TEST_CHANGES, CONTRACT_FILE = "test-changes.md", "charter.toml"
+TEST_CHANGE_DELETED = "- {path}: {count} deleted lines"
+TEST_CHANGE_RENAMED = "- {path}: renamed from {previous}, {count} deleted lines"
+NUMSTAT_PARTS = 3      # the added lines, the deleted lines, and the path; an empty path comes before the two paths of a rename
 
 MSG = {
     "git": "git could not list the change against {base}: {detail}",
@@ -158,6 +168,8 @@ MSG = {
     "no_changed": "no file of the changed paths: {path}",
     "diff_title": "The diff of each changed file outside {intents} and {plans} against {base}, one file each, in the order of the paths.",
     "diffs": "{count} diff files of the changed files in {out}",
+    "test_changes": "The test files of this change that lose a line or have a new name, against {base}. The report holds one line `Test change:` for each.",
+    "test_changes_none": "No test file of this change loses a line or has a new name, against {base}. The report holds no line `Test change:`.",
     "no_out": "the folder of the diff files cannot be written: {path}: {detail}",
 }
 
@@ -491,9 +503,63 @@ def changed_code_against(base: str, root: Path) -> list[str]:
     return sorted(path for path in cg.changed_paths(names + cg.NUL)[0] if cg.is_code(path))
 
 
+def test_patterns(base: str, root: Path) -> list[str]:
+    """The test paths of the repo contract at the base, or the default list when the base holds no contract, no
+    contract that can be read, or no such field. The organization source is not read: this run has no access to it."""
+    try:
+        done = subprocess.run(["git", "--literal-pathspecs", "show", f"{base}:{CONTRACT_FILE}"], cwd=root, capture_output=True)
+        data = tomllib.loads(done.stdout.decode()) if done.returncode == 0 else {}
+    except (OSError, ValueError):
+        data = {}
+    table, _, field = cg.FIELD_TEST_PATHS.partition(".")
+    value = data.get(table, {}).get(field) if isinstance(data.get(table), dict) else None
+    if isinstance(value, list) and all(isinstance(pattern, str) for pattern in value):
+        return value
+    return cg.DEFAULT_TEST_PATHS
+
+
+def test_changes(base: str, root: Path) -> list[str]:
+    """One line for each test file that existed before the change and that loses a line or has a new name, in the
+    order of git. A file that the change adds or removes gets no line, and so does a file whose lines git does
+    not count, such as a binary file: the reviewer judges no such file."""
+    patterns = test_patterns(base, root)
+    status = git_bytes(["diff", "--name-status", "-z", "-M", f"{base}...HEAD"], base, root).decode(errors="surrogateescape").split(cg.NUL)
+    kept, at = set(), 0
+    while at < len(status) and status[at]:
+        renamed = status[at][0] in "RC"
+        if at + (2 if renamed else 1) >= len(status):
+            break
+        path = status[at + 2] if renamed else status[at + 1]
+        if status[at][0] in "MR":
+            kept.add(path)
+        at += 3 if renamed else 2
+    parts = git_bytes(["diff", "--numstat", "-z", "-M", f"{base}...HEAD"], base, root).decode(errors="surrogateescape").split(cg.NUL)
+    lines, at = [], 0
+    while at < len(parts) and parts[at]:
+        fields = parts[at].split("\t", NUMSTAT_PARTS - 1)
+        if len(fields) != NUMSTAT_PARTS:
+            break
+        deleted, path, previous = fields[1], fields[2], None
+        at += 1
+        if not path:
+            if at + 1 >= len(parts):
+                break
+            previous, path = parts[at], parts[at + 1]
+            at += 2
+        if path not in kept or not deleted.isdigit():
+            continue
+        if not (cc.matches(path, patterns) or (previous and cc.matches(previous, patterns))):
+            continue
+        if previous:
+            lines.append(TEST_CHANGE_RENAMED.format(path=path, previous=previous, count=deleted))
+        elif int(deleted) > 0:
+            lines.append(TEST_CHANGE_DELETED.format(path=path, count=deleted))
+    return lines
+
+
 def write_diffs(base: str, out: Path, root: Path) -> int:
     """Write the diff of each changed file of code to a file of its own in the folder, and the list of them; the
-    count of the files."""
+    count of the files. The folder also gets the list of the test files that lose a line or have a new name."""
     paths = changed_code_against(base, root)
     lines = [msg("diff_title", intents=INTENTS_DIR, plans=PLANS_DIR, base=base)]
     try:
@@ -504,6 +570,9 @@ def write_diffs(base: str, out: Path, root: Path) -> int:
             (out / name).write_bytes(diff)
             lines.append(DIFF_LINE.format(name=name, path=path, count=diff.count(b"\n")))
         (out / DIFF_INDEX).write_text("\n".join(lines) + "\n", errors="surrogateescape")
+        tests = test_changes(base, root)
+        title = msg("test_changes" if tests else "test_changes_none", base=base)
+        (out / TEST_CHANGES).write_text("\n".join([title, *tests]) + "\n", errors="surrogateescape")
     except OSError as error:
         raise cc.CannotRun(msg("no_out", path=out, detail=error))
     return len(paths)
