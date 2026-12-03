@@ -25,6 +25,7 @@ permissions:
   contents: read
   issues: write
   actions: write   # the start of the workflow `run`
+  pull-requests: read   # the scope of the release names the merged change request that closed an issue
 
 # One decision at a time, so that two decisions do not start two work items. The others wait in the order of
 # their start: without `queue: max` the code host keeps one waiting decision, and a new one cancels it.

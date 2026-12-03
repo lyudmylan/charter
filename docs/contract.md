@@ -695,7 +695,10 @@ of today is not written again, so the time of the block is the time of its last 
 when the start of a run failed. A milestone that was started before this version gets its first block at the
 next start by hand. The command reads the closed issues through the GraphQL API of the code host and
 changes the description with the token of the workflow, under the permission `issues: write` that the
-workflow holds already. Needs the version 0.3.46 of the core.
+workflow holds already. The workflow gets one permission more, `pull-requests: read`: without it, the code
+host can leave out the change requests that closed an issue of a private repo, and each merged work item
+would show as closed with no merged change request. A person who runs the command by hand needs a token
+that reads the change requests. Needs the version 0.3.46 of the core.
 
 ## On the code host
 

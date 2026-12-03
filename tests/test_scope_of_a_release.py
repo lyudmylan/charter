@@ -303,6 +303,10 @@ class Workflow(unittest.TestCase):
                     self.assertIn(part, step)
                 self.assertNotIn("%", step)
                 self.assertNotIn("contents: write", text)
+                # The read of the change requests: without it, a private repo gets no change request that closed an issue.
+                permissions = text[text.index("permissions:\n"):text.index("\n\n", text.index("permissions:\n"))]
+                self.assertEqual([line.split("#")[0].strip() for line in permissions.splitlines()[1:]],
+                                 ["contents: read", "issues: write", "actions: write", "pull-requests: read"])
 
 
 class Texts(unittest.TestCase):
@@ -311,7 +315,7 @@ class Texts(unittest.TestCase):
         markers, and the plan at the start; the product document says where the leader reads the scope; the
         decisions hold the row E24; both manifests name one version, 0.3.46 or later."""
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
-        for part in ("`charter-milestone scope --repo owner/name --milestone NAME`", "`<!-- charter-scope -->`", "`<!-- /charter-scope -->`",
+        for part in ("`charter-milestone scope --repo owner/name --milestone NAME`", "`<!-- charter-scope -->`", "`<!-- /charter-scope -->`", "`pull-requests: read`",
                      "`Plan at the start:`", "added after the start", "left the milestone after the start", "`complete=true`",
                      "No character of the description outside the block changes", "Needs the version 0.3.46"):
             with self.subTest(file="contract.md", part=part):

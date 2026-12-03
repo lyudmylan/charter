@@ -10,7 +10,8 @@ The boundary closes the scripts and the workflows to a run with no person, so a 
    lines, the block, and the line `complete=`, the functions of the block in a description, and the command
    `scope` with `--write`, `--start`, and `--time`.
 2. `charter_facts_github.py`: one method of the class `GitHub` for a query of the GraphQL API.
-3. `.github/workflows/milestone.yml` and `charter/templates/milestone.yml`: one last step that writes the scope.
+3. `.github/workflows/milestone.yml` and `charter/templates/milestone.yml`: one last step that writes the scope,
+   and the permission `pull-requests: read`.
 4. `docs/contract.md`: the command in the list, and the section "The scope of a release". `docs/product.md`:
    one sentence in the row "Deploy". `docs/decisions.md`: the row E24.
 5. Both manifests: 0.3.46.
@@ -49,4 +50,7 @@ forms of the API, and writes down each write. `Workflow` reads the two workflow 
   and the time of the block is the time of its last change.
 - The states of the open work items come from the function of the decision. One code, so the scope and the
   log of the workflow never say two things.
+- The workflow reads the change requests with a permission of its own. The reviewer of the code found that the
+  token of a workflow without it can get no change request from the code host in a private repo. A read
+  permission is the smallest one that makes the state right; the workflow gets no new permission to write.
 - No scenario of the product test. The command reads the code host, and the product test calls no code host.
