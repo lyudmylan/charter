@@ -493,7 +493,7 @@ def reviewer_judges(repo: Path, work: Path) -> bool:
         return False
     facts.write_text(json.dumps({**changed, "code_review_test_changes": {test: "keeps its checks"}, "code_review_drops": [0, 1]}))
     return step("the reviewer of the code judges, a reason that is not accepted goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
-                "merge: a person merges: the reviewer of the code does not accept the reason of 1 findings that an agent of a run dropped",
+                "merge: a person merges: the reviewer of the code does not accept 1 of the reasons of the findings that an agent of a run dropped",
                 absent=("merge: the verdict merges",))
 
 

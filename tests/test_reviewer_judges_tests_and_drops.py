@@ -163,9 +163,9 @@ class Merge(Temp):
                 facts = {**CODE, cg.FACT_DROPPED_FINDINGS: dropped, **({} if drops is None else {cg.FACT_CODE_REVIEW_DROPS: drops})}
                 merges, line = cg.merge_decision(facts, e, True, spec)
                 self.assertTrue(merges, line)
-        refused = PERSON_MERGES + "the reviewer of the code does not accept the reason of 1 findings that an agent of a run dropped"
-        count = PERSON_MERGES + ("the reviewer of the code accepted the reason of 1 findings that an agent of a run dropped, "
-                                 "and the text of the change request holds 2")
+        refused = PERSON_MERGES + "the reviewer of the code does not accept 1 of the reasons of the findings that an agent of a run dropped"
+        count = PERSON_MERGES + ("the count of the reasons that the reviewer of the code accepted, 1, is not the count of the "
+                                 "findings that an agent of a run dropped, 2")
         for name, dropped, more, line in (
                 ("not accepted", [DROPPED], {cg.FACT_CODE_REVIEW_DROPS: [0, 1]}, refused),
                 ("one of two not accepted", [DROPPED, cg.AGENT_DROP + "x: y"], {cg.FACT_CODE_REVIEW_DROPS: [1, 1]}, refused),

@@ -111,6 +111,8 @@ Each check proves one sentence of the goal or of the scope.
    rule of an accepted reason, the briefs say who reads a dropped finding, the documents say the rules, the
    decisions hold the row E23, and both manifests name one version, 0.3.45 or later.
    test: `tests/test_reviewer_judges_tests_and_drops.py::Texts.test_the_skill_the_documents_and_the_version`
+   The skill stays under its limit of lines.
+   test: `tests/test_skills.py::ChangeReviewSkill.test_size_and_description`
 10. The product test shows the merge, in its scenario "the reviewer of the code judges": through the command
     `charter-gate` of the plugin, the verdict merges a run with deleted lines of a test and a dropped finding
     when the reviewer accepts both, and a person merges when it does not.
