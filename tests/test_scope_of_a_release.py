@@ -213,6 +213,15 @@ class Reader(unittest.TestCase):
         self.assertEqual(host.sent, [])
         with self.assertRaises(cc.CannotRun):
             cm.read_scope(Host.REPO, "no such milestone", host)
+        # An answer of the GraphQL API with errors cannot run, and the message names the query, not another part.
+        github = cf.GitHub("x")
+        for answer in ({"errors": [{"message": "no field"}]}, {"data": None}, []):
+            with self.subTest(answer=answer), mock.patch.object(cf.GitHub, "_request", lambda self, url, data=None, **more: answer):
+                with self.assertRaises(cc.CannotRun) as raised:
+                    github.graphql(cm.GRAPHQL_SCOPE, {})
+                self.assertIn("GitHub answered errors for a query of the GraphQL API", str(raised.exception))
+        with mock.patch.object(cf.GitHub, "_request", lambda self, url, data=None, **more: {"data": {"repository": None}}):
+            self.assertEqual(github.graphql(cm.GRAPHQL_SCOPE, {}), {"repository": None})
 
 
 class Command(unittest.TestCase):
