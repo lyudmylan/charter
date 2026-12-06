@@ -258,7 +258,9 @@ BRIEF = """You build one work item of this repo, with no person present.
 
 1. Read `AGENTS.md` and the intent `{intent}`.
 2. Write the plan of the work item to `{plan}`: the steps, the files to change, the tests to add.
-3. Write the code and the tests until each acceptance check of the intent holds.
+3. Write the code and the tests until each acceptance check of the intent holds. When you change a file
+   that the plan does not name, add that file to the plan `{plan}`: the reviewer of the code gives a finding
+   for a changed file that the plan does not name.
 4. Run the quality commands of the contract, `checks.quality` in `charter.toml`, until they pass. Run them
    as the contract writes them. The commands `charter-gate` and `charter-check` that `AGENTS.md` names do
    not run here: this machine holds no organization source. The checks of the code host run them on the
@@ -292,7 +294,9 @@ An agent built the plan, the code, and the tests of this folder for the intent `
    when it contradicts the intent or a fact of the code, with the reason. The reviewer of the code reads
    the reason of each dropped finding, and a reason that it does not accept gives the merge to a person.
    Give a fact that the reviewer can check in the intent or in the code. A finding below that severity:
-   correct it when it is one line of work; else leave it for the answer on the small points.
+   correct it when it is one line of work; else leave it for the answer on the small points. When a
+   correction changes a file that the plan does not name, add that file to the plan `{plan}`: the reviewer
+   of the code gives a finding for a changed file that the plan does not name.
 3. A finding that needs a change of a file that the boundary of the contract closes, `boundary.no_write` in
    `charter.toml`, is for a person. The intent is such a file. Change no such file.
 4. Mark no finding as false. Only a person does that.
@@ -328,7 +332,8 @@ closed: no finding at the severity `{threshold}` or above is open.
    corrected, not dropped. Drop it when it contradicts the intent or a fact of the code, with the reason. The
    reviewer of the code reads the reason of each dropped finding, and a reason that it does not accept gives
    the merge to a person. Else move it: a script puts it into one issue of the milestone, and a person
-   decides it later.
+   decides it later. When a correction changes a file that the plan does not name, add that file to the plan
+   `{plan}`: the reviewer of the code gives a finding for a changed file that the plan does not name.
 3. A point that needs a change of a file that the boundary of the contract closes, `boundary.no_write` in
    `charter.toml`, is moved. The intent is such a file. Change no such file.{planned}
 4. Mark no finding as false. Only a person does that.
