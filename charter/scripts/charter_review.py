@@ -43,7 +43,7 @@ Commands:
                                        the path, and the count of the lines of the diff. Make DIR when it is
                                        missing; remove no other file of it. Print the count of the files. Write
                                        also the list `test-changes.md`: each test file that existed before the
-                                       change and that loses a line or has a new name. The test paths come from
+                                       change and that loses a line, has a new name, or is removed. The test paths come from
                                        the repo contract at REF, or from the default list.
 
 FILE of --changed holds the changed paths with a NUL character between them, as `git diff --name-only -z`
@@ -118,11 +118,12 @@ TURNS_BASE, TURNS_PER_FILE, TURNS_MAX = 40, 2, 120
 # The diff of each changed file that the reviewer of the code reviews, one file each, and the list of them.
 DIFF_NAME, DIFF_INDEX = "{number:03d}.diff", "index.md"
 DIFF_LINE = "- {name}: {path} ({count} lines)"
-# The list of the test files that lose a line or have a new name, next to the list of the diff files. The reviewer
+# The list of the test files that lose a line, have a new name, or are removed, next to the list of the diff files. The reviewer
 # writes one line `Test change:` for each. The test paths come from the contract of the base, or the default list.
 TEST_CHANGES, CONTRACT_FILE = "test-changes.md", "charter.toml"
 TEST_CHANGE_DELETED = "- {path}: {count} deleted lines"
 TEST_CHANGE_RENAMED = "- {path}: renamed from {previous}, {count} deleted lines"
+TEST_CHANGE_REMOVED = "- {path}: removed, {count} deleted lines"
 NUMSTAT_PARTS = 3      # the added lines, the deleted lines, and the path; an empty path comes before the two paths of a rename
 
 MSG = {
@@ -168,8 +169,8 @@ MSG = {
     "no_changed": "no file of the changed paths: {path}",
     "diff_title": "The diff of each changed file outside {intents} and {plans} against {base}, one file each, in the order of the paths.",
     "diffs": "{count} diff files of the changed files in {out}",
-    "test_changes": "The test files of this change that lose a line or have a new name, against {base}. The report holds one line `Test change:` for each.",
-    "test_changes_none": "No test file of this change loses a line or has a new name, against {base}. The report holds no line `Test change:`.",
+    "test_changes": "The test files of this change that lose a line, have a new name, or are removed, against {base}. The report holds one line `Test change:` for each.",
+    "test_changes_none": "No test file of this change loses a line, has a new name, or is removed, against {base}. The report holds no line `Test change:`.",
     "no_out": "the folder of the diff files cannot be written: {path}: {detail}",
 }
 
@@ -519,12 +520,12 @@ def test_patterns(base: str, root: Path) -> list[str]:
 
 
 def test_changes(base: str, root: Path) -> list[str]:
-    """One line for each test file that existed before the change and that loses a line or has a new name, in the
-    order of git. A file that the change adds or removes gets no line, and so does a file whose lines git does
-    not count, such as a binary file: the reviewer judges no such file."""
+    """One line for each test file that existed before the change and that loses a line, has a new name, or is
+    removed, in the order of git. A file that the change adds gets no line, and so does a file whose lines git
+    does not count, such as a binary file: the reviewer judges no such file."""
     patterns = test_patterns(base, root)
     status = git_bytes(["diff", "--name-status", "-z", "-M", f"{base}...HEAD"], base, root).decode(errors="surrogateescape").split(cg.NUL)
-    kept, at = set(), 0
+    kept, removed, at = set(), set(), 0
     while at < len(status) and status[at]:
         renamed = status[at][0] in "RC"
         if at + (2 if renamed else 1) >= len(status):
@@ -532,6 +533,8 @@ def test_changes(base: str, root: Path) -> list[str]:
         path = status[at + 2] if renamed else status[at + 1]
         if status[at][0] in "MR":
             kept.add(path)
+        elif status[at][0] == "D":
+            removed.add(path)
         at += 3 if renamed else 2
     parts = git_bytes(["diff", "--numstat", "-z", "-M", f"{base}...HEAD"], base, root).decode(errors="surrogateescape").split(cg.NUL)
     lines, at = [], 0
@@ -546,11 +549,13 @@ def test_changes(base: str, root: Path) -> list[str]:
                 break
             previous, path = parts[at], parts[at + 1]
             at += 2
-        if path not in kept or not deleted.isdigit():
+        if path not in kept | removed or not deleted.isdigit():
             continue
         if not (cc.matches(path, patterns) or (previous and cc.matches(previous, patterns))):
             continue
-        if previous:
+        if path in removed:
+            lines.append(TEST_CHANGE_REMOVED.format(path=path, count=deleted))
+        elif previous:
             lines.append(TEST_CHANGE_RENAMED.format(path=path, previous=previous, count=deleted))
         elif int(deleted) > 0:
             lines.append(TEST_CHANGE_DELETED.format(path=path, count=deleted))
@@ -559,7 +564,8 @@ def test_changes(base: str, root: Path) -> list[str]:
 
 def write_diffs(base: str, out: Path, root: Path) -> int:
     """Write the diff of each changed file of code to a file of its own in the folder, and the list of them; the
-    count of the files. The folder also gets the list of the test files that lose a line or have a new name."""
+    count of the files. The folder also gets the list of the test files that lose a line, have a new name, or
+    are removed."""
     paths = changed_code_against(base, root)
     lines = [msg("diff_title", intents=INTENTS_DIR, plans=PLANS_DIR, base=base)]
     try:
