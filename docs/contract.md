@@ -982,8 +982,9 @@ product test too. With no list, from a fetched Charter without the command, it r
 with `git diff origin/<base>...HEAD -- <path>`, and never the whole change with one command.
 
 The same command writes a second list into the folder, `test-changes.md`: each test file that existed before
-the change and that loses a line or has a new name, with the count of its deleted lines. A test file that the
-change adds or removes, and one that only gets lines, has no line in it. The test paths are `checks.test_paths`
+the change and that loses a line, has a new name, or is removed, with the count of its deleted lines. A test
+file that the change adds, and one that only gets lines, has no line in it. A removed test file has a line since
+the version 0.3.49. The test paths are `checks.test_paths`
 of the repo contract at the base, or the default list: this run has no access to the organization source, so a
 value that only the organization source sets is not read here.
 
@@ -992,7 +993,10 @@ their rules. For each test file of the list, the report holds one line before th
 `Test change: <path>: <answer>`, with one of three answers: `keeps its checks`, when each case and each
 assertion of the test is still there; `follows check <n>`, when a case or an assertion is removed or changed
 and acceptance check `<n>` of the intent asks for the new behaviour; `weakens a test`, when no acceptance check
-asks for it, which is also a finding of the severity `high`. When the text of the change request holds a line
+asks for it, which is also a finding of the severity `high`. A removed test file has one more answer,
+`removed, its checks moved to <path>`, when each case and each assertion of the removed file is in the named
+test file of the same change; for a removed file whose checks moved to no test file and whose removal an
+acceptance check asks for, the answer is `follows check <n>`. When the text of the change request holds a line
 `Dropped finding: by the agent of a run:`, the report holds one line
 `Dropped findings of the agent: <n> accepted, <n> not accepted`. The reviewer accepts a reason when a fact of
 the intent, the plan, the code, or a document makes the finding wrong, or when the change corrected the
@@ -1045,7 +1049,12 @@ not hold, and a person merges:
 - a change request on a branch `run/<number>` links the open issue of that number, also when its text holds
   no block of a run: the labels and the approval of that issue give the tier, so a text that links another
   issue must not hide them;
-- no file of `checks.test_paths`, by its path or by its earlier path, is removed. For such a file that is
+- for a file of `checks.test_paths`, by its path or by its earlier path, that is removed: the newest report of
+  the reviewer of the code names the head commit, its line `Test change:` for the file says
+  `removed, its checks moved to <path>`, and the named path is another file of `checks.test_paths` that the same
+  change request adds, changes, or renames. With each other answer, with no line, and with a named path that is
+  no such file, a person reads the change. Needs the version 0.3.49 of the core; before it, each removed test
+  file goes to a person. For such a file that is
   renamed, or that loses a line: the newest report of the reviewer of the code names the head commit, and its
   line `Test change:` for the file says `keeps its checks` or `follows check <n>`. With the answer
   `weakens a test`, and with no line for the file, a person reads the change of a test that exists. A test
@@ -1205,7 +1214,7 @@ Needs the version 0.3.44 of the core.
 | `review_reports` | The severity line of each report of the intent reviewer, oldest first (`null` for a report without the line) |
 | `code_review_reports`, `code_review_round`, `code_review_highest_severity` | The same for the reviewer of the code: the severity line of each report, the round of the current loop, and the severity line of the newest report |
 | `code_review_unread` | The changed files that the newest report of the reviewer of the code did not read. Present only when the facts hold `code_review_unread` |
-| `code_review_test_changes` | What the newest report of the reviewer of the code says on each test file that loses a line or has a new name: the path with the answer of its line `Test change:`. Present only when the facts hold it. Needs the version 0.3.45 of the core |
+| `code_review_test_changes` | What the newest report of the reviewer of the code says on each test file that loses a line, has a new name, or is removed: the path with the answer of its line `Test change:`. Present only when the facts hold it. Needs the version 0.3.45 of the core; the answer of a removed file needs the version 0.3.49 |
 | `code_review_drops` | The two counts of the line of the dropped findings of that report: the reasons of an agent of a run that the reviewer accepts, and the ones that it does not accept. Present only when the report holds the line. Needs the version 0.3.45 of the core |
 | `intents` | The intents that the linked issues name, each with whether its plan exists and whether the change request removes or renames it away |
 | `run` | The agent run that built the change request: `outcome` (`success`, `flawed`, `waits`, or `manual`), `turns`, `duration_seconds`, and `cost_usd`, each number `null` when Claude Code did not report it. `null` when no run built the change request. See "The record of a run" |

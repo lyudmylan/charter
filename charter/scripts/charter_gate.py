@@ -143,14 +143,17 @@ UNREAD_MARKS = "`"   # marks of code around a path
 UNREAD_HERE = "./"   # a path with this start names the same file as the path without it
 REPORT_SEVERITY = re.compile(r"^Highest open severity:", re.IGNORECASE | re.MULTILINE)
 # The two judgments of the reviewer of the code, on lines of a report before the severity line. One line for each
-# test file that loses a line or has a new name: `Test change: <path>: <answer>`, with one of three answers. One
+# test file that loses a line, has a new name, or is removed: `Test change: <path>: <answer>`, with one of three
+# answers, and for a removed file a fourth one that names the test file where its checks moved. One
 # line with the counts of the findings that an agent of a run dropped: `Dropped findings of the agent: <n>
 # accepted, <n> not accepted`. The collector reads them from the newest report, and the merge by the verdict
 # counts them only when that report names the head commit. A report of an older version holds no such line.
 TEST_KEEPS, TEST_FOLLOWS, TEST_WEAKENS = "keeps its checks", "follows check", "weakens a test"
+TEST_MOVED = "removed, its checks moved to"   # the answer for a removed test file, with the path of a test file after it
 TEST_CHANGE_LINE = re.compile(
     r"^(?:[-*][ \t]+)?Test change:[ \t]*(\S.*?)[ \t]*:[ \t]*"
-    r"(keeps[ \t]+its[ \t]+checks|follows[ \t]+checks?[ \t]+[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*|weakens[ \t]+a[ \t]+test)[ \t]*\.?[ \t]*$",
+    r"(keeps[ \t]+its[ \t]+checks|follows[ \t]+checks?[ \t]+[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*|weakens[ \t]+a[ \t]+test"
+    r"|removed[ \t]*,?[ \t]*its[ \t]+checks[ \t]+moved[ \t]+to[ \t]+(\S+?))[ \t]*\.?[ \t]*$",
     re.IGNORECASE | re.MULTILINE)
 DROPS_LINE = re.compile(
     r"^(?:[-*][ \t]+)?Dropped findings of the agent:[ \t]*([0-9]+)[ \t]+accepted,[ \t]*([0-9]+)[ \t]+not accepted[ \t]*\.?[ \t]*$",
@@ -322,6 +325,7 @@ MSG = {
     "merge_test_deleted": "{count} lines of the test file {path} are deleted, and a person reads a change of a test that exists",
     "merge_test_status": "the test file {path} has the status {status}, and a person reads a change of a test that exists",
     "merge_test_unknown": "the test file {path} changed, and the facts hold no status or no count of deleted lines for it",
+    "merge_test_moved": "the reviewer of the code says that the checks of the removed test file {path} moved to {target}, and {target} is no test file that this change request adds or changes",
     "merge_test_weakens": "the reviewer of the code says that the change of the test file {path} weakens a test",
     "merge_code_review": "the newest report of the code review is missing, is not closed, or names another commit than the head commit",
     "merge_unread": "the newest report of the code review names {count} changed files that the reviewer did not read",
@@ -580,13 +584,21 @@ def unread_files(report: str) -> list[str] | None:
 def test_judgments(report: str) -> dict[str, str]:
     """The lines `Test change:` of a report of the reviewer of the code that stand before the severity line: each
     path with its answer, in small letters and with one blank between two words. The marks of code around a path
-    and a `./` at its start are removed. A path with two lines that differ has the answer that weakens."""
+    and a `./` at its start are removed. A path with two lines that differ has the answer that weakens. The
+    answer of a removed file keeps the path of the file where the checks moved as the line holds it, without the
+    marks and the `./`."""
     severity = REPORT_SEVERITY.search(report)
     out: dict[str, str] = {}
+
+    def plain(path: str) -> str:
+        path = path.strip().strip(UNREAD_MARKS).strip()
+        return path[len(UNREAD_HERE):] if path.startswith(UNREAD_HERE) else path
+
     for match in TEST_CHANGE_LINE.finditer(report, 0, severity.start() if severity else len(report)):
-        path = match.group(1).strip().strip(UNREAD_MARKS).strip()
-        path = path[len(UNREAD_HERE):] if path.startswith(UNREAD_HERE) else path
+        path = plain(match.group(1))
         answer = " ".join(match.group(2).lower().split())
+        if match.group(3) is not None:
+            answer = f"{TEST_MOVED} {plain(match.group(3))}"
         if path and out.get(path) != TEST_WEAKENS:
             out[path] = answer
     return out
@@ -604,6 +616,14 @@ def test_accepted(answer: str | None) -> bool:
     """The reviewer of the code accepts the change of a test file: it keeps what the test checked, or it follows
     an acceptance check of the intent."""
     return answer == TEST_KEEPS or (isinstance(answer, str) and answer.startswith(TEST_FOLLOWS))
+
+
+def test_moved_to(answer: str | None) -> str | None:
+    """The path of the test file where the checks of a removed test file moved, by the answer of the reviewer of
+    the code, or None for each other answer."""
+    if not isinstance(answer, str) or not answer.startswith(TEST_MOVED + " "):
+        return None
+    return answer[len(TEST_MOVED) + 1:].strip() or None
 
 
 def judged_on_head(facts: dict) -> bool:
@@ -1078,13 +1098,18 @@ def test_change(facts: dict, e: cc.Effective) -> tuple[str, dict] | None:
     file of `checks.test_paths`, by its path or by its earlier path, counts when it is removed or renamed, when it
     has another status than added or modified, or when a line of it is deleted. A renamed file and a file with a
     deleted line do not count when the newest report of the reviewer of the code names the head commit and accepts
-    the change of that file; with the answer that weakens, the message says so. Without the fact `changed_details`,
+    the change of that file; with the answer that weakens, the message says so. A removed file does not count when
+    that report says that its checks moved to a file, and that file is another file of the test paths that this
+    change request adds, changes, or renames; each other answer for a removed file goes to a person. Without the
+    fact `changed_details`,
     from an older collector, and for a changed path of the test paths that the fact does not name, the decision
     cannot know that no line was deleted."""
     patterns = e.values.get(FIELD_TEST_PATHS)
     patterns = DEFAULT_TEST_PATHS if patterns is None else patterns
     details = facts.get(FACT_CHANGED_DETAILS)
     answers = (facts.get(FACT_CODE_REVIEW_TESTS) or {}) if judged_on_head(facts) else {}
+    kept = {detail[DETAIL_PATH] for detail in details or []
+            if detail[DETAIL_STATUS] in (STATUS_ADDED, STATUS_MODIFIED, STATUS_RENAMED) and cc.matches(detail[DETAIL_PATH], patterns)}
     named: set[str] = set()
     for detail in details or []:
         path, previous = detail[DETAIL_PATH], detail.get(DETAIL_PREVIOUS)
@@ -1093,6 +1118,13 @@ def test_change(facts: dict, e: cc.Effective) -> tuple[str, dict] | None:
             continue
         status, deleted = detail[DETAIL_STATUS], detail[DETAIL_DELETED]
         if status == STATUS_REMOVED:
+            target = test_moved_to(answers.get(path))
+            if target is not None and target != path and target in kept:
+                continue
+            if target is not None:
+                return "merge_test_moved", dict(path=path, target=target)
+            if answers.get(path) == TEST_WEAKENS:
+                return "merge_test_weakens", dict(path=path)
             return "merge_test_removed", dict(path=path)
         answer = answers.get(path) or (answers.get(previous) if previous else None)
         if status == STATUS_RENAMED:

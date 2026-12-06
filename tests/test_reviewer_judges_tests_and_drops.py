@@ -106,7 +106,7 @@ class Merge(Temp):
         verdict merges when the newest report of the code review names the head commit and accepts the change; with
         the answer that weakens, a person merges and the line says so; with no line for the file, with a line for
         another file, and with a report on another commit, a person merges with the line of before; a removed test
-        file goes to a person with each answer."""
+        file goes to a person with each of the three answers (removed-test-file gives it an answer of its own)."""
         reads = "and a person reads a change of a test that exists"
         deleted, renamed = detail(TEST, deleted=2), detail(TEST, "renamed", previous="tests/test_old.py")
         for name, details, answers in (
@@ -305,14 +305,15 @@ class Diffs(Temp):
 
     def test_the_list_of_the_changed_tests(self):
         """reviewer-judges-tests-and-drops, check 7: the command `diffs` writes the list `test-changes.md` with one
-        line for each test file that existed before the change and that loses a line or has a new name; a test
-        file that only gets lines, a new one, a removed one, and a file outside the test paths get no line; the
+        line for each test file that existed before the change and that loses a line or has a new name, and, since
+        removed-test-file, for a removed one; a test file that only gets lines, a new one, and a file outside the
+        test paths get no line; the
         field `checks.test_paths` of the contract at the base replaces the default list; with no such file the
         list says so, and the list of the diff files stays as it was."""
         lines = self.listed(self.repo())
-        self.assertEqual(lines[0], "The test files of this change that lose a line or have a new name, against origin/main. "
+        self.assertEqual(lines[0], "The test files of this change that lose a line, have a new name, or are removed, against origin/main. "
                                    "The report holds one line `Test change:` for each.")
-        self.assertEqual(lines[1:], ["- tests/test_lines.py: 2 deleted lines",
+        self.assertEqual(lines[1:], ["- tests/test_gone.py: removed, 2 deleted lines", "- tests/test_lines.py: 2 deleted lines",
                                      "- tests/test_renamed.py: renamed from tests/test_old.py, 0 deleted lines"])
         index = (self.dir / "out" / "index.md").read_text().splitlines()
         self.assertEqual(len(index), 1 + 7, index)
@@ -328,12 +329,12 @@ class Diffs(Temp):
         """reviewer-judges-tests-and-drops, check 7: a change with no such test file gives the list with the line
         that says so; a contract at the base that is no TOML gives the default list."""
         repo = self.repo("this is no contract = = =\n")
-        self.assertEqual(self.listed(repo)[1:], ["- tests/test_lines.py: 2 deleted lines",
+        self.assertEqual(self.listed(repo)[1:], ["- tests/test_gone.py: removed, 2 deleted lines", "- tests/test_lines.py: 2 deleted lines",
                                                  "- tests/test_renamed.py: renamed from tests/test_old.py, 0 deleted lines"])
         self.git(repo, "checkout", "-q", "-b", "small", "origin/main")
         (repo / "tests/test_more.py").write_text("a = 1\nb = 2\n")
         self.git(repo, "commit", "-q", "-a", "-m", "one line more")
-        self.assertEqual(self.listed(repo), ["No test file of this change loses a line or has a new name, against origin/main. "
+        self.assertEqual(self.listed(repo), ["No test file of this change loses a line, has a new name, or is removed, against origin/main. "
                                              "The report holds no line `Test change:`."])
 
 

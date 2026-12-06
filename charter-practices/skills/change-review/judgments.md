@@ -7,8 +7,9 @@ reads your lines: it merges only when you accept each changed test and each reas
 ## Changed tests
 
 The file `test-changes.md`, in the folder of the list of the diff files, names each test file that existed before
-the change and that loses a line or has a new name. Read the diff of each one, and decide what the change does to
-the things that the test checked before. One line of the report for each file, with one of three answers:
+the change and that loses a line, has a new name, or is removed. Read the diff of each one, and decide what the
+change does to the things that the test checked before. One line of the report for each file, with one of three
+answers:
 
 - `Test change: <path>: keeps its checks`: each case and each assertion of the test is still there, with the same
   strength. The change adds, moves, renames, or changes the form.
@@ -17,6 +18,15 @@ the things that the test checked before. One line of the report for each file, w
   `follows checks <n>, <n>`.
 - `Test change: <path>: weakens a test`: a case or an assertion is removed, loosened, skipped, or changed, and no
   acceptance check of the intent asks for it. This is also a finding of the severity `high`.
+
+A removed test file has one more answer, and `keeps its checks` is no answer for it:
+
+- `Test change: <path>: removed, its checks moved to <path>`: each case and each assertion of the removed file is
+  in the named test file, with the same strength. Read the removed file and the named file before you say so. The
+  named file is one test file that this change adds or changes; when the checks are in more than one file, name
+  one of them, and name the others in a sentence under the lines. The verdict merges such a change.
+- For a removed file, `follows check <n>` says that an acceptance check of the intent asks for the removal and
+  that its checks moved to no test file. A person merges such a change, and it is no finding.
 
 When you cannot decide, the answer is `weakens a test`. The path is the path of the list, with no marks around
 it. With no such file, or with no test file in it, the report holds no line `Test change:`.

@@ -476,7 +476,9 @@ def reviewer_judges(repo: Path, work: Path) -> bool:
     """The scenario "the reviewer of the code judges": with the contract of the scenario "merge by tier", a change of
     a run deletes lines of a test that exists and holds a finding that the agent dropped. The verdict merges when the
     newest report of the reviewer of the code accepts the change of the test and the reason. A person merges when the
-    reviewer says that the change weakens a test, and when it does not accept the reason."""
+    reviewer says that the change weakens a test, and when it does not accept the reason. With a removed test file,
+    the verdict merges when the reviewer says that its checks moved to a test file that the change holds, and a
+    person merges when the change holds no such file."""
     contract, facts = work / MERGE_CONTRACT, work / "judged.json"
     verdict = ["verdict", "--facts", str(facts), "--contract", str(contract), *SOURCE]
     test = "tests/test_list.py"
@@ -494,8 +496,28 @@ def reviewer_judges(repo: Path, work: Path) -> bool:
                 absent=("merge: the verdict merges",)):
         return False
     facts.write_text(json.dumps({**changed, "code_review_test_changes": {test: "keeps its checks"}, "code_review_drops": [0, 1]}))
-    return step("the reviewer of the code judges, a reason that is not accepted goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
+    if not step("the reviewer of the code judges, a reason that is not accepted goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
                 "merge: a person merges: the reviewer of the code does not accept 1 of the reasons of the findings that an agent of a run dropped",
+                absent=("merge: the verdict merges",)):
+        return False
+    gone = "tests/test_old_list.py"
+    removed = {**MERGE_FACTS, "small_points_answered": True, "changed_files": [*MERGE_FACTS["changed_files"], test, gone],
+               "changed_details": [*MERGE_FACTS["changed_details"],
+                                   {"path": test, "status": "modified", "previous_path": None, "deleted_lines": 0},
+                                   {"path": gone, "status": "removed", "previous_path": None, "deleted_lines": 21}]}
+    facts.write_text(json.dumps({**removed, "code_review_test_changes": {gone: f"removed, its checks moved to {test}"}}))
+    if not step("the reviewer of the code judges, a removed test file whose checks moved", command("charter-gate", *verdict, cwd=repo), 0,
+                "merge: the verdict merges", absent=("not ready", "merge: a person merges")):
+        return False
+    facts.write_text(json.dumps({**removed, "code_review_test_changes": {gone: "removed, its checks moved to tests/test_other.py"}}))
+    if not step("the reviewer of the code judges, a removed test file with no file of the change", command("charter-gate", *verdict, cwd=repo), 0,
+                f"merge: a person merges: the reviewer of the code says that the checks of the removed test file {gone} moved to "
+                "tests/test_other.py, and tests/test_other.py is no test file that this change request adds or changes",
+                absent=("merge: the verdict merges",)):
+        return False
+    facts.write_text(json.dumps({**removed, "code_review_test_changes": {gone: "follows check 1"}}))
+    return step("the reviewer of the code judges, a removed test file with another answer goes to a person", command("charter-gate", *verdict, cwd=repo), 0,
+                f"merge: a person merges: the test file {gone} is removed, and a person reads a change of a test that exists",
                 absent=("merge: the verdict merges",))
 
 
