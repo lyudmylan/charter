@@ -76,7 +76,7 @@ class Merge(Temp):
                 code, out = self.verdict(self.changed(gone, target, **more))
                 self.assertEqual(code, cc.PASS, out)
                 self.assertTrue(self.merge_line(out).startswith(MERGES), out)
-        no_file = "the reviewer of the code says that the checks of the removed test file {gone} moved to {to}, and {to} is no test file that this change request adds or changes"
+        no_file = "the reviewer of the code says that the checks of the removed test file {gone} moved to {to}, and {to} is no test file that this change request adds, changes, or renames"
         removed = f"the test file {GONE} is removed, {READS}"
         for name, details, more, line in (
                 ("no file of the change", [gone], answers, no_file.format(gone=GONE, to=KEPT)),

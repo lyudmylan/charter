@@ -990,7 +990,7 @@ value that only the organization source sets is not read here.
 
 The reviewer of the code gives two judgments, and the file `judgments.md` of the skill `change-review` holds
 their rules. For each test file of the list, the report holds one line before the line `Files not read:`,
-`Test change: <path>: <answer>`, with one of three answers: `keeps its checks`, when each case and each
+`Test change: <path>: <answer>`, with one of three answers, and a fourth for a removed file: `keeps its checks`, when each case and each
 assertion of the test is still there; `follows check <n>`, when a case or an assertion is removed or changed
 and acceptance check `<n>` of the intent asks for the new behaviour; `weakens a test`, when no acceptance check
 asks for it, which is also a finding of the severity `high`. A removed test file has one more answer,

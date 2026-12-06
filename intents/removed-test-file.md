@@ -21,6 +21,7 @@ stopped at its second work item.
 ## In scope
 
 - The list `test-changes.md` names each removed test file, so that the reviewer of the code gives it a line.
+  The first line of the list and the help of the command `diffs` say so.
 - The reviewer of the code has one more answer for a removed test file:
   `Test change: <path>: removed, its checks moved to <path>`.
 - The verdict accepts that answer only when the newest report names the head commit, and the named path is

@@ -325,7 +325,7 @@ MSG = {
     "merge_test_deleted": "{count} lines of the test file {path} are deleted, and a person reads a change of a test that exists",
     "merge_test_status": "the test file {path} has the status {status}, and a person reads a change of a test that exists",
     "merge_test_unknown": "the test file {path} changed, and the facts hold no status or no count of deleted lines for it",
-    "merge_test_moved": "the reviewer of the code says that the checks of the removed test file {path} moved to {target}, and {target} is no test file that this change request adds or changes",
+    "merge_test_moved": "the reviewer of the code says that the checks of the removed test file {path} moved to {target}, and {target} is no test file that this change request adds, changes, or renames",
     "merge_test_weakens": "the reviewer of the code says that the change of the test file {path} weakens a test",
     "merge_code_review": "the newest report of the code review is missing, is not closed, or names another commit than the head commit",
     "merge_unread": "the newest report of the code review names {count} changed files that the reviewer did not read",

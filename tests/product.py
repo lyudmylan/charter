@@ -512,7 +512,7 @@ def reviewer_judges(repo: Path, work: Path) -> bool:
     facts.write_text(json.dumps({**removed, "code_review_test_changes": {gone: "removed, its checks moved to tests/test_other.py"}}))
     if not step("the reviewer of the code judges, a removed test file with no file of the change", command("charter-gate", *verdict, cwd=repo), 0,
                 f"merge: a person merges: the reviewer of the code says that the checks of the removed test file {gone} moved to "
-                "tests/test_other.py, and tests/test_other.py is no test file that this change request adds or changes",
+                "tests/test_other.py, and tests/test_other.py is no test file that this change request adds, changes, or renames",
                 absent=("merge: the verdict merges",)):
         return False
     facts.write_text(json.dumps({**removed, "code_review_test_changes": {gone: "follows check 1"}}))
