@@ -281,7 +281,8 @@ The steps, in this order:
    of the disk, and the source of an organization can be private.
 6. `brief`: the fixed text, then the text of the issue under a line that marks it as data.
 7. The agent: `claude -p` with the settings as text on the command line, with no list of allowed tools, a
-   limit of turns, and a time limit of the step. Its one secret is the token of the model. It writes the plan, the code, and the tests, runs
+   limit of turns, and a time limit of the step. Its one secret is the token of the model. It writes the plan, the code, and the tests,
+   adds each changed file that the plan does not name to the plan (the brief says so since the version 0.3.50), runs
    the quality commands in its sandbox, and commits nothing. The commands `charter-gate` and `charter-check` do
    not run there: the machine holds no organization source at that time. It writes the text of the change request to
    `.charter-run/change-request.md`, or the reason of a stop to `.charter-run/blocked.md`.
@@ -358,6 +359,9 @@ The job `run` then works as for an issue, with these differences:
    drops it with the reason. A finding that needs a change of a closed path, the intent among them, is for a
    person. A finding below the threshold that is more than one line of work is left for the answer on the
    small points. It marks no finding as false. It writes one line for each finding to `.charter-run/answers.md`.
+   A correction that changes a file that the plan does not name adds that file to the plan: the brief of an
+   answer and the brief of the answer on the small points say so, because the reviewer of the code gives a
+   finding for a changed file that the plan does not name (version 0.3.50).
 3. The step of the agent opens the branch of the run. `result --answer-round <n>` commits with the message
    `Answer the findings of review round <n> (#<number>)`. No changed path is a result too: the agent can
    drop each finding. Such an answer gives a commit with no changed file, so that the push starts the

@@ -420,7 +420,8 @@ def merge_by_tier(repo: Path, work: Path) -> bool:
 
 def point_left_on_the_intent(repo: Path, work: Path) -> bool:
     """The scenario "a point left on the intent": for the planned run of issue 1, the brief of the answer on the small
-    points names the form `Left on the intent:`. The text of the change request after such an answer holds the count
+    points names the form `Left on the intent:`, and it says that a changed file that the plan does not name goes
+    into the plan. The text of the change request after such an answer holds the count
     of the points left and no dropped finding. With the contract of the scenario "merge by tier", the verdict merges
     on the facts of that text, and a person merges when the agent dropped a finding."""
     issue, comments, brief = work / "left-issue.json", work / "left-comments.json", work / "left-brief.md"
@@ -434,6 +435,7 @@ def point_left_on_the_intent(repo: Path, work: Path) -> bool:
     read = subprocess.CompletedProcess([], 0, brief.read_text() if brief.is_file() else "", "")
     if not step("a point left on the intent, the brief names the form", read, 0,
                 "`Left on the intent: <the point, in a few words>`", "no later run can change it",
+                "`plans/work-item-1.md`: the reviewer of the code gives a finding for a changed file that the plan does not name",
                 absent=("is dropped with the reason that no later run can change the intent",)):
         return False
     answers, old, changed = work / "left-answers.md", work / "left-old.md", work / "left-changed"
