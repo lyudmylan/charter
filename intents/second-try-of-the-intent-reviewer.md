@@ -29,7 +29,9 @@ a final answer with no marker.
   script, and when the command `close` cannot run.
 - The second run of the reviewer has the flags, the closed list of tools, and the two secrets of the first
   one. Its prompt names the file of the faults and the file of the first report as data and asks for the whole
-  report.
+  report. It starts also when the first run ended as failed, and not after a cancel of the workflow. The
+  second read of the reviewer of the code gets the same condition: the reviewer of the code found in round 1
+  that a condition with no status word skips the second run after a failed first run.
 - The step that posts takes the report of the second try when its final answer holds the marker, else the
   report of the first try. Code closes the report as before. One second try at most: a second report that is
   not complete is not posted, and the run fails as before.
@@ -62,9 +64,12 @@ Each check proves one sentence of the goal or of the scope.
    script, and when the command `close` cannot run.
    test: `tests/test_second_try_of_the_intent_reviewer.py::Steps.test_no_second_try_starts_in_each_other_case`
 3. The workflow and its template hold two runs of the reviewer with the same flags, the same closed list of
-   tools, and the same two secrets. The second one runs only when the step said yes. Its prompt names the two
-   files as data and holds the rules of the first prompt. The two scripts are the same in both files.
+   tools, and the same two secrets. The second one runs only when the step said yes; its condition holds
+   `!cancelled()`, so it runs after a first run that failed. Its prompt names the two files as data and holds
+   the rules of the first prompt. The two scripts are the same in both files. The second read of the workflow
+   `review-code` and of its template holds the same condition.
    test: `tests/test_second_try_of_the_intent_reviewer.py::Steps.test_the_second_run_of_the_reviewer`
+   test: `tests/test_reviewer_reads.py::Workflow.test_the_report_of_the_second_read_is_posted`
 4. The step that posts takes the report of the second try when its final answer holds the marker, and code
    writes its severity line. A second report that is not complete is not posted. With no second try, the first
    report is posted.

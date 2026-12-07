@@ -18,11 +18,12 @@ The boundary closes the workflows to a run with no person, so a person builds th
 ## Files
 
 - `.github/workflows/review-intents.yml`, `charter/templates/review-intents.yml`
+- `.github/workflows/review-code.yml`, `charter/templates/review-code.yml`: the condition of the second read
 - `docs/contract.md`, `docs/product.md`, `docs/decisions.md`
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`
 - `tests/test_second_try_of_the_intent_reviewer.py`, `tests/product.py`
 - `tests/test_review.py`, `tests/test_done_line.py`, `tests/test_outside_actions.py`, `tests/test_verdict_waits.py`,
-  `tests/test_workflows.py`, `tests/test_milestone.py`
+  `tests/test_workflows.py`, `tests/test_milestone.py`, `tests/test_reviewer_reads.py`
 - `intents/second-try-of-the-intent-reviewer.md`, `plans/second-try-of-the-intent-reviewer.md`
 
 ## Tests
@@ -42,6 +43,7 @@ The older tests, each with what changes and the check that asks for it:
   the workflow `review-intents` from 1 to 2. Check 1.
 - `tests/test_workflows.py`: each reviewer workflow holds two runs of the reviewer. Check 3.
 - `tests/test_milestone.py`: the window of the last rows of the group E goes from 14 to 15. Check 5.
+- `tests/test_reviewer_reads.py`: the condition of the second read holds `!cancelled()`. Check 3.
 
 ## Choices
 
@@ -55,5 +57,8 @@ The older tests, each with what changes and the check that asks for it:
 - No second try when `close` ends with another code than 1. Then the fault is not in the report, and a second
   report would meet the same fault.
 - One second try. A second report that is not complete fails the run, and a person reads the log, as before.
+- The condition of the second run holds `!cancelled()`, and not `always()`. A first run that failed still gets
+  its second try, and a cancel of a person starts no new run of a model. The second read of the reviewer of the
+  code had the same fault, and the repos move their workflows for this version, so it gets the same line here.
 - The second prompt repeats the rules of the first one on the shell, the data, and the files. The second run is
   a new session and reads no other prompt.

@@ -221,7 +221,7 @@ def steps(repo: Path, work: Path) -> bool:
     # the first report, and the second run of the reviewer that starts only when that step says so.
     if not step("second try of the reviewer of intents, the workflow of a new repo", file(repo / ".github/workflows/review-intents.yml"), 0,
                 "      - name: Check the report of the first try\n        id: first\n",
-                "        id: second\n        if: steps.first.outputs.second == 'true'\n",
+                "        id: second\n", "        if: ${{ !cancelled() && steps.first.outputs.second == 'true' }}\n",
                 "          SECOND_FILE: ${{ steps.second.outputs.execution_file }}\n"):
         return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.

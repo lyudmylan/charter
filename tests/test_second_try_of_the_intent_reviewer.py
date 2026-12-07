@@ -140,7 +140,8 @@ class Steps(Repo):
     def test_the_second_run_of_the_reviewer(self):
         """second-try-of-the-intent-reviewer, check 3: the workflow and its template hold two runs of the reviewer
         with the same flags, the same closed list of tools, and the same two secrets. The second one runs only
-        when the step said yes, between that step and the step that posts. Its prompt names the file of the
+        when the step said yes, also after a first run that ended as failed, and not after a cancel, between that step
+        and the step that posts. Its prompt names the file of the
         faults and the file of the first report as data, asks for the whole report, and holds the rules of the
         first prompt on the shell, the data, and the files. The two new scripts are the same in both files, and the
         step of the first try holds no token."""
@@ -150,7 +151,11 @@ class Steps(Repo):
                 self.assertEqual(len(runs), 2)
                 first, second = runs
                 self.assertIn("        id: review\n", first)
-                self.assertIn("        id: second\n        if: steps.first.outputs.second == 'true'\n", second)
+                # The condition holds `!cancelled()`: a condition with no status word runs only after steps that passed,
+                # and the first run of the reviewer can end as failed with no report.
+                self.assertIn("        if: ${{ !cancelled() && steps.first.outputs.second == 'true' }}\n", second)
+                self.assertEqual(second.count("        if: "), 1)
+                self.assertNotIn("continue-on-error", first)
                 self.assertEqual(reviewer_args(first), reviewer_args(second))
                 self.assertIn("            --max-turns 30\n            --permission-mode dontAsk\n", reviewer_args(second))
                 self.assertEqual(re.findall(r"secrets\.(\w+)", first), re.findall(r"secrets\.(\w+)", second))
