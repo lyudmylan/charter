@@ -401,7 +401,8 @@ charter-run outcome --state answered|blocked --agent agent.json --url URL --answ
 ```
 
 The push starts the reviewers again, and their reports start the next decision. The loop ends when no
-report is open at the threshold, or at the limit of the contract, or when the stop switch is off. A script
+report is open at the threshold, or, for the factory, at the limit of the contract, or when the stop switch
+is off. A script
 counts the rounds from the reports of the reviewers; the agent does not.
 
 ### The answer on the small points

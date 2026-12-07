@@ -931,7 +931,8 @@ def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, s
     the round of the answer, and whether it is the answer on the small points. A reviewer takes part when the
     change request changes a file that it reviews. Each reviewer that takes part has its newest report on the
     head commit; else the answer waits. An answer starts when a report is open at the threshold or has no
-    severity line, no open loop is at the limit of the contract, and no answer handled this head commit before.
+    severity line, no open loop is at the limit of the contract for a start by the factory, and no answer handled
+    this head commit before.
     The factory starts an answer only when the contract says so, and only under a limit of rounds: without one
     nothing ends the loop. A person can start an answer in each of these cases, also a second one for the same
     commit, and also one more answer of an open loop at the limit: that start is the decision of the person, and
