@@ -888,6 +888,14 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
   the run fails and is no round. The reason names the intent and the question. For a question whose line
   holds none of the four answer words after the question, the reason says so, and it holds no word of the
   report (version 0.3.54). The verdict reads the line that code wrote.
+- When the first report of the reviewer of intents is not complete, or its final answer holds no report, the
+  workflow starts the reviewer one more time in the same round, with the same flags and the same closed list
+  of tools (version 0.3.55). The step `Check the report of the first try` runs `close` on a copy of the
+  report and writes the reasons to `review/faults.md`; the second run reads that file and its first report,
+  both as data, and gives the whole report again. The step that posts takes the report of the second try when
+  its final answer holds the marker, else the report of the first try. One second try at most: a second
+  report that is not complete is not posted, and the run fails and is no round, as before. No second try
+  starts when `close` cannot run, or when the first run left no record.
 
 `charter-review severity --report <file>` prints that line for a report, with no check against a change.
 

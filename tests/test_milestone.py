@@ -501,9 +501,9 @@ class Texts(unittest.TestCase):
             # small-point-on-a-planned-intent the row E22, reviewer-judges-tests-and-drops the row E23,
             # scope-of-a-release the row E24, record-of-a-release the row E25, and
             # answer-to-the-gate-of-the-documents the row E26, removed-test-file the row E27, and
-            # answer-at-the-limit the row E28.
+            # answer-at-the-limit the row E28, and second-try-of-the-intent-reviewer the row E29.
             later = [row for row in rows if row.startswith("| ")]
-            self.assertIn(found[0], later[-14:], "the new row is the last of its group, or before E16 to E28")
+            self.assertIn(found[0], later[-15:], "the new row is the last of its group, or before E16 to E29")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())

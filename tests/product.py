@@ -217,6 +217,13 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not answer_at_the_limit(repo, work):
         return False
+    # The second try of the reviewer of intents: the workflow that the setup step wrote holds the step that reads
+    # the first report, and the second run of the reviewer that starts only when that step says so.
+    if not step("second try of the reviewer of intents, the workflow of a new repo", file(repo / ".github/workflows/review-intents.yml"), 0,
+                "      - name: Check the report of the first try\n        id: first\n",
+                "        id: second\n        if: steps.first.outputs.second == 'true'\n",
+                "          SECOND_FILE: ${{ steps.second.outputs.execution_file }}\n"):
+        return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
     review.write_text("<!-- charter-intent-review -->\nCommit: " + HEAD + "\n\n## Answers\n\n### intents/app.md\n"

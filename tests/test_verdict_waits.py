@@ -393,16 +393,17 @@ class Points(Temp):
     PRINT = re.compile(r"""^ +jq -r '(\[\.\] \| flatten .*"denied: .*)' "\$[\w/.-]+" \|\| true$""", re.M)
 
     def test_the_print_of_a_denied_command_names_a_limit(self):
-        """verdict-waits, check 8: the three prints of each folder hold the limit of 200 signs."""
+        """verdict-waits, check 8: the prints of each folder hold the limit of 200 signs. Since
+        second-try-of-the-intent-reviewer, check 1, the workflow `review-intents` holds two, as `review-code` does."""
         for name, folder in FOLDERS.items():
             programs = [program for file in ("review-code.yml", "review-intents.yml")
                         for program in self.PRINT.findall((folder / file).read_text())]
             with self.subTest(file=name):
-                self.assertEqual(len(programs), 3, programs)
+                self.assertEqual(len(programs), 4, programs)
                 self.assertEqual(len(set(programs)), 1, programs)
                 self.assertIn(r'"denied: \(.tool_name) \(.tool_input | tojson | .[0:200])"', programs[0])
                 self.assertEqual((folder / "review-code.yml").read_text().count("denied: \\("), 2)
-                self.assertEqual((folder / "review-intents.yml").read_text().count("denied: \\("), 1)
+                self.assertEqual((folder / "review-intents.yml").read_text().count("denied: \\("), 2)
 
     @unittest.skipUnless(HAS_JQ, NEEDS_JQ)
     def test_the_print_of_a_denied_command_has_at_most_200_signs_of_the_input(self):

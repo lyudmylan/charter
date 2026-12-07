@@ -79,7 +79,8 @@ class Lines(unittest.TestCase):
                 with self.subTest(file=name, line=line):
                     self.assertIsNotNone(BY_COMMIT.fullmatch(line), "no full commit with the version in a comment")
                     count += 1
-        self.assertEqual(count, 27, added)
+        # second-try-of-the-intent-reviewer: the workflow `review-intents` and its template run the reviewer two times.
+        self.assertEqual(count, 29, added)
 
     def test_the_form_refuses_a_tag_a_branch_and_a_short_commit(self):
         """outside-actions-by-commit, check 1: the test of the form fails for each other way to name an action."""
