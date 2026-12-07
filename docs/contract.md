@@ -543,7 +543,10 @@ other case `form` prints `again=false` and changes nothing. An answer has no sec
 An answer on a planned work item: when the newest report of the reviewer of intents is at the threshold or
 above, or has no severity line, the planner answers first. Its brief holds the intent path, that one report,
 and the issue. It writes the whole corrected intent to `.charter-run/intent.md`, and one line for each
-finding to `.charter-run/answers.md`, in the forms of an answer. `planned` puts the corrected intent at its
+finding to `.charter-run/answers.md`, in the forms of an answer. A finding that only a change of the plan, the
+code, or the tests corrects, such as a test that a check names and that does not exist, gets no line of the
+planner: the developer corrects it, and a line `Dropped finding:` of the planner for it would stay in the text
+and give the merge to a person (version 0.3.53). `planned` puts the corrected intent at its
 path. Then the developer answers as before; its brief says that the planner corrected the intent, and it
 brings the plan, the code, and the tests in line with the intent. The brief also says that the developer
 writes no line for a finding that the planner corrected: a line `Dropped finding:` for it would say that an
@@ -1014,7 +1017,9 @@ acceptance check asks for, the answer is `follows check <n>`. When the text of t
 `Dropped finding: by the agent of a run:`, the report holds one line
 `Dropped findings of the agent: <n> accepted, <n> not accepted`. The reviewer accepts a reason when a fact of
 the intent, the plan, the code, or a document makes the finding wrong, or when the change corrected the
-finding since. A finding whose reason it does not accept is open again. The collector reads the lines of the
+finding since. It judges each line against the head commit: a line stays in the text after a later answer
+corrected its finding, and such a line counts as accepted, so the count `not accepted` holds only lines whose
+finding is open (version 0.3.53). A finding whose reason it does not accept is open again. The collector reads the lines of the
 newest report into the facts `code_review_test_changes` and `code_review_drops`. No script checks an answer
 against the diff: the line is what the reviewer says, and the record keeps it. Needs the version 0.3.45 of
 the core.
