@@ -269,7 +269,8 @@ class Workflow(Repo):
             (temp / "review").mkdir(parents=True, exist_ok=True)
             (temp / "review" / "done-lines.json").write_text(done)
         env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": str(temp), "PR_NUMBER": "7", "BASE_REF": "main",
-               "GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "x", "EXECUTION_FILE": execution}
+               "GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "x", "EXECUTION_FILE": execution, "FIRST_FILE": execution,
+               "SECOND_FILE": ""}
         result = subprocess.run(["bash", "-e", "-c", script], cwd=self.root, capture_output=True, text=True, env=env)
         return result.returncode, result.stdout + result.stderr, temp / "review"
 

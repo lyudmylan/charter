@@ -312,7 +312,7 @@ class TheWorkflow(Repo):
         if record is not None:
             execution.write_text(json.dumps([{"type": "result", "result": record}]))
         env = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "RUNNER_TEMP": str(temp), "PR_NUMBER": "7", "BASE_REF": "main",
-               "EXECUTION_FILE": str(execution), "POSTED": str(folder / "posted")}
+               "FIRST_FILE": str(execution), "SECOND_FILE": "", "POSTED": str(folder / "posted")}
         done = subprocess.run(["bash", "-e", "-c", step], cwd=self.root, capture_output=True, text=True, env=env)
         posted = (folder / "posted").read_text() if (folder / "posted").exists() else None
         return done.returncode, done.stdout + done.stderr, posted

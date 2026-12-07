@@ -281,7 +281,9 @@ class Workflow(Temp):
                 self.assertEqual(len(runs), 2)
                 first, second = runs
                 self.assertIn("        id: review\n", first)
-                self.assertIn("        id: second\n        if: steps.first.outputs.second == 'true'\n", second)
+                # second-try-of-the-intent-reviewer, check 3: the condition also holds `!cancelled()`.
+                self.assertIn("        id: second\n", second)
+                self.assertIn("        if: ${{ !cancelled() && steps.first.outputs.second == 'true' }}\n", second)
                 self.assertEqual(reviewer_args(first), reviewer_args(second))
                 self.assertEqual(re.findall(r"secrets\.(\w+)", first), re.findall(r"secrets\.(\w+)", second))
                 self.assertLess(text.index("- name: " + FIRST_STEP), text.index("        id: second\n"))

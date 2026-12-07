@@ -500,11 +500,12 @@ class ReviewerBoundary(unittest.TestCase):
     def test_the_list_of_tools_is_closed(self):
         """reviewer-boundary, check 1: no question is answered with yes, each read tool names its folder, and
         the shell has the five commands that read. No allowed command writes to the code host or takes a file.
-        reviewer-reads-each-file, check 4: each run of a reviewer holds the same flags and the same two secrets."""
+        reviewer-reads-each-file, check 4: each run of a reviewer holds the same flags and the same two secrets.
+        second-try-of-the-intent-reviewer, check 3: the reviewer of intents has two runs too."""
         for name, text in self.files.items():
             with self.subTest(file=name):
                 runs = reviewer_runs(text)
-                self.assertEqual(len(runs), 2 if name.endswith("review-code.yml") else 1, name)
+                self.assertEqual(len(runs), 2, name)
                 for run in runs:
                     args = reviewer_args(run)
                     self.assertEqual(args, reviewer_args(runs[0]))
