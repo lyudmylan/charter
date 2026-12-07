@@ -378,7 +378,9 @@ def files_not_read(repo: Path, work: Path) -> bool:
 
 def diff_of_each_file(repo: Path, work: Path) -> bool:
     """The scenario "diff of each file": in the repo of the setup, for a change of three files against the commit
-    before it, the review script writes one diff file for each, and the list names each one with its path."""
+    before it, the review script writes one diff file for each, and the list names each one with its path. The
+    list ends with the test files to judge: none for the three new files, and one after a change that takes a line
+    from the test file."""
     subprocess.run(["git", "-C", str(repo), "branch", "diff-base"], check=True, capture_output=True)
     for path, text in DIFF_FILES.items():
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
@@ -390,10 +392,24 @@ def diff_of_each_file(repo: Path, work: Path) -> bool:
                                                            cwd=repo), 0, f"3 diff files of the changed files in {out}"):
         return False
     lines = [f"- {number:03d}.diff: {path} (" for number, path in enumerate(sorted(DIFF_FILES), start=1)]
-    if not step("diff of each file, the list", file(out / "index.md"), 0, *lines):
+    if not step("diff of each file, the list", file(out / "index.md"), 0, *lines,
+                "No test file of this change loses a line, has a new name, or is removed, against diff-base."):
         return False
-    return step("diff of each file, the diff files", file(out / "003.diff"), 0, "+++ b/tests/test_list.py", "+checked = True",
-                absent=("src/list.py",))
+    if not step("diff of each file, the diff files", file(out / "003.diff"), 0, "+++ b/tests/test_list.py", "+checked = True",
+                absent=("src/list.py",)):
+        return False
+    subprocess.run(["git", "-C", str(repo), "branch", "test-base"], check=True, capture_output=True)
+    (repo / "tests/test_list.py").write_text("checked = False\n")
+    for args in (["add", "tests/test_list.py"], ["commit", "-q", "-m", "a changed test"]):
+        subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
+    judged = work / "diff-test"
+    if not step("diff of each file, a changed test, the command", command(
+            "charter-review", "diffs", "--base", "test-base", "--out", str(judged), cwd=repo), 0,
+            f"1 diff files of the changed files in {judged}"):
+        return False
+    return step("diff of each file, the test files to judge in the list", file(judged / "index.md"), 0,
+                "- 001.diff: tests/test_list.py (",
+                "The report holds one line `Test change:` for each.\n- tests/test_list.py: 1 deleted lines")
 
 
 def merge_by_tier(repo: Path, work: Path) -> bool:

@@ -115,7 +115,8 @@ class Diffs(Temp):
         """reviewer-reads-each-file, check 1: one diff file for each changed file outside intents/ and plans/, in the
         order of the paths, and the list with the name of the diff file, the path, and the count of lines of each; a
         changed intent or plan gets no diff file; a removed file and a renamed file get one. The command makes the
-        folder, removes no other file of it, and cannot run when git cannot list the change."""
+        folder, removes no other file of it, and cannot run when git cannot list the change. Since
+        test-changes-in-the-index, check 1, the list ends with an empty line and the lines of the test files to judge."""
         repo, out = self.repo(), self.dir / "out" / "diff"
         code, printed = self.review("diffs", "--base", "origin/main", "--out", str(out), "--root", str(repo))
         self.assertEqual(code, cc.PASS, printed)
@@ -124,7 +125,9 @@ class Diffs(Temp):
         self.assertEqual(index[0], "The diff of each changed file outside intents/ and plans/ against origin/main, one file each, "
                                    "in the order of the paths.")
         paths = [":magic.py", "docs/new.md", "src/a b.py", "src/b.py", "src/gone.py", "tests/test_a.py"]
-        self.assertEqual(len(index), 1 + len(paths), index)
+        self.assertEqual(len(index), 1 + len(paths) + 2, index)
+        self.assertEqual(index[1 + len(paths)], "")
+        index = index[:1 + len(paths)]
         for number, (line, path) in enumerate(zip(index[1:], paths), start=1):
             with self.subTest(path=path):
                 name = f"{number:03d}.diff"
@@ -143,7 +146,7 @@ class Diffs(Temp):
         # A change with no changed file gives a list with no line of a file.
         code, printed = self.review("diffs", "--base", "HEAD", "--out", str(self.dir / "none"), "--root", str(repo))
         self.assertEqual((code, printed), (cc.PASS, f"0 diff files of the changed files in {self.dir / 'none'}\n"))
-        self.assertEqual(len((self.dir / "none" / "index.md").read_text().splitlines()), 1)
+        self.assertEqual(len((self.dir / "none" / "index.md").read_text().splitlines()), 3)
         # git cannot list the change: exit 2.
         code, printed = self.review("diffs", "--base", "origin/nothing", "--out", str(self.dir / "bad"), "--root", str(repo))
         self.assertEqual(code, cc.CANNOT_RUN, printed)

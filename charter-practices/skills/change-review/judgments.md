@@ -6,8 +6,9 @@ reads your lines: it merges only when you accept each changed test and each reas
 
 ## Changed tests
 
-The file `test-changes.md`, in the folder of the list of the diff files, names each test file that existed before
-the change and that loses a line, has a new name, or is removed. Read the diff of each one, and decide what the
+The list of the diff files, `index.md`, names at its end, after an empty line, each test file that existed before
+the change and that loses a line, has a new name, or is removed. The file `test-changes.md` in the same folder
+holds the same lines. With no such test file, the list says so, and the report holds no line `Test change:`. Read the diff of each one, and decide what the
 change does to the things that the test checked before. One line of the report for each file, with one of three
 answers:
 
