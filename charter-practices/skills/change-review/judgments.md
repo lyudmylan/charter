@@ -24,7 +24,7 @@ A removed test file has one more answer, and `keeps its checks` is no answer for
 
 - `Test change: <path>: removed, its checks moved to <path>`: each case and each assertion of the removed file is
   in the named test file, with the same strength. Read the removed file and the named file before you say so. The
-  named file is one test file that this change adds or changes; when the checks are in more than one file, name
+  named file is one test file that this change adds, changes, or renames; when the checks are in more than one file, name
   one of them, and name the others in a sentence under the lines. The verdict merges such a change.
 - For a removed file, `follows check <n>` says that an acceptance check of the intent asks for the removal and
   that its checks moved to no test file. A person merges such a change, and it is no finding.
@@ -39,7 +39,9 @@ agent dropped, with its reason. Read the text with `gh pr view`. A line `Dropped
 the line of a person, and it is closed.
 
 Accept a reason when a fact that you can read in the intent, the plan, the code, or a document makes the finding
-wrong, or when the change corrected the finding since. Do not accept a reason that names no fact, that only says
+wrong, or when the change corrected the finding since. Judge each line against the head commit, and not against
+the commit of the answer that wrote it: a line stays in the text after a later answer corrected its finding. Such
+a line counts as accepted, also when its reason was not true when the agent wrote it. Do not accept a reason that names no fact, that only says
 that the point is small or the work is large, or that you cannot check.
 
 A finding with an accepted reason is closed. A finding whose reason you do not accept is open: report it again
@@ -48,6 +50,9 @@ is a finding of the reviewer of intents.
 
 One line of the report, when the text holds at least one such line, with the two counts over all of them:
 `Dropped findings of the agent: <n> accepted, <n> not accepted`
+
+The count `not accepted` is the count of the lines whose finding is open at the head commit. The verdict gives
+the merge to a person for each one, so a line whose finding is closed is never in that count.
 
 ## The form
 

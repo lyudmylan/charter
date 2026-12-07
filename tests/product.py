@@ -249,7 +249,8 @@ def planned_run(repo: Path, work: Path) -> bool:
     """The scenario "planned run": an issue with no intent is ready as a planned run, a file of the planner with
     a fault of form starts a second try and the corrected file starts none, the script puts the file of a
     planner at its path and puts the rest of the folder back, and the gate `boundary` passes that file and
-    fails a changed one."""
+    fails a changed one. The brief of the answer of the planner says that a finding that the developer corrects
+    gets no line of the planner."""
     issue = work / "planned-issue.json"
     issue.write_text(json.dumps(PLANNED_ISSUE))
     if not step("planned run, ready", command("charter-run", "ready", "--issue", str(issue), "--root", ".", cwd=repo), 0,
@@ -297,8 +298,22 @@ def planned_run(repo: Path, work: Path) -> bool:
                 "the planned intent holds the text that the script of the run put there"):
         return False
     (repo / PLANNED_INTENT).write_text(PLANNER_TEXT + "A change of the developer.\n")
-    return step("planned run, the gate fails a changed intent", command("charter-gate", *gate, cwd=repo), 1,
-                f"{PLANNED_INTENT}: the planned intent is no regular file with the text")
+    if not step("planned run, the gate fails a changed intent", command("charter-gate", *gate, cwd=repo), 1,
+                f"{PLANNED_INTENT}: the planned intent is no regular file with the text"):
+        return False
+    # The answer of the planner: the reviewer of intents says that a check names a test that does not exist. The
+    # brief says that such a finding gets no line of the planner, because the developer corrects it.
+    comments, answer = work / "planner-comments.json", work / "planner-answer-brief.md"
+    comments.write_text(json.dumps([{"user": {"login": WORKFLOW_ACCOUNT}, "body": "<!-- charter-intent-review -->\nCommit: "
+                                     + HEAD + "\n\n- Q3: does not hold: check 1 names a test that does not exist\n\n"
+                                     "Highest open severity: high\n"}]))
+    if not step("planned run, the brief of the answer of the planner", command(
+            "charter-run", "brief", "--role", "planner", "--issue", str(issue), "--intent", PLANNED_INTENT,
+            "--reports", str(comments), "--threshold", "medium", "--out", str(answer), cwd=repo), 0, "planner=true"):
+        return False
+    return step("planned run, a finding for the developer gets no line of the planner", file(answer), 0,
+                "gets no line of yours: the developer answers after you and reads the same", "Do not write `Dropped finding:` for it.",
+                "check 1 names a test that does not exist")
 
 
 def done_line(repo: Path, work: Path) -> bool:

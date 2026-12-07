@@ -442,6 +442,10 @@ tests to it. The developer answers after you.
    reason. The reviewer of the code reads the reason of each dropped finding, and a reason that it does
    not accept gives the merge to a person. A finding below that severity: correct it
    when it is one line of work; else leave it for the answer on the small points.
+   A finding that only a change of the plan, the code, or the tests corrects, such as a test that a check
+   names and that does not exist, gets no line of yours: the developer answers after you and reads the same
+   report. Do not write `Dropped finding:` for it. That line says that a finding is wrong, it stays in the
+   text of the change request, and a reason that promises a later change is no reason.
 3. Write the whole corrected intent to `{intent_file}`, also when you correct nothing: each section of the
    intent with its text, from the title to the last check, and not the changed lines alone. A script puts
    it at its path, `{intent}`. Change no other file. Keep the form of each check, with the name in marks of
