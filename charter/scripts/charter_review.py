@@ -44,7 +44,9 @@ Commands:
                                        missing; remove no other file of it. Print the count of the files. Write
                                        also the list `test-changes.md`: each test file that existed before the
                                        change and that loses a line, has a new name, or is removed. The test paths come from
-                                       the repo contract at REF, or from the default list.
+                                       the repo contract at REF, or from the default list. The list `index.md`
+                                       holds the same lines after an empty line, so the reviewer that reads it
+                                       finds the test files to judge.
 
 FILE of --changed holds the changed paths with a NUL character between them, as `git diff --name-only -z`
 writes them.
@@ -565,7 +567,8 @@ def test_changes(base: str, root: Path) -> list[str]:
 def write_diffs(base: str, out: Path, root: Path) -> int:
     """Write the diff of each changed file of code to a file of its own in the folder, and the list of them; the
     count of the files. The folder also gets the list of the test files that lose a line, have a new name, or
-    are removed."""
+    are removed. The list of the diff files holds those lines too, after an empty line: the reviewer reads that
+    list in each round, and a reviewer that did not find the second file gave no judgment of a changed test."""
     paths = changed_code_against(base, root)
     lines = [msg("diff_title", intents=INTENTS_DIR, plans=PLANS_DIR, base=base)]
     try:
@@ -575,9 +578,9 @@ def write_diffs(base: str, out: Path, root: Path) -> int:
             name = DIFF_NAME.format(number=number)
             (out / name).write_bytes(diff)
             lines.append(DIFF_LINE.format(name=name, path=path, count=diff.count(b"\n")))
-        (out / DIFF_INDEX).write_text("\n".join(lines) + "\n", errors="surrogateescape")
         tests = test_changes(base, root)
         title = msg("test_changes" if tests else "test_changes_none", base=base)
+        (out / DIFF_INDEX).write_text("\n".join([*lines, "", title, *tests]) + "\n", errors="surrogateescape")
         (out / TEST_CHANGES).write_text("\n".join([title, *tests]) + "\n", errors="surrogateescape")
     except OSError as error:
         raise cc.CannotRun(msg("no_out", path=out, detail=error))

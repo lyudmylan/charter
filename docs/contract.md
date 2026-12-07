@@ -996,7 +996,9 @@ with `git diff origin/<base>...HEAD -- <path>`, and never the whole change with 
 The same command writes a second list into the folder, `test-changes.md`: each test file that existed before
 the change and that loses a line, has a new name, or is removed, with the count of its deleted lines. A test
 file that the change adds, and one that only gets lines, has no line in it. A removed test file has a line since
-the version 0.3.49. The test paths are `checks.test_paths`
+the version 0.3.49. Since the version 0.3.52 the list `index.md` holds the same lines at its end, after an empty
+line: the reviewer reads that list in each round, and a reviewer that did not find the second file gave no
+line `Test change:`, so the merge went to a person. The test paths are `checks.test_paths`
 of the repo contract at the base, or the default list: this run has no access to the organization source, so a
 value that only the organization source sets is not read here.
 

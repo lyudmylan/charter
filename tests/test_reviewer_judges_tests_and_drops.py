@@ -309,15 +309,17 @@ class Diffs(Temp):
         removed-test-file, for a removed one; a test file that only gets lines, a new one, and a file outside the
         test paths get no line; the
         field `checks.test_paths` of the contract at the base replaces the default list; with no such file the
-        list says so, and the list of the diff files stays as it was."""
+        list says so, and the lines of the diff files in the list of the diff files stay as they were. Since
+        test-changes-in-the-index, check 1, that list ends with the same lines after an empty line."""
         lines = self.listed(self.repo())
         self.assertEqual(lines[0], "The test files of this change that lose a line, have a new name, or are removed, against origin/main. "
                                    "The report holds one line `Test change:` for each.")
         self.assertEqual(lines[1:], ["- tests/test_gone.py: removed, 2 deleted lines", "- tests/test_lines.py: 2 deleted lines",
                                      "- tests/test_renamed.py: renamed from tests/test_old.py, 0 deleted lines"])
         index = (self.dir / "out" / "index.md").read_text().splitlines()
-        self.assertEqual(len(index), 1 + 7, index)
-        self.assertFalse([line for line in index if "deleted lines" in line])
+        self.assertEqual(len(index), 1 + 7 + 1 + len(lines), index)
+        self.assertFalse([line for line in index[:1 + 7] if "deleted lines" in line])
+        self.assertEqual(index[1 + 7:], ["", *lines])
 
     def test_the_test_paths_of_the_contract(self):
         """reviewer-judges-tests-and-drops, check 7: with `checks.test_paths` in the contract at the base, only a
