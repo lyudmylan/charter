@@ -338,8 +338,13 @@ The command reads the facts of the change request and the contract of the main b
   when it changes another file. Else the answer waits for the report.
 - A report is open: its highest open severity is at `review.threshold` or above, or it has no severity
   line. The shadow period of the reviewer of the code changes nothing here: its findings get an answer.
-- No open loop is at `limits.review_loop`. At the limit a person decides. With the limit 3, an agent
-  answers a change request two times at most in one loop. Without a limit in the contract nothing ends the
+- No open loop is at `limits.review_loop`. At the limit a person decides. With the limit 3, the factory
+  starts two answers at most in one loop. At the limit the factory starts no answer, and a person can start
+  one more answer of an open loop: a start of the workflow by hand with the number of the change request.
+  That start is the decision of the person. The commit of that answer is a commit of a run, so the gate
+  `boundary` reads it and the tier of the change request does not change. Each answer after the limit needs
+  a start by a person. The reason of such a start says `answer: round <n> of <limit>, at the limit, by the
+  start of a person`. Needs the version 0.3.51 of the core. Without a limit in the contract nothing ends the
   loop, so the factory starts no answer; a person can start one.
 - No answer handled this head commit before. A person can start a second answer for the same commit.
 - The newest report of the reviewer of the code names no changed file that the reviewer did not read. With
@@ -409,7 +414,8 @@ when each line below holds:
 - No reviewer that takes part has an open finding at the threshold, and a newest report has a severity
   above `none`.
 - Each reviewer that takes part is below `limits.review_loop`. The round of the answer is the highest round of
-  those reviewers.
+  those reviewers. The answer on the small points does not start at the limit, also not for a person: the
+  loops are closed there, and the verdict decides the merge.
 - No answer on the small points ran on this change request before, also for a person.
 - The other conditions of an answer hold: the change request of a run, the start by the factory or by a
   person, and no answer of the factory for the same head commit before.
@@ -918,7 +924,8 @@ or moved to the issue of the small points of the milestone, one time. In the ans
 the intent of a planned run is left, with a line that says so: see "The answer on the small points".
 
 The loop ends when the highest open severity is below the threshold, or when the rounds reach
-`limits.review_loop`; then a person decides, with the merge. A round is a report of the reviewer in the
+`limits.review_loop`; then a person decides: with the merge, or, on the change request of a run, with a start
+of one more answer of the agent (see "The answer to the findings of the reviewers"). A round is a report of the reviewer in the
 current loop. A loop starts with the first report, and again with the first report after one whose highest
 open severity is below the threshold; a report without a severity line counts as open. Each report stays
 on the change request as its own comment: the reviewer posts a new comment at each run and changes no
@@ -1028,7 +1035,14 @@ Without it, or with `false`, the line blocks nothing. With `true`, the change re
 cases: the facts hold no code review; no report exists; the newest report is open at `review.threshold` or
 above, or has no severity line; the newest report names a changed file that the reviewer did not read; the
 newest report names another commit than the head commit, so a push after the last report is not reviewed
-yet. At the limit of the rounds the verdict stays not ready and says that a person decides. In two of the
+yet. At the limit of the rounds the verdict stays not ready and says that a person decides. For the change
+request of a run, the verdict then prints one more line when a start by a person can run an answer:
+
+```
+answer: <reviewer> is at round <n> of <limit>, and the factory starts no answer: a person can start one more answer of the agent, with a start of the workflow `run` by hand for this change request
+```
+
+In two of the
 five cases the report of the head commit is not there yet, and the verdict waits and shows no failure: no
 report exists, or the newest report names another commit. See "The verdict that waits".
 

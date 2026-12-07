@@ -222,7 +222,8 @@ class Decision(Temp):
 
     def test_the_factory_starts_an_answer_only_when_the_contract_says_so(self):
         """answer-findings, check 2: without the field, and with `person`, the factory starts none and a person
-        starts one; a person also starts a second answer for a commit that has one; the limit holds for a person."""
+        starts one; a person also starts a second answer for a commit that has one. answer-at-the-limit, check 1:
+        at the limit a start by a person starts one more answer."""
         for start in (None, "person"):
             with self.subTest(start=start):
                 lines, _ = self.answer(start=start)
@@ -232,8 +233,8 @@ class Decision(Temp):
                 self.assertEqual(self.answer(start=start, by="person")[0]["start"], "true")
         self.assertEqual(self.answer(by="person", **{cg.FACT_ANSWERED: [HEAD]})[0]["start"], "true")
         limit, _ = self.answer(by="person", **{cg.FACT_REVIEW_REPORTS: ["medium"] * 3})
-        self.assertEqual(limit["start"], "false")
-        self.assertIn("a person decides", limit["reason"])
+        self.assertEqual(limit["start"], "true")
+        self.assertIn("at the limit, by the start of a person", limit["reason"])
 
     def test_a_facts_file_that_cannot_be_read_is_no_decision(self):
         """answer-findings, check 2: the command ends with 2, so the step of the workflow fails."""

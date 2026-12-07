@@ -500,9 +500,10 @@ class Texts(unittest.TestCase):
             # the row E19, merge-by-tier the row E20, reviewer-reads-each-file the row E21,
             # small-point-on-a-planned-intent the row E22, reviewer-judges-tests-and-drops the row E23,
             # scope-of-a-release the row E24, record-of-a-release the row E25, and
-            # answer-to-the-gate-of-the-documents the row E26, and removed-test-file the row E27.
+            # answer-to-the-gate-of-the-documents the row E26, removed-test-file the row E27, and
+            # answer-at-the-limit the row E28.
             later = [row for row in rows if row.startswith("| ")]
-            self.assertIn(found[0], later[-13:], "the new row is the last of its group, or before E16 to E27")
+            self.assertIn(found[0], later[-14:], "the new row is the last of its group, or before E16 to E28")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())

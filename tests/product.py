@@ -215,6 +215,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not gate_of_the_documents(repo, work):
         return False
+    if not answer_at_the_limit(repo, work):
+        return False
     # A report of the intent reviewer: one question does not hold, and the line of the reviewer says `none`.
     review = work / "review.md"
     review.write_text("<!-- charter-intent-review -->\nCommit: " + HEAD + "\n\n## Answers\n\n### intents/app.md\n"
@@ -564,6 +566,30 @@ def gate_of_the_documents(repo: Path, work: Path) -> bool:
     facts.write_text(json.dumps({**fault, "reason_for_no_document_change": line.split(": ", 1)[1]}))
     return step("the gate of the documents, no fault with the reason", command("charter-gate", *decision, cwd=repo), 0,
                 "start=false", "no answer: no reviewer has an open finding at medium or above", absent=("documents=true",))
+
+
+def answer_at_the_limit(repo: Path, work: Path) -> bool:
+    """The scenario "the answer at the limit": the reviewer of the code of the change request of a run is open at
+    round 3 of 3. The verdict says that a person can start one more answer of the agent. The decision starts that
+    answer for a person, in round 3. With the newest report below the threshold at the same round, the decision
+    starts no answer on the small points for a person."""
+    facts = work / "limit.json"
+    at_limit = {**ANSWER_FACTS, "code_review_reports": ["medium", "high", "medium"]}
+    facts.write_text(json.dumps(at_limit))
+    if not step("the answer at the limit, the verdict", command(
+            "charter-gate", "verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, cwd=repo), 1,
+            "not ready", "answer: the reviewer of the code is at round 3 of 3, and the factory starts no answer: a person can "
+            "start one more answer of the agent, with a start of the workflow `run` by hand for this change request"):
+        return False
+    decision = ["answer", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, "--by", "person"]
+    if not step("the answer at the limit, a person", command("charter-gate", *decision, cwd=repo), 0,
+                "start=true", "small=false", "round=3",
+                "answer: round 3 of 3, at the limit, by the start of a person, open at medium or above: the reviewer of the code",
+                absent=("start=false",)):
+        return False
+    facts.write_text(json.dumps({**at_limit, "code_review_reports": ["medium", "medium", "low"]}))
+    return step("the answer at the limit, no answer on the small points", command("charter-gate", *decision, cwd=repo), 0,
+                "start=false", "no answer: the reviewer of the code is at round 3 of 3: a person decides", absent=("start=true",))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
