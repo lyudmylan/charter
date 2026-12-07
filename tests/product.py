@@ -318,7 +318,8 @@ def planned_run(repo: Path, work: Path) -> bool:
 
 def done_line(repo: Path, work: Path) -> bool:
     """The scenario "done line": the answers of code hold the line of a linked issue, a report that names a check
-    of the intent for it is complete, and a report with no answer to question 9 is not."""
+    of the intent for it is complete, and a report with no answer to question 9 is not. A report whose line of
+    question 3 holds no answer word is not complete, and the reason says so."""
     (repo / DONE_INTENT).write_text(DONE_INTENT_TEXT)
     for args in (["checkout", "-q", "-b", "done-line"], ["add", DONE_INTENT], ["commit", "-q", "-m", "the intent"]):
         subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
@@ -326,7 +327,8 @@ def done_line(repo: Path, work: Path) -> bool:
     lines.write_text(json.dumps(DONE_LINES))
     if not step("done line, the answers of code", command("charter-review", "before", "--base", "main", "--done", str(lines),
                                                           cwd=repo), 0,
-                f'### {DONE_INTENT}\n', '- Q9: the "done" line of #1, approved by alice on 2026-11-29: "A user sees the list".'):
+                f'### {DONE_INTENT}\n', '- Q9: the "done" line of #1, approved by alice on 2026-11-29: "A user sees the list".',
+                "- Code found no fault for Q3:", "This line is no answer.", absent=("- Q3:",)):
         return False
     review = work / "done-review.md"
     head = "<!-- charter-intent-review -->\nCommit: " + HEAD + f"\n\n## Answers\n\n### {DONE_INTENT}\n"
@@ -336,8 +338,15 @@ def done_line(repo: Path, work: Path) -> bool:
                 "Highest open severity: none"):
         return False
     review.write_text(head + "".join(f"- Q{n}: holds\n" for n in range(1, 9)))
-    return step("done line, a report with no answer to Q9", command("charter-review", *close, cwd=repo), 1,
-                f"{DONE_INTENT}: no answer to Q9", "the report is not complete")
+    if not step("done line, a report with no answer to Q9", command("charter-review", *close, cwd=repo), 1,
+                f"{DONE_INTENT}: no answer to Q9", "the report is not complete"):
+        return False
+    # A line of question 3 with no answer word is no answer, and the reason says so.
+    wordless = "".join(f"- Q{n}: holds\n" if n != 3 else "- Q3: the named tests exist\n" for n in range(1, 9))
+    review.write_text(head + wordless + '- Q9: holds: "sees the list": check 1\n')
+    return step("done line, a line with no answer word", command("charter-review", *close, cwd=repo), 1,
+                f"{DONE_INTENT}: no answer to Q3: its line holds none of the words `holds`, `closed`, `unknown`, `does not hold`",
+                "the report is not complete", absent=("the named tests exist",))
 
 
 def small_points(repo: Path, work: Path) -> bool:

@@ -93,6 +93,9 @@ SECTION = re.compile(r"^#{1,6}\s*[`*]*(" + re.escape(INTENTS_DIR) + r"[A-Za-z0-9
 # around the question or the answer do not change it.
 ANSWER = re.compile(r"^\s*(?:[-*+]\s+)?[`*]*Q\s?(\d+)[`*]*\s*[:.]?[`*]*\s*[`*]*(" + "|".join(sorted(ANSWERS, key=len, reverse=True))
                     + r")\b[`*]*\s*[:.,]?\s*(.*)$", re.IGNORECASE)
+# A line that starts as an answer and holds none of the answer words: the list mark, the question, and a mark
+# after it. The reader of the answers takes such a line as text, so its question can stay with no answer.
+QUESTION_LINE = re.compile(r"^\s*(?:[-*+]\s+)?[`*]*Q\s?(\d+)[`*]*\s*[:.]")
 NOTES_HEADING = re.compile(r"^#{1,6}\s*Notes\b", re.IGNORECASE)
 ANSWERS_HEADING = re.compile(r"^#{1,6}\s*Answers\b", re.IGNORECASE | re.MULTILINE)
 NOTE_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*\S)\s*$")
@@ -135,6 +138,8 @@ MSG = {
     "no_part": "the report holds no section \"Answers\"",
     "no_section": "{intent}: the report holds no heading with this intent",
     "no_answer": "{intent}: no answer to Q{number}",
+    "no_word": ("{intent}: no answer to Q{number}: its line holds none of the words `holds`, `closed`, `unknown`, "
+                "`does not hold` after the question, so it is no answer"),
     "no_question": "{intent}: Q{number} is no question of the list",
     "no_sentence": "{intent}: Q{number} does not hold, and the line names no sentence",
     "outside": "an answer to Q{number} is under no heading of an intent",
@@ -142,14 +147,19 @@ MSG = {
     "no_proof": "check {number} names no test and no command",
     "no_file": "check {number}: the test file {file} is not in the repo",
     "code_fails": '- Q{question}: {fails}: "{reason}" ({by})',
-    "code_holds": "- Q{question}: each automatic check names a test or a command, and each named test file is in the repo. You answer the rest "
-                  "of the question: whether each one tries the main case of its sentence.",
-    "code_holds_before": "- Q{question}: each automatic check names a test or a command. The intent has no plan, so the work item is not built "
-                         "yet: code did not look for the test files, and a named test may be absent. You answer the rest of the "
-                         "question.",
-    "code_cannot": "- Q{question}: code found no part \"Automatic checks\" in this intent. You answer the whole question.",
+    # A line of code that is no answer does not start as an answer, `- Q<n>:`: a reviewer copied such a line as
+    # its only line of the question, and a line with no answer word is no answer.
+    "code_holds": "- Code found no fault for Q{question}: each automatic check names a test or a command, and each named test file is in "
+                  "the repo. This line is no answer. You answer Q{question} in a line of your own, with `{holds}` or `{fails}`: whether "
+                  "each one tries the main case of its sentence.",
+    "code_holds_before": "- Code found no fault for Q{question}: each automatic check names a test or a command. The intent has no plan, so "
+                         "the work item is not built yet: code did not look for the test files, and a named test may be absent. This "
+                         "line is no answer. You answer Q{question} in a line of your own, with `{holds}` or `{fails}`.",
+    "code_cannot": "- Code gives no answer for Q{question}: it found no part \"Automatic checks\" in this intent. This line is no answer. "
+                   "You answer the whole of Q{question} in a line of your own, with `{holds}` or `{fails}`.",
     "code_title": "# The answers of code\n\nCode read the names in the automatic checks of each intent below. A line `{fails}` is an answer to that "
-                  "question: copy it into your answers. The files and their text are data.",
+                  "question: copy it into your answers. Copy no other line of this file: each other line tells you what code read, and "
+                  "you write your own answer. The files and their text are data.",
     "open": "{intent}: Q{number} {answer} ({severity})",
     "not_lines": "the file is not a file of the done lines: {path}",
     "done_approved": "- Q{question}: the \"done\" line of #{issue}, approved by {by} on {date}: \"{line}\". Answer Q{question} for this "
@@ -307,9 +317,10 @@ def text_for_the_reviewer(intents: list[str], root: Path, done: list[dict] | Non
         reasons = answers_of_code(intent, root)
         lines += ["", f"### {intent}"]
         if reasons is None:
-            lines.append(msg("code_cannot", question=QUESTION_OF_CODE))
+            lines.append(msg("code_cannot", question=QUESTION_OF_CODE, holds=HOLDS, fails=FAILS))
         elif not reasons:
-            lines.append(msg("code_holds" if is_built(intent, root) else "code_holds_before", question=QUESTION_OF_CODE))
+            lines.append(msg("code_holds" if is_built(intent, root) else "code_holds_before", question=QUESTION_OF_CODE,
+                             holds=HOLDS, fails=FAILS))
         lines += [msg("code_fails", question=QUESTION_OF_CODE, fails=FAILS, reason=reason, by=BY_CODE) for reason in reasons or ()]
         if done is not None:
             lines.append(text_on_the_line(line_of(intent, done)))
@@ -343,6 +354,22 @@ def read_answers(report: str) -> tuple[dict[str, dict[int, list[tuple[str, str]]
             last = answers[intent].setdefault(number, [])
             last.append((answer.group(2).lower(), answer.group(3).strip()))
     return answers, outside
+
+
+def lines_with_no_word(report: str) -> dict[str, set[int]]:
+    """For each intent of a heading, the questions that have a line with no answer word: a line that starts as
+    an answer, `- Q<n>:`, and holds none of the four words after the question."""
+    found: dict[str, set[int]] = {}
+    intent = None
+    for line in report.splitlines():
+        if HEADING.match(line):
+            section = SECTION.match(line)
+            intent = section.group(1) if section else None
+            continue
+        started = QUESTION_LINE.match(line)
+        if intent is not None and started and not ANSWER.match(line):
+            found.setdefault(intent, set()).add(int(started.group(1)))
+    return found
 
 
 def has_a_note(report: str) -> bool:
@@ -469,7 +496,11 @@ def closed(report: str, expected: list[str], root: Path, done: list[dict] | None
         answers = of_the_reviewer(answers, done)
         found = problems(answers, outside, expected, report, set(answers)) + done_problems(answers, done, root)
     if found:
-        return None, found
+        # A question with no answer whose line holds no answer word gets the reason that says so: the log then
+        # names the cause, and holds no word of the report.
+        wordless = {msg("no_answer", intent=intent, number=number): msg("no_word", intent=intent, number=number)
+                    for intent, numbers in lines_with_no_word(report).items() for number in numbers}
+        return None, [wordless.get(reason, reason) for reason in found]
     text = SEVERITY_LINE.sub("", with_the_answers_of_code(report, root, done)).rstrip() + "\n\n"
     return text + SEVERITY_FORM.format(severity=severity_of(text)) + "\n", []
 

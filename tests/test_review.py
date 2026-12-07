@@ -247,9 +247,9 @@ class TheChange(Repo):
         code, out = self.command("before", "--base", "origin/main")
         self.assertEqual(code, 0)
         self.assertIn('### intents/part.md\n- Q3: does not hold: "check 2 names no test and no command" (the answer of code)\n', out)
-        self.assertIn("### intents/fine.md\n- Q3: each automatic check names a test or a command. The intent has no plan", out)
-        self.assertIn("### intents/built.md\n- Q3: each automatic check names a test or a command, and each named test file is in the repo", out)
-        self.assertIn("### intents/free.md\n- Q3: code found no part", out)
+        self.assertIn("### intents/fine.md\n- Code found no fault for Q3: each automatic check names a test or a command. The intent has no plan", out)
+        self.assertIn("### intents/built.md\n- Code found no fault for Q3: each automatic check names a test or a command, and each named test file is in the repo", out)
+        self.assertIn("### intents/free.md\n- Code gives no answer for Q3: it found no part", out)
 
     def test_the_command_closes_a_report(self):
         """closed-list, check 7: the command adds the answer of code under the heading of its intent, writes the

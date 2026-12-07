@@ -873,7 +873,10 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
   can answer: each automatic check names a test or a command, and each named test file is in the repo when
   the plan of the intent is. Code reads the path of a test without a mark of a sentence at its end, such as a
   comma. With the file of the lines, it gives the line of each intent for Q9. The
-  reviewer gets these answers as a file.
+  reviewer gets these answers as a file. A line of that file on Q3 that is no answer does not start as an
+  answer: it starts with `- Code found no fault for Q3:` or `- Code gives no answer for Q3:`, and it says that
+  the reviewer writes its own line. Before the version 0.3.54 such a line started with `- Q3:`, a reviewer
+  copied it as its only line of the question, and the report was not complete.
 - After the reviewer, `charter-review close --report <file> --base <ref> [--done <file>]` checks that the
   report answers each question for each intent that the change adds and for the intent of each plan that it
   adds or changes, and that it holds the section "Answers". With the file of the lines, it checks Q9: an
@@ -882,7 +885,9 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
   adds each answer of code that does not hold, and it writes the line `Highest open severity: <level>`: the
   highest severity of a question that does not hold; `low` with a note or an answer `unknown` and no such
   question; `none` with neither. A report that lacks an answer is not complete: the step posts nothing, and
-  the run fails and is no round. The verdict reads the line that code wrote.
+  the run fails and is no round. The reason names the intent and the question. For a question whose line
+  holds none of the four answer words after the question, the reason says so, and it holds no word of the
+  report (version 0.3.54). The verdict reads the line that code wrote.
 
 `charter-review severity --report <file>` prints that line for a report, with no check against a change.
 
