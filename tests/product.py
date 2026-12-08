@@ -217,6 +217,11 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not answer_at_the_limit(repo, work):
         return False
+    # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
+    if not step("the merge tries again, the workflow of a new repo", file(repo / ".github/workflows/verdict.yml"), 0,
+                '          until gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --merge --match-head-commit "$PR_SHA"; do\n',
+                '            if [ "$TRY" -ge 4 ]; then\n', "            sleep 20\n"):
+        return False
     # The second try of the reviewer of intents: the workflow that the setup step wrote holds the step that reads
     # the first report, and the second run of the reviewer that starts only when that step says so.
     if not step("second try of the reviewer of intents, the workflow of a new repo", file(repo / ".github/workflows/review-intents.yml"), 0,

@@ -480,6 +480,10 @@ def run_merge(script: str, folder: Path, env: dict[str, str], record: dict | Non
     gh = folder / "bin" / "gh"
     gh.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "$GH_CALL"\nexit {gh_exit}\n')
     gh.chmod(0o755)
+    # merge-tries-again: the step waits before a new try. A stand-in for `sleep` keeps the test short.
+    wait = folder / "bin" / "sleep"
+    wait.write_text("#!/bin/sh\nexit 0\n")
+    wait.chmod(0o755)
     if record is not None:
         (folder / "record.json").write_text(json.dumps(record))
     call = folder / "gh-call.txt"
@@ -668,7 +672,7 @@ class VerdictMerges(unittest.TestCase):
 
     def test_the_step_merges_the_head_commit_with_the_merge_token(self):
         """verdict-merges, check 6: the step, run with `bash -e` and a fake of the code host. A refusal of the
-        code host fails the step."""
+        code host fails the step; since merge-tries-again, check 2, after four tries."""
         step = run_block(self.files["this workflow"], MERGE_STEP)
         folder = Path(tempfile.mkdtemp())
         try:
