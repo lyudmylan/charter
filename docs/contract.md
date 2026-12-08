@@ -322,7 +322,8 @@ and the model of the developer to the agent that builds and to each answer. The 
 developer, `claude-sonnet-5-5` for the two reviewers. A value is a full model name, not an alias, because an
 alias points to a newer model after an update of Claude Code. The contract check refuses a value that is not of
 the form `^[a-z0-9][a-z0-9.-]*(\[1m\])?$`, and the command then ends with the code 2 and names the field, not the
-value. A fetched Charter without the command prints one line, and each agent runs on the model of Claude
+value. The form keeps a value from being a second flag of the command line; it does not refuse an alias such as
+`opus`, so the person who approves a contract reads the value. A fetched Charter without the command prints one line, and each agent runs on the model of Claude
 Code. The comment of the run holds the line `Models: <name>, <name>` with the models of `modelUsage` of each
 agent, when Claude Code reports them.
 
