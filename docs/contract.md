@@ -1167,7 +1167,11 @@ writes the question in one line on the issue. The start of the milestone by the 
 The workflow `verdict` has one step after the step that publishes the check "verdict": "Merge, for a tier
 whose approver is agent". It runs only when the verdict is ready, and merges only when the record says that
 the verdict merges. It merges with `gh pr merge --match-head-commit` and the commit that the verdict read,
-so a push after the verdict is not merged. A refusal of the code host fails the run, and a person merges.
+so a push after the verdict is not merged. The code host can refuse a merge for some seconds after the check
+"verdict" is written, because the state of a required check reaches the rules of the branch late. So the step
+tries the merge up to four times, with 20 seconds before each new try (version 0.3.56). The fourth refusal of
+the code host fails the run, and a person merges, or starts the workflow `verdict` by hand for the change
+request.
 
 The merge uses the secret `CHARTER_MERGE_TOKEN`, a token that a person creates. A merge with the token of the
 workflow starts no workflow on the main branch. Without the secret the step merges nothing and says that a
