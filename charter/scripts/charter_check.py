@@ -96,6 +96,11 @@ FIELD_CODE_PATHS = "documents.code_paths"
 FIELD_PRODUCT = "checks.product"
 FIELD_NO_PRODUCT_REASON = "checks.no_product_reason"
 
+# The model of each agent role of the factory: a full model name of Claude Code, with `[1m]` for the long context.
+# The value goes into a command line of a workflow, so the check takes one form of a name and nothing else.
+MODEL_FIELDS = ("models.planner", "models.developer", "models.intent_reviewer", "models.code_reviewer")
+MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]*(\[1m\])?$")
+
 # Path patterns: `*` and `?` stay inside one segment; `**` crosses segments.
 PATH_WILDCARDS = "*?"
 SEGMENT_SEPARATOR = "/"
@@ -166,6 +171,7 @@ MSG = {
     "bad_locks": "{name}: {table}.{key} must be a list of text",
     "unknown_field": "{name}: unknown field {field}",
     "bad_value": "{name}: field {field}: {problem}",
+    "bad_model": "expected a full model name of Claude Code",
     "lock_unknown": "{name}: lock names an unknown field {field}",
     "lock_no_value": "{name}: locked field without value: {field}",
     "not_repo": "{name}: not a repo contract",
@@ -395,6 +401,9 @@ def validate(data: dict, fields: dict, name: str) -> Validated:
         kind = KINDS[spec[ATTR_KIND]]
         if not kind.accepts(value, spec):
             errors.append(msg("bad_value", name=name, field=path, problem=kind.expected))
+            continue
+        if path in MODEL_FIELDS and not (isinstance(value, str) and MODEL_NAME.fullmatch(value)):
+            errors.append(msg("bad_value", name=name, field=path, problem=msg("bad_model")))
             continue
         values[path] = value
 

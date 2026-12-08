@@ -548,7 +548,9 @@ class Workflow(Temp):
                 planner, agent = step_text(text, PLANNER_STEP), run_block(text, AGENT_STEP)
                 self.assertIn("continue-on-error: true", planner)
                 self.assertEqual(set(re.findall(r"secrets\.(\w+)", planner)), {"CLAUDE_CODE_OAUTH_TOKEN"})
-                self.assertEqual(list(env_of(planner)), ["CLAUDE_CODE_OAUTH_TOKEN"])
+                # model-of-each-role, check 5: the one other value of the step is the model of the planner.
+                self.assertEqual(env_of(planner), {"CLAUDE_CODE_OAUTH_TOKEN": "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
+                                                   "MODEL": "${{ steps.settings.outputs.planner_model }}"})
                 self.assertEqual(run_block(text, PLANNER_STEP).replace("planner-brief.md", "brief.md").replace("planner.json", "agent.json"),
                                  agent)
                 self.assertIn('cp -a .git "$RUN/git"', run_block(text, BRANCH_STEP))

@@ -222,6 +222,14 @@ def steps(repo: Path, work: Path) -> bool:
                 '          until gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --merge --match-head-commit "$PR_SHA"; do\n',
                 '            if [ "$TRY" -ge 4 ]; then\n', "            sleep 20\n"):
         return False
+    # The model of each role: the contract of a new repo names none, so the developer gets the default of Charter,
+    # and the workflow `run` that the setup step wrote passes the model to the agent.
+    if not step("the model of the developer, a new repo", command("charter-gate", "model", "--role", "developer", "--contract",
+                                                                   CONTRACT, *SOURCE, cwd=repo), 0, "claude-opus-5-5\n"):
+        return False
+    if not step("the model of the developer, the workflow of a new repo", file(repo / ".github/workflows/run.yml"), 0,
+                'claude -p ${MODEL:+--model "$MODEL"} --settings', "--role developer --contract charter.toml"):
+        return False
     # The second try of the reviewer of intents: the workflow that the setup step wrote holds the step that reads
     # the first report, and the second run of the reviewer that starts only when that step says so.
     if not step("second try of the reviewer of intents, the workflow of a new repo", file(repo / ".github/workflows/review-intents.yml"), 0,

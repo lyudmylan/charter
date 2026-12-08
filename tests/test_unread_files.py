@@ -354,7 +354,8 @@ class Workflow(Temp):
                 code, out = self.run_step(run_block(FILES["this workflow"], TIER_STEP), repo,
                                           {"BASE_REF": "main", "RUNNER_TEMP": str(runner), "GITHUB_OUTPUT": str(output)})
                 self.assertEqual(code, 0, out)
-                self.assertEqual(output.read_text().splitlines(), ["tier=low", "depth=light", turns])
+                # model-of-each-role, check 6: the step also writes the model of the reviewer.
+                self.assertEqual(output.read_text().splitlines(), ["tier=low", "depth=light", turns, "model=--model claude-sonnet-5-5"])
         # The step that posts: a report with no line is not posted; one with the line is, with a changed intent left
         # out and a path that is no changed file kept; a script with no command posts the report as before.
         bin_dir = self.dir / "bin"
