@@ -122,7 +122,9 @@ class Steps(Repo):
     def test_no_second_try_starts_in_each_other_case(self):
         """second-try-of-the-intent-reviewer, check 2: no second try starts for a complete report, for a run that
         left no record, for a Charter with no review script, and when the command `close` cannot run. The record
-        of the first run then stays at its place, and no file of the faults exists."""
+        of the first run then stays at its place, and no file of the faults exists. small-points-of-the-workflows,
+        check 2: when the command `close` cannot run, the step prints its code, and in each other case no such
+        line."""
         cases = {"a complete report": (report(answers()), True, "main"), "no record": (None, True, "main"),
                  "no script": (wordless(), False, "main"), "the command cannot run": (wordless(), True, "nothing")}
         for case, (record, script, base) in cases.items():
@@ -135,6 +137,11 @@ class Steps(Repo):
                 self.assertFalse((self.review / "faults.md").exists(), out)
                 self.assertFalse((self.review / "first-record.json").exists())
                 self.assertEqual(self.execution.exists(), record is not None)
+                if case == "the command cannot run":
+                    self.assertIn("the command close ended with the code 2: no second try starts, and the step that posts "
+                                  "decides", out)
+                else:
+                    self.assertNotIn("the command close ended", out)
         self.scripts(True)
 
     def test_the_second_run_of_the_reviewer(self):
@@ -226,6 +233,45 @@ class Steps(Repo):
         self.assertEqual(code, 0, out)
         self.assertNotIn("second try", out)
         self.assertTrue(posted.startswith(MARKER) and posted.endswith("\nHighest open severity: none\n"), posted)
+
+    @unittest.skipUnless(shutil.which("jq"), NEEDS_JQ)
+    def test_no_marker_in_the_first_and_the_second_try(self):
+        """small-points-of-the-workflows, check 3: after a first final answer with no marker, the step of the first
+        try starts a second try. When the final answer of the second try holds no marker either, the step that
+        posts posts nothing, says that it has no report to post, and ends with 0, so that the last step fails the
+        run."""
+        code, out, outputs = self.first("I found nothing to report.")
+        self.assertEqual((code, outputs), (0, {"second": "true"}), out)
+        self.assertEqual((self.review / "first-report.md").read_text(), "")
+        code, out, posted = self.post(None, "I wrote it above.")
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(posted, out)
+        self.assertIn("no report to post", out)
+        self.assertNotIn("the report of the round is the report of the second try", out)
+        self.assertFalse((self.review / "report.md").read_text().strip(), out)
+
+    @unittest.skipUnless(shutil.which("jq"), NEEDS_JQ)
+    def test_a_second_try_that_left_no_record(self):
+        """small-points-of-the-workflows, check 1: when a second try started and no record is at the place of the
+        records, the step that posts says that the second try left no record, posts nothing, and ends with 0. When
+        no second try started and the run left no record, it keeps the old line."""
+        code, out, outputs = self.first("I found nothing to report.")
+        self.assertEqual((code, outputs), (0, {"second": "true"}), out)
+        self.assertTrue((self.review / "first-record.json").exists())
+        self.assertFalse(self.execution.exists())
+        code, out, posted = self.post(None, None)
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(posted, out)
+        self.assertIn("the second try of the reviewer left no record: no report to post", out)
+        self.assertNotIn("the run of the reviewer left no record", out)
+        # No second try, and no record of the first run.
+        code, out, outputs = self.first(None)
+        self.assertEqual((code, outputs), (0, {"second": "false"}), out)
+        code, out, posted = self.post(None, None)
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(posted, out)
+        self.assertIn("the run of the reviewer left no record: no report to post", out)
+        self.assertNotIn("second try", out)
 
 
 class Texts(unittest.TestCase):

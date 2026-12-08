@@ -504,7 +504,10 @@ charter-run link    --issue issue.json
    cannot be done with no such change, stops with the reason in `.charter-run/blocked.md`: the files, and
    the sentence that a person builds the work item. Such a run ends as blocked after the planner, before the
    developer works. `--settings` with no `--root` cannot run. Settings that close paths, none of them under
-   the folder of the repo, give a brief with no such part and one line in the log of the step.
+   the folder of the repo, give a brief with no such part and one line in the log of the step. The brief also
+   names the paths that the settings close to a read, as the contract gives them in `boundary.no_read`, and
+   says that the planner plans no file under them: a run can write a new file there, and no later run can
+   read it back to correct it (version 0.3.57). With no such path, the brief holds no such part.
 3. `planned` takes that file. A file that is missing, that is no regular file, or that lacks a heading of
    the template of an intent, an automatic check of it that names no test and no command, a reason of the
    planner in `.charter-run/blocked.md`, or a planner that ended in an error ends the run as blocked, with the
@@ -897,7 +900,9 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
   first run of the reviewer ended as failed, and not after a cancel of the workflow; the second read of the
   reviewer of the code has the same condition since this version. One second try at most: a second
   report that is not complete is not posted, and the run fails and is no round, as before. No second try
-  starts when `close` cannot run, or when the first run left no record.
+  starts when `close` cannot run, or when the first run left no record. When `close` ends with another code
+  than 0 or 1, the step of the first try prints that code (version 0.3.57). When a second try started and
+  left no record, the step that posts says that the second try left no record (version 0.3.57).
 
 `charter-review severity --report <file>` prints that line for a report, with no check against a change.
 

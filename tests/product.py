@@ -279,7 +279,8 @@ def planned_run(repo: Path, work: Path) -> bool:
             "--settings", str(settings), "--out", str(brief), cwd=repo), 0, "planner=true"):
         return False
     if not step("planned run, the brief names the closed paths", file(brief), 0,
-                "A run with no person cannot change a file under the paths below.", "    `.github/**`"):
+                "A run with no person cannot change a file under the paths below.", "    `.github/**`",
+                "A run with no person cannot read a file under the paths below.", "    `.env.*`"):
         return False
     form = ["form", "--root", ".", "--git-dir", str(work / "git"), "--brief", str(brief), "--out", str(again)]
     (repo / APP).write_text("a change of the planner\n")
