@@ -563,19 +563,38 @@ def read_text(path: Path) -> str:
         raise CannotRun(msg("not_utf8", path=path))
 
 
+def checked_patterns(e: Effective) -> list[tuple[str, str, bool]]:
+    """Each pattern that a text must not contain: (field, pattern, ignore case), in the order of the contract. A
+    pattern of a field that ignores the case is in lower case. An empty pattern, and a pattern that is the name of
+    the repo itself, are left out: the organization lists the names of all its projects, and a repo may name itself."""
+    out = []
+    for field, patterns, ignore_case in text_patterns(e):
+        for pattern in patterns:
+            if pattern and pattern.lower() != e.repo_name.lower():
+                out.append((field, pattern.lower() if ignore_case else pattern, ignore_case))
+    return out
+
+
+def holds_pattern(line: str, pattern: str, ignore_case: bool) -> bool:
+    """Whether one line holds one pattern of `checked_patterns`."""
+    return pattern in (line.lower() if ignore_case else line)
+
+
+def fields_hit(e: Effective, line: str) -> list[str]:
+    """The fields of the contract whose patterns one line holds, each field once, in the order of the contract. The
+    gate `private` of the verdict reads the added text of a change request with it: the rules of the command `text`."""
+    return list(dict.fromkeys(field for field, pattern, ignore_case in checked_patterns(e)
+                              if holds_pattern(line, pattern, ignore_case)))
+
+
 def pattern_hits(e: Effective, path: Path, text: str) -> list[str]:
     """Lines of the text that contain a pattern of a text-checked set."""
     problems: list[str] = []
     lines = text.splitlines()
-    for field, patterns, ignore_case in text_patterns(e):
-        for pattern in patterns:
-            if pattern.lower() == e.repo_name.lower():
-                continue        # the organization lists the names of all its projects; a repo may name itself
-            needle = pattern.lower() if ignore_case else pattern
-            for number, line in enumerate(lines, start=1):
-                haystack = line.lower() if ignore_case else line
-                if needle and needle in haystack:
-                    problems.append(msg("pattern_hit", path=path, line=number, field=field))
+    for field, pattern, ignore_case in checked_patterns(e):
+        for number, line in enumerate(lines, start=1):
+            if holds_pattern(line, pattern, ignore_case):
+                problems.append(msg("pattern_hit", path=path, line=number, field=field))
     return problems
 
 

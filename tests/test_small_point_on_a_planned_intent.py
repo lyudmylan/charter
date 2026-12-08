@@ -19,6 +19,7 @@ import charter_facts_github as cf  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_run as cr  # noqa: E402
 from test_run import Temp, run_cli  # noqa: E402
+from test_charter_gate import NO_ADDED_TEXT  # noqa: E402
 
 SAMPLES = ROOT / "tests" / "samples"
 ORG = SAMPLES / "organization.toml"
@@ -59,6 +60,7 @@ FACTS = {
     cg.FACT_HEAD_BRANCH: "run/7",
     cg.FACT_STATE: "open",
     cg.FACT_FROM_FORK: False,
+    cg.FACT_ADDED_TEXT: NO_ADDED_TEXT,
 }
 
 

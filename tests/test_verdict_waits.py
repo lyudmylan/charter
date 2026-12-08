@@ -24,6 +24,7 @@ import charter_check as cc  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_setup as cs  # noqa: E402
 import charter_update as cu  # noqa: E402
+from test_charter_gate import NO_ADDED_TEXT  # noqa: E402
 
 SAMPLES = ROOT / "tests" / "samples"
 ORG, REPO = SAMPLES / "organization.toml", SAMPLES / "repo.toml"
@@ -49,6 +50,7 @@ FACTS = {
     cg.FACT_HEAD_COMMIT: HEAD,
     cg.FACT_CODE_REVIEW_REPORTS: ["low"],
     cg.FACT_CODE_REVIEW_COMMIT: HEAD,
+    cg.FACT_ADDED_TEXT: NO_ADDED_TEXT,
 }
 SETUP_FLAGS = ["--repo", "sample", "--source", "https://example.com/org/rules", "--source-version", "v1",
                "--leader", "alice", "--quality", "python3 -m unittest discover -s tests"]
