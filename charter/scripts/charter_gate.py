@@ -178,6 +178,9 @@ FACT_ANSWERED = "answered_commits"   # optional: [commit], the head commits that
 # The answer on the small points: one time for each change request, after the loops closed below the threshold,
 # when a newest report holds a finding below it. A facts file of an older collector lacks the fact: false.
 FACT_SMALL_POINTS = "small_points_answered"   # optional: true when the comment of such an answer is on the change request
+# The lines `For a person:` of the newest comment of an answer of an agent. Such a line gives a finding to a person,
+# so the factory starts no more answers while a reviewer is open. A facts file with no comment of an answer lacks it.
+FACT_PERSON_POINTS = "person_points"   # optional: whole number, the count of those lines
 # Facts on the branch of the change request, for the answer of an agent: all optional.
 FACT_HEAD_BRANCH, FACT_STATE, FACT_FROM_FORK = "head_branch", "state", "from_fork"
 # The branch of a run, `run/<number of the issue>`, and the lines that the command `answer` prints.
@@ -358,6 +361,8 @@ MSG = {
     "answer_start_no_limit": "answer: round {rounds}, no limit in the contract, open at {threshold} or above: {reviewers}",
     "answer_start_limit": "answer: round {rounds} of {limit}, at the limit, by the start of a person, open at {threshold} or above: {reviewers}",
     "answer_person_limit": "answer: {reviewer} is at round {rounds} of {limit}, and the factory starts no answer: a person can start one more answer of the agent, with a start of the workflow `run` by hand for this change request",
+    "answer_person_points": "no answer: the newest answer of the agent gave findings to a person, {count} in all: a person decides",
+    "answer_person_stop": "answer: the newest answer of the agent gave findings to a person, {count} in all, and the factory starts no answer: a person decides, and can start one more answer of the agent, with a start of the workflow `run` by hand for this change request",
     "answer_no_limit": "no answer: the contract holds no limit of rounds, {field}, so only a person starts an answer",
     "answer_small_done": "no answer: the answer on the small points ran on this change request already",
     "small_not_started": "answer on the small points: not started, {reviewer} is at round {rounds} of {limit}: a person decides",
@@ -500,6 +505,9 @@ def load_facts(path: Path) -> dict:
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_ANSWERED, path=path))
     if not isinstance(facts.get(FACT_SMALL_POINTS, False), bool):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_SMALL_POINTS, path=path))
+    points = facts.get(FACT_PERSON_POINTS, 0)
+    if not (isinstance(points, int) and not isinstance(points, bool) and points >= 0):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_PERSON_POINTS, path=path))
     unread = facts.get(FACT_CODE_REVIEW_UNREAD, [])
     if not (isinstance(unread, list) and all(isinstance(p, str) for p in unread)):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_CODE_REVIEW_UNREAD, path=path))
@@ -952,7 +960,9 @@ def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, s
     report holds a finding below the threshold, each reviewer that takes part is below the limit, and no answer
     on the small points ran on this change request before, also for a person. When the newest report of the
     reviewer of the code names a changed file that it did not read, the factory starts no answer and no answer
-    on the small points starts; a person can still start an answer of an open loop."""
+    on the small points starts; a person can still start an answer of an open loop. When the newest answer of
+    an agent gave a finding to a person, with a line `For a person:`, and a loop is open, the factory starts no
+    answer; a person can start one."""
     start = e.values.get(FIELD_ANSWER_START, ANSWER_BY_PERSON)
     if not by_person and start != ANSWER_BY_FACTORY:
         return False, msg("answer_not_factory", field=FIELD_ANSWER_START, value=start), 0, False
@@ -1000,6 +1010,11 @@ def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, s
     if at_limit and (small or not by_person):
         name, rounds = at_limit[0]
         return False, msg("answer_limit", reviewer=name, rounds=rounds, limit=limit), 0, False
+    # A line `For a person:` of the newest answer gives a finding to a person: no later answer of an agent can close
+    # it, so the factory starts none while a loop is open. A start by a person still starts one.
+    points = facts.get(FACT_PERSON_POINTS) or 0
+    if not small and not by_person and points > 0:
+        return False, msg("answer_person_points", count=points), 0, False
     if not by_person and head.lower() in [str(c).lower() for c in facts.get(FACT_ANSWERED) or []]:
         return False, msg("answer_done", head=head), 0, False
     rounds = max(r for _, r in open_loops)
@@ -1031,7 +1046,7 @@ def answer_at_limit(facts: dict, e: cc.Effective) -> tuple[str, int, int] | None
     """The reviewer, the round and the limit, when a start by a person runs one more answer of an agent on the
     change request of a run and the factory starts none: a reviewer that takes part is open at the limit of
     rounds, and each other condition of an answer by a person holds. Else None. The facts of a verdict that hold
-    no state of the change request give None."""
+    no state of the change request give None. The name comes from the reviewers that take part only."""
     limit = e.values.get(FIELD_REVIEW_LOOP)
     if limit is None or facts.get(FACT_RUN) is None:
         return None
@@ -1039,13 +1054,34 @@ def answer_at_limit(facts: dict, e: cc.Effective) -> tuple[str, int, int] | None
     if not start or values.get(OUT_SMALL) != "false" or values.get(OUT_ROUND, 0) < limit:
         return None
     threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
-    for name, key in ((msg("reviewer_intents"), FACT_REVIEW_REPORTS), (msg("reviewer_code"), FACT_CODE_REVIEW_REPORTS)):
+    changed = facts[FACT_CHANGED_FILES]
+    # Only a reviewer that takes part: the reports of the other reviewer do not count.
+    taking = [(name, key) for name, key, takes in ((msg("reviewer_intents"), FACT_REVIEW_REPORTS, any(not is_code(f) for f in changed)),
+                                                   (msg("reviewer_code"), FACT_CODE_REVIEW_REPORTS, any(is_code(f) for f in changed)))
+              if takes]
+    for name, key in taking:
         reports = facts.get(key) or []
         if reports and (reports[-1] is None or SEVERITIES.index(reports[-1]) >= SEVERITIES.index(threshold)):
             rounds = current_round(reports, threshold)
             if rounds >= limit:
                 return name, rounds, limit
     return None
+
+
+def answer_person_stop(facts: dict, e: cc.Effective) -> int | None:
+    """The count of the lines `For a person:` of the newest answer of an agent, when the factory starts no answer
+    for that reason alone: the decision of the factory gives that reason, and a start by a person runs one more
+    answer. Else None. The facts of a verdict that hold no state of the change request give None."""
+    points = facts.get(FACT_PERSON_POINTS) or 0
+    if not points or facts.get(FACT_RUN) is None:
+        return None
+    start, reason, _ = answer_of(facts, e, False)
+    if start or reason != msg("answer_person_points", count=points):
+        return None
+    start, _, values = answer_of(facts, e, True)
+    if not start or values.get(OUT_SMALL) != "false":
+        return None
+    return points
 
 
 def small_points_at_limit(facts: dict, e: cc.Effective) -> tuple[str, int, int] | None:
@@ -1407,6 +1443,9 @@ def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
     open_at_limit = answer_at_limit(facts, e)
     if open_at_limit is not None:
         reasons.append(msg("answer_person_limit", reviewer=open_at_limit[0], rounds=open_at_limit[1], limit=open_at_limit[2]))
+    person_points = answer_person_stop(facts, e)
+    if person_points is not None:
+        reasons.append(msg("answer_person_stop", count=person_points))
 
     tier, spec, raised, path_tier = tier_of_change(facts, e)
     detail: dict = {JSON_KEY_TIER: tier, JSON_KEY_APPROVER: spec.get(TIER_APPROVER), JSON_KEY_MERGES: [],

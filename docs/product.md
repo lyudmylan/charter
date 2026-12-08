@@ -56,7 +56,8 @@ intent, or the workflows, and it holds no credential of the code host. A script 
 after a check of what it changed. A person starts such a run with the label `charter-run` on a ready
 issue; the workflow `run` builds the work item and opens its change request. An agent also answers the
 findings of the reviewers on that change request, within the limit of rounds of the contract. At that limit a
-person decides, and one start by a person runs one more answer of the agent. It also answers
+person decides, and one start by a person runs one more answer of the agent. When an answer gives a finding
+to a person, the factory starts no more answers, and the verdict tells the leader at once. The agent also answers
 a failed gate of the documents: it changes the necessary document, or it gives the reason in one line. The
 contract says what starts an answer: the factory, or a person. When that agent drops a finding, the reviewer
 of the code judges the reason before the merge: the verdict merges such a change request only when that

@@ -231,7 +231,9 @@ tools: such a list opens a tool for every path. No shell command reads the envir
 Each pattern
 of `boundary.no_write` is a deny rule for the edit tools and a write denial of the sandbox; each pattern
 of `boundary.no_read` is a deny rule for the read tool and a read denial of the sandbox. Each path is
-absolute, from the folder of the contract, so the settings are for one checkout.
+absolute, from the folder of the contract, so the settings are for one checkout. An example of an env file
+with no secret gets a name that no pattern of `boundary.no_read` matches, such as `example.env`: a run can
+write a new file under such a pattern, and no later run can read it back to correct it.
 
 One limit comes from Claude Code. On Linux the write lists of the sandbox honour a wildcard only as a
 trailing `/**`, so another pattern enters the sandbox as the files that match it at that time. A new file
@@ -323,9 +325,12 @@ developer, `claude-sonnet-5-5` for the two reviewers. A value is a full model na
 alias points to a newer model after an update of Claude Code. The contract check refuses a value that is not of
 the form `^[a-z0-9][a-z0-9.-]*(\[1m\])?$`, and the command then ends with the code 2 and names the field, not the
 value. The form keeps a value from being a second flag of the command line; it does not refuse an alias such as
-`opus`, so the person who approves a contract reads the value. A fetched Charter without the command prints one line, and each agent runs on the model of Claude
-Code. The comment of the run holds the line `Models: <name>, <name>` with the models of `modelUsage` of each
-agent, when Claude Code reports them.
+`opus`, so the person who approves a contract reads the value. A fetched Charter without the command prints
+one line, and each agent runs on the model of Claude Code. Only the error of a parser with no command `model`,
+`invalid choice: 'model'`, counts as such a Charter. Each other failure of the probe, such as a script that
+cannot start, prints its error and fails the step with the code 2, in this workflow and in the two reviewer
+workflows (version 0.3.59). The comment of the run holds the line `Models: <name>, <name>` with the models of
+`modelUsage` of each agent, when Claude Code reports them.
 
 ### The answer to the findings of the reviewers
 
@@ -361,10 +366,27 @@ The command reads the facts of the change request and the contract of the main b
   a start by a person. The reason of such a start says `answer: round <n> of <limit>, at the limit, by the
   start of a person`. Needs the version 0.3.51 of the core. Without a limit in the contract nothing ends the
   loop, so the factory starts no answer; a person can start one.
+- For a start by the factory, the newest answer of an agent gave no finding to a person. A line
+  `For a person:` gives a finding that no change of a file open to a run can close, so no later answer of an
+  agent closes it either. When the newest comment of an answer holds such a line, and a reviewer that takes
+  part is still open at the threshold on the head commit, the factory starts no answer, and a person decides.
+  A start by a person still starts an answer. The answer on the small points does not change. The facts
+  collector counts these lines of the newest comment of an answer of the account of the workflow, the
+  comment with the line `Answered commit:`, as the fact `person_points` (version 0.3.59).
 - No answer handled this head commit before. A person can start a second answer for the same commit.
 - The newest report of the reviewer of the code names no changed file that the reviewer did not read. With
   such a file, the factory starts no answer and no answer on the small points starts; a person can still
   start an answer of an open loop.
+
+When the factory starts no answer because of a line `For a person:`, the verdict of the change request
+prints one line for the leader at once, before the limit of rounds:
+
+```
+answer: the newest answer of the agent gave findings to a person, <n> in all, and the factory starts no answer: a person decides, and can start one more answer of the agent, with a start of the workflow `run` by hand for this change request
+```
+
+The briefs of an answer say that `For a person:` is only for a finding that no change of a file that the run
+may change can close, because the line stops the factory.
 
 The job `decide` starts no agent. After a report of a reviewer, "no answer" ends it with success, and the
 job `run` does not start. For a start by a person, "no answer" fails it, so that the person sees the reason.
@@ -522,7 +544,9 @@ charter-run link    --issue issue.json
    the folder of the repo, give a brief with no such part and one line in the log of the step. The brief also
    names the paths that the settings close to a read, as the contract gives them in `boundary.no_read`, and
    says that the planner plans no file under them: a run can write a new file there, and no later run can
-   read it back to correct it (version 0.3.57). With no such path, the brief holds no such part.
+   read it back to correct it (version 0.3.57). With no such path, the brief holds no such part. The brief
+   also says that an acceptance check that needs a tool that a run does not have, such as a container engine
+   (Docker), a network service, or a device, is a manual check, with who runs it and why (version 0.3.59).
 3. `planned` takes that file. A file that is missing, that is no regular file, or that lacks a heading of
    the template of an intent, an automatic check of it that names no test and no command, a reason of the
    planner in `.charter-run/blocked.md`, or a planner that ended in an error ends the run as blocked, with the
@@ -894,7 +918,9 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
   reviewer gets these answers as a file. A line of that file on Q3 that is no answer does not start as an
   answer: it starts with `- Code found no fault for Q3:` or `- Code gives no answer for Q3:`, and it says that
   the reviewer writes its own line. Before the version 0.3.54 such a line started with `- Q3:`, a reviewer
-  copied it as its only line of the question, and the report was not complete.
+  copied it as its only line of the question, and the report was not complete. Since the version 0.3.59 the
+  line of the "done" line for Q9 has the same form: it starts with `- Code gives the line for Q9:` or
+  `- Code gives no line for Q9:`, and it says that it is no answer.
 - After the reviewer, `charter-review close --report <file> --base <ref> [--done <file>]` checks that the
   report answers each question for each intent that the change adds and for the intent of each plan that it
   adds or changes, and that it holds the section "Answers". With the file of the lines, it checks Q9: an
@@ -1037,7 +1063,9 @@ of each changed file outside `intents/` and `plans/` goes to a file of its own, 
 in the order of the paths, and the list `index.md` names the diff file, the path, and the count of the lines
 of each. The reviewer reads each file of the list with the Read tool, the tests and the scenarios of the
 product test too. With no list, from a fetched Charter without the command, it reads the change file by file
-with `git diff origin/<base>...HEAD -- <path>`, and never the whole change with one command.
+with `git diff origin/<base>...HEAD -- <path>`, and never the whole change with one command. A changed file
+under `intents/` or `plans/` that is no intent and no plan of a work item, such as a template, has no diff
+file; the prompt tells the reviewer to read it with the same command (version 0.3.59).
 
 The same command writes a second list into the folder, `test-changes.md`: each test file that existed before
 the change and that loses a line, has a new name, or is removed, with the count of its deleted lines. A test
@@ -1053,7 +1081,9 @@ their rules. For each test file of the list, the report holds one line before th
 `Test change: <path>: <answer>`, with one of three answers, and a fourth for a removed file: `keeps its checks`, when each case and each
 assertion of the test is still there; `follows check <n>`, when a case or an assertion is removed or changed
 and acceptance check `<n>` of the intent asks for the new behaviour; `weakens a test`, when no acceptance check
-asks for it, which is also a finding of the severity `high`. A removed test file has one more answer,
+asks for it, which is also a finding of the severity `high`. A person approves such a change in one way: a
+commit of a person adds to the intent an acceptance check that asks for the new behaviour, the reviewer then
+answers `follows check <n>`, and the leader merges (version 0.3.59). A removed test file has one more answer,
 `removed, its checks moved to <path>`, when each case and each assertion of the removed file is in the named
 test file of the same change; for a removed file whose checks moved to no test file and whose removal an
 acceptance check asks for, the answer is `follows check <n>`. When the text of the change request holds a line
