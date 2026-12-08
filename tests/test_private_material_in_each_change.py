@@ -91,14 +91,14 @@ class Collector(unittest.TestCase):
         the commits of the change request, or of the comparison for an older commit. The gate reads the facts file, and
         a value of another form cannot run."""
         files = [changed("src/app.py", patch=TWO_PARTS, additions=3, deletions=1),
-                 changed("docs/logo.png", "added"), changed("data/big.json", additions=4000),
+                 changed("data/large.csv", "added", additions=20000), changed("data/big.json", additions=4000),
                  changed("src/old.py", "removed", deletions=9), changed("src/new.py", "renamed"),
                  changed("src/bad.py", patch="@@ no numbers @@\n+x", additions=1)]
         commits = [commit(COMMIT, f"Add the mail\n\n{MAIL}"), {cf.COMMIT_SHA: "d" * 40}, {cf.FILE_NAME: "src/app.py"}]
         facts = cf.build_facts(self.PR, files, {}, 0, {}, commits=commits)
         expected = added(lines=[("src/app.py", 2, "mail of the team"), ("src/app.py", 21, LINK),
                                 ("src/app.py", 22, "++ two plus signs")],
-                         not_read=["docs/logo.png", "data/big.json", "src/bad.py"], title=f"Add {NAME}",
+                         not_read=["data/large.csv", "data/big.json", "src/bad.py"], title=f"Add {NAME}",
                          text=f"Closes #7\n\n{LINK}", commits=[(COMMIT, f"Add the mail\n\n{MAIL}")])
         self.assertEqual(facts[cg.FACT_ADDED_TEXT], expected)
         self.assertNotIn(cg.FACT_ADDED_TEXT, cf.build_facts(self.PR, files, {}, 0, {}))
@@ -304,6 +304,118 @@ class Gate(Temp):
             self.assertNotIn(word, comment)
 
 
+def organization(folder: Path, private: list[str]) -> Path:
+    """The sample organization with other patterns of private material."""
+    path = folder / "org-private.toml"
+    lines = [f"private_material_patterns = {json.dumps(private)}" if line.startswith("private_material_patterns = ")
+             else line for line in ORG.read_text().splitlines()]
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+# The patterns of private material of the cases of the match rule, each built from its parts: the start of a home
+# folder, the start of a token, the start of a key of a cloud, and the domain of a mail address.
+HOME, TOKEN, KEY, DOMAIN = "/Us" + "ers/", "gh" + "p_", "AK" + "IA", "@" + "example" + ".com"
+
+
+class MatchRule(Temp):
+    def effective_with(self, private: list[str]) -> cc.Effective:
+        return cg.effective(type("Args", (), {"contract": self.contract_path(), "schema": cc.DEFAULT_SCHEMA,
+                                              "source": organization(self.dir, private), "cache_dir": self.dir / "cache"})())
+
+    def test_a_search_is_no_hit_and_a_value_is_one(self):
+        """private-material-in-each-change, check 15: a pattern of private material counts only with a character of a
+        name next to it. A search for such material is no hit: a `grep` alternation and a regular expression with a
+        character class, for a home folder, for the start of a token, for the key of a cloud, and for a mail domain. A
+        real home folder, a token with its letters, a key, and a mail address with a name are hits. A line with one
+        search and one real value is a hit. The check of the documents follows the same rule, the case rules of each
+        field stay, and the other two fields count each place of their patterns."""
+        e = self.effective_with([HOME, TOKEN, KEY, DOMAIN])
+        searches = {
+            "a grep alternation for a home folder": f'grep -rE "{HOME}|/home/" .',
+            "a regular expression for a home folder": f'PATH_FORM = re.compile(r"{HOME}[^/]+")',
+            "a grep alternation for a token": f'grep -E "{TOKEN}|xoxb-" log.txt',
+            "a regular expression for a token": f'TOKEN_FORM = r"{TOKEN}[A-Za-z0-9]{{36}}"',
+            "a regular expression for a key": f'KEY_FORM = r"{KEY}[0-9A-Z]{{16}}"',
+            "a search for a mail domain": f'grep "{DOMAIN}" users.csv',
+            "a mail domain at the start": f"{DOMAIN} is the domain of the samples",
+        }
+        for name, line in searches.items():
+            with self.subTest(search=name):
+                self.assertEqual(cc.fields_hit(e, line), [])
+        values = {
+            "a real home folder": f"cd {HOME}alice/work",
+            "a token with its letters": f"token = '{TOKEN}a1B2c3D4'",
+            "a key": f"key = {KEY}ABCDEF0123456789",
+            "a mail address with a name": f"write to alice.b{DOMAIN}",
+            "a search and a real value": f'grep -E "{HOME}|x" {HOME}alice',
+        }
+        for name, line in values.items():
+            with self.subTest(value=name):
+                self.assertEqual(cc.fields_hit(e, line), [PRIVATE])
+        self.assertEqual(cc.fields_hit(e, f"cd {HOME.upper()}alice"), [], "the field of private material keeps its case")
+        self.assertEqual(cc.fields_hit(e, f"{NAME.upper()}|x"), [PROJECT])
+        self.assertEqual(cc.fields_hit(e, f"see {LINK.split('_')[0]}_|"), [SESSION])
+        document = self.dir / "doc.md"
+        document.write_text("\n".join([*searches.values(), *values.values()]) + "\n")
+        self.assertCountEqual(cc.pattern_hits(e, document, document.read_text()),
+                         [f"{document}:{n}: matches a pattern of {PRIVATE}"
+                          for n in range(len(searches) + 1, len(searches) + len(values) + 1)])
+
+
+class EmptyFiles(unittest.TestCase):
+    def test_an_empty_file_and_a_change_of_the_mode_are_empty(self):
+        """private-material-in-each-change, check 16: an added or a modified file with no patch and no added and no
+        deleted line, such as an empty new file or a change of the mode only, adds no text and is no file not read.
+        A file with no patch and with added lines is not read."""
+        files = [changed("src/__init__.py", "added"), changed("run.sh"), changed("src/new.py", "renamed"),
+                 changed("data/big.json", additions=4000), changed("src/a.py", "added", additions=None)]
+        text = cf.added_text({}, files, [])
+        self.assertEqual((text[cg.ADDED_LINES], text[cg.ADDED_NOT_READ]), ([], ["data/big.json", "src/a.py"]))
+
+
+class Commits(Temp):
+    def test_fewer_commits_read_than_the_count(self):
+        """private-material-in-each-change, check 17: the collector writes the count of the commits that the code host
+        names, from the data of the change request or of the comparison. When it read fewer commits, the gate passes
+        and names the count of the commits not read in one line, and in a tier whose approver is `agent` a person
+        merges. With as many commits as the count, nothing changes."""
+        pr = {cf.PR_NUMBER: 8, cf.PR_TITLE: "t", cf.PR_BODY: "b", cf.PR_COMMITS: 260}
+        read = [commit(f"{n:040x}", "a message") for n in range(250)]
+        text = cf.build_facts(pr, [], {}, 0, {}, commits=read, commit_count=pr[cf.PR_COMMITS])[cg.FACT_ADDED_TEXT]
+        self.assertEqual(text[cg.ADDED_COMMIT_COUNT], 260)
+        self.assertNotIn(cg.ADDED_COMMIT_COUNT, cf.added_text(pr, [], read, None))
+
+        class Host(FakeHost):
+            def get(self, path: str, optional: bool = False) -> object:
+                if "/contents/" in path:
+                    return None
+                if "/compare/" in path:
+                    return {cf.COMPARE_FILES: [], cf.COMPARE_COMMITS: [], cf.COMPARE_TOTAL: 3}
+                found = super().get(path, optional)
+                return ({**found, cf.PR_COMMITS: 2, cf.PR_BASE: {cf.BASE_REF: "main"}}
+                        if path.endswith(f"/pulls/{self.NUMBER}") else found)
+
+            def pages(self, path: str) -> list:
+                return [commit("e" * 40, "one")] if path.endswith("/commits") else []
+
+        self.assertEqual(cf.collect(FakeHost.REPO, FakeHost.NUMBER, {}, [], Host(set()))[cg.FACT_ADDED_TEXT][cg.ADDED_COMMIT_COUNT], 2)
+        older = cf.collect(FakeHost.REPO, FakeHost.NUMBER, {}, [], Host(set()), sha="f" * 40)
+        self.assertEqual(older[cg.FACT_ADDED_TEXT][cg.ADDED_COMMIT_COUNT], 3)
+        facts = {**CODE, cg.FACT_ADDED_TEXT: text}
+        result = cg.gate_private(facts, self.effective())
+        self.assertTrue(result.passed)
+        self.assertIn("10 commits of the change request not read: the code host names 260 commits and lists at most 250",
+                      result.reasons)
+        code, out = self.verdict(facts)
+        self.assertEqual(code, cc.PASS, out)
+        self.assertEqual(self.merge_line(out), PERSON_MERGES + "the gate of private material did not read 10 commits of "
+                                                               "the change request")
+        all_read = {**CODE, cg.FACT_ADDED_TEXT: {**text, cg.ADDED_COMMIT_COUNT: 250}}
+        self.assertNotIn("not read", " ".join(cg.gate_private(all_read, self.effective()).reasons))
+        self.assertTrue(self.merge_line(self.verdict(all_read)[1]).startswith(MERGES))
+
+
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
         """private-material-in-each-change, check 13: the contract document names the gate in the list of the gates and
@@ -320,7 +432,12 @@ class Texts(unittest.TestCase):
         for words in ("(version 0.3.61)", "`<path>:<line>`", "the title", "the text of the change request",
                       "the message of the commit <first seven characters>", "never the text of the line, the value, "
                       "or the pattern", "False failure: private: <reason>", "not read", "an older collector",
-                      "The record of the verdict holds none of this text"):
+                      "The record of the verdict holds none of this text",
+                      "A pattern that starts with `@` is a hit only when a character of `[A-Za-z0-9._%+-]` stands right "
+                      "before it; each other pattern of that field is a hit only when a letter or a digit stands right "
+                      "after it.", "a line with one search and one real value is a hit",
+                      "The code host lists at most 250 commits of a change request.",
+                      "such as an empty new file, a change of the mode only, or a renamed file"):
             with self.subTest(words=words):
                 self.assertIn(words, part)
         self.assertIn("python3 charter/scripts/charter_gate.py private   --facts facts.json --contract charter.toml", raw)
@@ -334,6 +451,8 @@ class Texts(unittest.TestCase):
         self.assertEqual(names.index("E33"), names.index("E32") + 1)
         row = rows[names.index("E33")]
         for words in ("gate `private`", "`documents.text_checked`", "does not block paths or mail addresses",
+                      "only with a character of a name next to it", "a `grep` pattern followed by `|`",
+                      "a regular expression followed by `[`", "beyond the 250 commits",
                       "| 2026-12-08 |"):
             self.assertIn(words, row)
         versions = {json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]

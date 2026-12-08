@@ -147,6 +147,9 @@ TABLE_ROW = re.compile(r"[ \t]*\[\[?([^\[\]]*)\]\]?[ \t]*(?:#.*)?")
 # its first line in the new file is c. The lines before the first part, such as `+++ b/<path>`, are no added lines.
 HUNK_HEADER = re.compile(r"^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@")
 COMMIT_SHA, COMMIT_DATA, COMMIT_MESSAGE, COMPARE_COMMITS = "sha", "commit", "message", "commits"
+# The count of the commits: `commits` in the data of a change request, `total_commits` in a comparison. The code host
+# lists at most 250 commits of a change request or of a comparison.
+PR_COMMITS, COMPARE_TOTAL = "commits", "total_commits"
 ISSUE_STATE, ISSUE_IS_PR, ISSUE_LABELS, LABEL_NAME = "state", "pull_request", "labels", "name"
 RUNS, RUN_NAME, RUN_CONCLUSION, RUN_STATUS, RUN_COMPLETED = "check_runs", "name", "conclusion", "status", "completed"
 
@@ -346,12 +349,13 @@ def patch_lines(patch: str) -> list[tuple[int, str]] | None:
     return out
 
 
-def added_text(pr: dict, files: list[dict], commits: list[dict]) -> dict:
+def added_text(pr: dict, files: list[dict], commits: list[dict], total: object = None) -> dict:
     """The fact `added_text`: the added lines of each changed file from its patch, with the line numbers of the new
     file; the changed files whose patch the code host does not give, or gives in a form that the collector cannot
-    number; the title and the text of the change request; and the message of each commit. A removed file adds no
-    text, and so does a renamed file with no added and no deleted line. A commit with no identifier or no message
-    is left out."""
+    number; the title and the text of the change request; the message of each commit; and `total`, the count of the
+    commits that the code host names, when it is a whole number. A removed file adds no text, and neither does a file
+    with no patch and no added and no deleted line: a renamed file, an empty new file, or a change of the mode only.
+    A commit with no identifier or no message is left out."""
     lines: list[dict] = []
     not_read: list[str] = []
     for f in files:
@@ -360,7 +364,7 @@ def added_text(pr: dict, files: list[dict], commits: list[dict]) -> dict:
             continue
         found = patch_lines(patch) if isinstance(patch, str) else None
         if found is None:
-            if not (status == STATUS_RENAMED and not f.get(FILE_ADDITIONS) and not f.get(FILE_DELETIONS) and patch is None):
+            if not (patch is None and f.get(FILE_ADDITIONS) == 0 and f.get(FILE_DELETIONS) == 0):
                 not_read.append(name)
             continue
         lines += [{cg.ADDED_PATH: name, cg.ADDED_LINE: number, cg.ADDED_LINE_TEXT: text} for number, text in found]
@@ -370,8 +374,9 @@ def added_text(pr: dict, files: list[dict], commits: list[dict]) -> dict:
         sha, message = c.get(COMMIT_SHA) if isinstance(c, dict) else None, data.get(COMMIT_MESSAGE) if isinstance(data, dict) else None
         if isinstance(sha, str) and sha and isinstance(message, str):
             kept.append({cg.ADDED_COMMIT: sha, cg.ADDED_MESSAGE: message})
+    whole = isinstance(total, int) and not isinstance(total, bool) and total >= 0
     return {cg.ADDED_LINES: lines, cg.ADDED_NOT_READ: not_read, cg.ADDED_TITLE: pr.get(PR_TITLE) or "",
-            cg.ADDED_TEXT: pr.get(PR_BODY) or "", cg.ADDED_COMMITS: kept}
+            cg.ADDED_TEXT: pr.get(PR_BODY) or "", cg.ADDED_COMMITS: kept, **({cg.ADDED_COMMIT_COUNT: total} if whole else {})}
 
 
 def label_names(issue: dict) -> list[str]:
@@ -576,7 +581,8 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
                 head: str | None = None, review_commit: str | None = None,
                 answered: list[str] | None = None, small: bool | None = None, unread: list[str] | None = None,
                 approvals: dict[int, dict] | None = None, tests: dict[str, str] | None = None,
-                drops: list[int] | None = None, person: int | None = None, commits: list[dict] | None = None) -> dict:
+                drops: list[int] | None = None, person: int | None = None, commits: list[dict] | None = None,
+                commit_count: object = None) -> dict:
     """The facts file, from the API data. Numbers that are not issues are left out. The review loop
     facts are written only when the caller named a reviewer workflow: `review` holds the severity line of each
     report, oldest first; the round count and the newest severity come from it; `review_commit` is the line
@@ -595,7 +601,8 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
     `changed_details` is written for each file of the list, and `charter_move` when `charter_move` gives a value. `tests` and `drops` hold what the newest report of the
     code review says on the changed tests and on the dropped findings of an agent; each fact is written only when
     the caller gives it. `commits` holds the commits of the change request as the code host lists them; with them, the
-    fact `added_text` is written, from the files, the title, the text, and the commits. The record never holds it."""
+    fact `added_text` is written, from the files, the title, the text, and the commits, with `commit_count`, the count
+    of the commits that the code host names. The record never holds it."""
     linked = [linked_issue(number, issue, (approvals or {}).get(number))
               for number, issue in issues.items()
               if issue is not None and ISSUE_IS_PR not in issue]
@@ -612,7 +619,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
         cg.FACT_CHANGED_FILES: [f[FILE_NAME] for f in files],
         cg.FACT_CHANGED_DETAILS: changed_details(files),
         **({} if move is None else {cg.FACT_CHARTER_MOVE: move}),
-        **({} if commits is None else {cg.FACT_ADDED_TEXT: added_text(pr, files, commits)}),
+        **({} if commits is None else {cg.FACT_ADDED_TEXT: added_text(pr, files, commits, commit_count)}),
         cg.FACT_REASON: recorded_reason(text),
         cg.FACT_UNRESOLVED_THREADS: unresolved,
         cg.FACT_CHECKS: {name: check_state(result) for name, result in checks.items()},
@@ -742,9 +749,11 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
     if sha and sha != pr[PR_HEAD][HEAD_SHA]:
         compared = github.get(f"/repos/{repo}/compare/{pr[PR_BASE][BASE_REF]}...{sha}")
         files, commits = compared.get(COMPARE_FILES, []), compared.get(COMPARE_COMMITS) or []
+        commit_count = compared.get(COMPARE_TOTAL)
     else:
         files = github.pages(f"/repos/{repo}/pulls/{number}/files")
         commits = github.pages(f"/repos/{repo}/pulls/{number}/commits")
+        commit_count = pr.get(PR_COMMITS)
     text = f"{pr.get(PR_TITLE) or ''}\n{pr.get(PR_BODY) or ''}"
     issues = {k: github.get(f"/repos/{repo}/issues/{k}", optional=True) for k in issue_numbers(text) if k != number}
     unresolved = github.unresolved_threads(owner, name, number)
@@ -776,7 +785,7 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
              for intent in intent_paths(issues)}
     return build_facts(pr, files, issues, unresolved, checks, review, plans, removed_paths(files),
                        code_review, code_commit, commit, review_commit, answered, small, unread, approvals, tests, drops,
-                       person, commits)
+                       person, commits, commit_count)
 
 
 def issue_approval(github: GitHub, repo: str, number: int) -> dict:

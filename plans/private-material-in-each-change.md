@@ -1,6 +1,6 @@
 # Plan: the verdict reads the added text of each change request for private material (#231)
 
-Intent: `intents/private-material-in-each-change.md`, checks 1 to 14 and the manual check 1.
+Intent: `intents/private-material-in-each-change.md`, checks 1 to 17 and the manual check 1.
 The boundary closes the scripts and the tests to a run with no person, so a person builds this here.
 
 ## Steps
@@ -8,14 +8,16 @@ The boundary closes the scripts and the tests to a run with no person, so a pers
 1. `charter/scripts/charter_check.py`: the function `checked_patterns` holds the rules of the three fields once: the
    case of each field, no empty pattern, and no pattern that is the name of the repo. `holds_pattern` checks one line,
    and `fields_hit` gives the fields that one line holds. `pattern_hits`, and so the commands `text` and `all`, read
-   the same function, with the same output as before.
+   the same function. For `text.private_material_patterns`, `holds_pattern` takes the match rule of the leader: a
+   character of a name next to the pattern, at each place of it in the line.
 2. `charter/scripts/charter_facts_github.py`: `patch_lines` numbers the added lines of one patch. `added_text` builds
    the fact from the files, the change request, and the commits. `collect` reads the commits of the change request,
-   or the commits of the comparison for an older commit, and `build_facts` writes `added_text` when it gets them.
+   or the commits of the comparison for an older commit, with the count of the commits that the code host names, and
+   `build_facts` writes `added_text` when it gets them. A file with no patch and no changed line is empty.
 3. `charter/scripts/charter_gate.py`: the fact `added_text` and its form in `load_facts`; `private_hits`,
    `private_closed`, and `gate_private`; the gate in `gate_verdict` after the plan gate; the command `private`; in
-   `merge_decision`, three last conditions: no fact, files not read, and hits that a line `False failure: private`
-   closes. `build_record` does not change: it copies no fact of the added text.
+   `merge_decision`, four last conditions: no fact, files not read, commits not read, and hits that a line
+   `False failure: private` closes. `build_record` does not change: it copies no fact of the added text.
 4. `docs/contract.md`: the command, the row of the gate, the gate in the row `verdict`, the part "The gate of private
    material", and one item in "The merge by the verdict". `docs/product.md`: one sentence in the row Deploy.
    `docs/decisions.md`: the row E33.
@@ -35,7 +37,9 @@ The boundary closes the scripts and the tests to a run with no person, so a pers
 
 ## Tests
 
-`tests/test_private_material_in_each_change.py`: the classes `Patch`, `Collector`, `Gate`, and `Texts`. Each test cites
+`tests/test_private_material_in_each_change.py`: the classes `Patch`, `Collector`, `Gate`, `MatchRule`, `EmptyFiles`,
+`Commits`, and `Texts`. `MatchRule` reads an organization file with other patterns of private material, each built
+from its parts. Each test cites
 the intent and the number of its check. The collector reads a stand-in of the code host, the class `FakeHost` of
 `tests/test_charter_facts_github.py`. The gate and the verdict run on the sample contracts, with the approver `agent`
 for the low tier, as in `tests/test_merge_by_tier.py`. Each sample value is built from its parts when the test runs,
@@ -68,9 +72,17 @@ Older tests that pin a changed text. No assertion becomes weaker:
   each tier. In a tier whose approver is a person, nothing changes.
 - The conditions of the gate in `merge_decision` come last, after each earlier condition, so each earlier reason of a
   person merge stays the first one named.
-- A file with no patch: the code host gives no patch for a binary file or for a large file. The collector cannot tell
-  such a file from another file with no patch, so each counts as not read. A removed file adds no text, and a renamed
-  file with no added and no deleted line holds no new text: neither counts as not read.
+- A file with no patch: the code host gives no patch for a large file, and it counts as not read. A file with no patch
+  and no added and no deleted line holds no new text: a renamed file, an empty new file, or a change of the mode only.
+  It is no file not read, by review round 1. A binary file has such counts too, so under this rule it counts as empty.
+  A removed file adds no text.
+- The match rule of the leader, review round 1: a pattern of `text.private_material_patterns` counts only with a
+  character of a name next to it, before a pattern that starts with `@` and after each other one. Each place of the
+  pattern in a line is tried, so a search next to a real value does not hide it. The rule is in `holds_pattern`, so the
+  contract checks of the documents use it too. The session links and the names of projects count each place, as before.
+- The commits: the code host lists at most 250 commits of a change request or of a comparison. The collector writes the
+  count that the code host names, `commits` of the change request or `total_commits` of the comparison, and the gate
+  compares it with the commits that it read.
 - The workflow `verdict` and its template do not change: the collector already reads the files with their patches, and
   the verdict already runs with the effective contract of the main branch and its organization source. The one more
   read, the list of the commits of the change request, needs no other permission.
@@ -81,4 +93,6 @@ Older tests that pin a changed text. No assertion becomes weaker:
   request with a hit. The first adopter: 16295 added lines, 1 change request with a hit, one added line of a test file,
   in the field of private material. The second adopter: 46953 added lines, 5 change requests with a hit, each one
   added line of an intent under `intents/`, in the field of private material. No change request had a file with no
-  patch. The design does not change for the result: the leader reads the numbers.
+  patch. The design does not change for the result: the leader reads the numbers. Each of the six hits was a check that
+  searches for private material on purpose, and the leader chose the match rule above. With it, the same 30 change
+  requests of each repo give no hit: 0 in this repo, 0 in the first adopter, and 0 in the second adopter.

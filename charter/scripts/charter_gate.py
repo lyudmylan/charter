@@ -117,8 +117,11 @@ FACT_CHARTER_MOVE = "charter_move"
 # their line numbers in the new file, the changed files whose patch the code host does not give, the title, the text
 # of the change request, and the message of each commit. The gate reads it; the record never holds it.
 # {"lines": [{"path": "src/app.py", "line": 12, "text": "..."}], "not_read": ["logo.png"], "title": "...",
-#  "text": "...", "commits": [{"commit": "<sha>", "message": "..."}]}
+#  "text": "...", "commits": [{"commit": "<sha>", "message": "..."}], "commit_count": 1}
+# `commit_count` is optional: the count of the commits that the code host names for the change request.
 FACT_ADDED_TEXT = "added_text"
+ADDED_COMMIT_COUNT = "commit_count"
+COMMITS_LIMIT = 250   # the code host lists at most this many commits of a change request or of a comparison
 ADDED_LINES, ADDED_NOT_READ, ADDED_TITLE, ADDED_TEXT, ADDED_COMMITS = "lines", "not_read", "title", "text", "commits"
 ADDED_PATH, ADDED_LINE, ADDED_LINE_TEXT, ADDED_COMMIT, ADDED_MESSAGE = "path", "line", "text", "commit", "message"
 SHORT_COMMIT = 7     # the characters of a commit that a line of the gate `private` names
@@ -405,6 +408,8 @@ MSG = {
     "private_place_text": "the text of the change request",
     "private_place_commit": "the message of the commit {commit}",
     "private_not_read": "{path}: not read, the code host gives no patch of this file",
+    "private_commits_not_read": ("{count} commits of the change request not read: the code host names {total} commits "
+                                 "and lists at most {limit}"),
     "private_ok": ("no added text matches a text pattern of the contract: {lines} added lines, the title, the text of "
                    "the change request, and {commits} commit messages"),
     "private_no_patterns": "the contract holds no text pattern, so this gate checks nothing",
@@ -414,6 +419,7 @@ MSG = {
                               "above; a person merges"),
     "merge_private_no_fact": "the facts hold no added text, so the gate of private material read nothing",
     "merge_private_not_read": "the gate of private material did not read {count} changed files: the code host gives no patch of them",
+    "merge_private_commits": "the gate of private material did not read {count} commits of the change request",
     "merge_private_closed": "a line `False failure: private` closes {count} hits of the gate of private material, and a person reads them",
     "plan_intents_only": "not needed, the change is the Plan phase (only files under {dir})",
     "plan_move": ("not needed, the change request moves the repo to another version of Charter: only the workflows of "
@@ -587,7 +593,10 @@ def _is_added_text(value: object) -> bool:
             and isinstance(value.get(ADDED_NOT_READ), list) and all(text(p) for p in value[ADDED_NOT_READ])
             and text(value.get(ADDED_TITLE)) and text(value.get(ADDED_TEXT))
             and isinstance(value.get(ADDED_COMMITS), list)
-            and all(table(c, {ADDED_COMMIT: text, ADDED_MESSAGE: text}) for c in value[ADDED_COMMITS]))
+            and all(table(c, {ADDED_COMMIT: text, ADDED_MESSAGE: text}) for c in value[ADDED_COMMITS])
+            and (ADDED_COMMIT_COUNT not in value or (isinstance(value[ADDED_COMMIT_COUNT], int)
+                                                     and not isinstance(value[ADDED_COMMIT_COUNT], bool)
+                                                     and value[ADDED_COMMIT_COUNT] >= 0)))
 
 
 def _is_intent(value: object) -> bool:
@@ -804,6 +813,14 @@ def private_hits(facts: dict, e: cc.Effective) -> tuple[list[str], list[str]] | 
     return hits, list(dict.fromkeys(added[ADDED_NOT_READ]))
 
 
+def commits_not_read(facts: dict) -> int:
+    """The count of the commits of the change request that the collector did not read: the count that the code host
+    names, less the commits in the facts. 0 with no such count, or with no fact of the added text."""
+    added = facts.get(FACT_ADDED_TEXT) or {}
+    total = added.get(ADDED_COMMIT_COUNT)
+    return max(0, total - len(added.get(ADDED_COMMITS) or [])) if isinstance(total, int) else 0
+
+
 def private_closed(facts: dict) -> bool:
     """Whether a line `False failure: private: <reason>` of the change request closes the hits of the gate `private`."""
     return any(f.get(JSON_KEY_GATE, "").lower() == CMD_PRIVATE for f in facts.get(FACT_FALSE_FAILURES, []))
@@ -821,6 +838,10 @@ def gate_private(facts: dict, e: cc.Effective) -> GateResult:
         return GateResult(CMD_PRIVATE, True, [msg("private_no_fact")])
     hits, not_read = found
     notes = [msg("private_not_read", path=path) for path in not_read]
+    missing = commits_not_read(facts)
+    if missing:
+        notes.append(msg("private_commits_not_read", count=missing, total=facts[FACT_ADDED_TEXT][ADDED_COMMIT_COUNT],
+                         limit=COMMITS_LIMIT))
     if not hits:
         added = facts[FACT_ADDED_TEXT]
         return GateResult(CMD_PRIVATE, True, [msg("private_ok", lines=len(added[ADDED_LINES]),
@@ -1430,6 +1451,8 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
             return person("merge_private_no_fact")
         if found[1]:
             return person("merge_private_not_read", count=len(found[1]))
+        if commits_not_read(facts):
+            return person("merge_private_commits", count=commits_not_read(facts))
         if found[0] and private_closed(facts):
             return person("merge_private_closed", count=len(found[0]))
     return True, msg("merge_verdict", approver=approver, head=head)

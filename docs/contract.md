@@ -195,6 +195,15 @@ letters as each field says, and no hit for a pattern that is the name of the rep
 - the title and the text of the change request;
 - the message of each commit of the change request.
 
+A pattern of `text.private_material_patterns` counts only with a character of a name next to it, in the gate and
+in the contract checks alike (version 0.3.61). A pattern that starts with `@` is a hit only when a character of
+`[A-Za-z0-9._%+-]` stands right before it; each other pattern of that field is a hit only when a letter or a digit
+stands right after it. Each place of the pattern in a line counts, so a line with one search and one real value is a
+hit, and the case rules of the field stay. A real home folder, token, or mail address always goes on with a name; a
+check that searches for private material on purpose has `|` or `[` there. In a measurement on the last 30 merged
+change requests of this repo and of two adopters, each of the six hits of the plain rule was such a search. The
+session links and the names of projects count each place of their patterns, as before.
+
 A hit fails the gate, and the verdict is not ready. Each line of the gate names the place and the field, never the text
 of the line, the value, or the pattern. A place is `<path>:<line>`, the title, the text of the change request, or the
 message of the commit <first seven characters>:
@@ -210,8 +219,12 @@ writer of the text can write such a line, so a person merges such a change reque
 
 A changed file whose patch the code host does not give, such as a large or a binary file, is named in one line as not
 read. The gate does not fail for it, and in a tier whose approver is `agent` a person merges, with a reason that names
-the count of such files. The collector writes the fact `added_text`: the added lines with their paths and numbers, the
-files not read, the title, the text, and the commits with their messages. With no such fact, from an older collector,
+the count of such files. A file with no patch and no added and no deleted line, such as an empty new file, a change
+of the mode only, or a renamed file, holds no new text and is no file not read. The code host lists at most 250
+commits of a change request. When the collector read fewer commits than the count that the code host names, the gate
+names the count of the commits not read in one line, and in a tier whose approver is `agent` a person merges. The
+collector writes the fact `added_text`: the added lines with their paths and numbers, the files not read, the title,
+the text, the commits with their messages, and `commit_count`, the count of the commits that the code host names. With no such fact, from an older collector,
 the gate passes with one line that says so, and in a tier whose approver is `agent` a person merges. A contract with no
 text pattern makes the gate check nothing. The record of the verdict holds none of this text: its field `gates` holds
 the lines of the gate, which name places and fields only.
@@ -1227,9 +1240,9 @@ not hold, and a person merges:
   code is closed on the head commit, and it names no changed file that the reviewer did not read;
 - when the change holds a file under `plans/`: the newest report of the intent reviewer is below
   `review.threshold` and names the head commit. In such a tier, this review is the acceptance of the plan;
-- the gate of private material read the added text, read the patch of each changed file, and found no hit that a line
-  `False failure: private` closes. Facts with no added text, a file whose patch the code host does not give, and such a
-  line give the merge to a person (version 0.3.61);
+- the gate of private material read the added text, read the patch of each changed file and each commit, and found no
+  hit that a line `False failure: private` closes. Facts with no added text, a file whose patch the code host does not
+  give, a commit not read, and such a line give the merge to a person (version 0.3.61);
 - for the change request of a run: the factory cannot start the answer on the small points now. While it can,
   each other condition holds and the verdict still does not merge: its line says that the answer on the small
   points of the reviewers comes first, and no person is named. That answer gives a new commit, and the

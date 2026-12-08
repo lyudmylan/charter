@@ -21,12 +21,19 @@ code host blocks many known forms of a token in a public repo. It does not block
 
 - The facts collector writes one fact, `added_text`: the added lines of each changed file, from the patch that the
   code host gives, each with its path and its line number in the new file; the changed files whose patch the code host
-  does not give; the title and the text of the change request; and the identifier and the message of each commit. A
-  removed file, and a renamed file with no changed line, add no text.
+  does not give; the title and the text of the change request; the identifier and the message of each commit; and the
+  count of the commits that the code host names. A removed file adds no text, and neither does a file with no patch and
+  no added and no deleted line: a renamed file, an empty new file, or a change of the mode only.
 - The gate `private` of the verdict, and the command `private` of the gates, check this text against the three fields
   `text.private_material_patterns`, `text.session_link_patterns`, and `text.project_name_patterns` of the effective
   contract, with the rules of the command `text`: the case of the letters as each field says, and no hit for the name
   of the repo itself. The checker holds these rules in one place, and both read them there.
+- A pattern of `text.private_material_patterns` counts only with a character of a name next to it, in the gate and in
+  the contract checks of the documents alike: a pattern that starts with `@` only when a character of
+  `[A-Za-z0-9._%+-]` stands right before it, each other pattern only when a letter or a digit stands right after it.
+  Each place of the pattern in a line counts, and the case rules of the field stay. The session links and the names of
+  projects keep their rules. The leader decided this on 2026-12-08 after the measurement: each of its six hits was a
+  check that searches for private material on purpose.
 - A hit fails the gate. Each line names the place, `<path>:<line>`, `the title`, `the text of the change request`, or
   `the message of the commit <first seven characters>`, and the field. No line holds the text of the line, the value,
   or the pattern.
@@ -35,6 +42,8 @@ code host blocks many known forms of a token in a public repo. It does not block
   each tier.
 - A changed file whose patch the code host does not give is named in one line as not read. The gate does not fail for
   it, and in a tier whose approver is `agent` a person merges, with a reason that names the count of such files.
+- When the collector read fewer commits than the count that the code host names, which lists at most 250, the gate
+  names the count of the commits not read in one line, and in a tier whose approver is `agent` a person merges.
 - With no fact `added_text`, from an older collector, the gate passes with one line that says so, and in a tier whose
   approver is `agent` a person merges.
 - The record that the verdict writes and posts holds no added line, no title, no text, and no commit message.
@@ -99,6 +108,16 @@ Each check proves one sentence of the goal or of the scope.
     with no such added line it passes, in the steps "the gate of private material, a hit", "the gate of private
     material, a false failure of the leader", and "the gate of private material, no hit".
     command: `python3 tests/product.py`
+15. A pattern of private material counts only with a character of a name next to it: a `grep` alternation and a
+    regular expression with a character class, for a home folder, a token, a key, and a mail domain, are no hits; a
+    real home folder, a token with its letters, a key, and a mail address with a name are hits; a line with a search
+    and a real value is a hit. The check of the documents follows the same rule, and the other fields keep theirs.
+    test: `tests/test_private_material_in_each_change.py::MatchRule.test_a_search_is_no_hit_and_a_value_is_one`
+16. An empty new file and a change of the mode only add no text and are no files not read.
+    test: `tests/test_private_material_in_each_change.py::EmptyFiles.test_an_empty_file_and_a_change_of_the_mode_are_empty`
+17. With fewer commits read than the count that the code host names, the gate names the count of the commits not read,
+    and in a tier whose approver is `agent` a person merges.
+    test: `tests/test_private_material_in_each_change.py::Commits.test_fewer_commits_read_than_the_count`
 
 ## Manual checks
 

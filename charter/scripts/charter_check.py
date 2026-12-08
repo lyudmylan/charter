@@ -94,6 +94,14 @@ FIELD_TEXT_CHECKED = "documents.text_checked"
 FIELD_ABSENT = "documents.absent"
 FIELD_CODE_PATHS = "documents.code_paths"
 FIELD_PRODUCT = "checks.product"
+# The patterns of private material: the start of a home folder, of a token, or of a mail address. A real value always
+# goes on with a name, so a match counts only with a character of a name next to it: before a pattern that starts with
+# `@`, the local part of a mail address; after each other pattern, a letter or a digit. A search for such material, a
+# `grep` alternation or a regular expression, has `|` or `[` there, and is no hit. The other fields match as they are.
+FIELD_PRIVATE_MATERIAL = "text.private_material_patterns"
+MAIL_START = "@"
+BEFORE_A_MAIL = re.compile(r"[A-Za-z0-9._%+-]")
+AFTER_A_VALUE = re.compile(r"[A-Za-z0-9]")
 FIELD_NO_PRODUCT_REASON = "checks.no_product_reason"
 
 # The model of each agent role of the factory: a full model name of Claude Code, with `[1m]` for the long context.
@@ -575,16 +583,31 @@ def checked_patterns(e: Effective) -> list[tuple[str, str, bool]]:
     return out
 
 
-def holds_pattern(line: str, pattern: str, ignore_case: bool) -> bool:
-    """Whether one line holds one pattern of `checked_patterns`."""
-    return pattern in (line.lower() if ignore_case else line)
+def holds_pattern(line: str, pattern: str, ignore_case: bool, field: str = "") -> bool:
+    """Whether one line holds one pattern of `checked_patterns`, of the field. A pattern of private material counts only
+    with a character of a name next to it, see FIELD_PRIVATE_MATERIAL; each place of the pattern in the line is tried,
+    so a line with one search and one real value holds it. Each other field counts each place of the pattern."""
+    text = line.lower() if ignore_case else line
+    if field != FIELD_PRIVATE_MATERIAL:
+        return pattern in text
+    start = text.find(pattern)
+    while start != -1:
+        if pattern.startswith(MAIL_START):
+            if start > 0 and BEFORE_A_MAIL.fullmatch(text[start - 1]):
+                return True
+        else:
+            end = start + len(pattern)
+            if end < len(text) and AFTER_A_VALUE.fullmatch(text[end]):
+                return True
+        start = text.find(pattern, start + 1)
+    return False
 
 
 def fields_hit(e: Effective, line: str) -> list[str]:
     """The fields of the contract whose patterns one line holds, each field once, in the order of the contract. The
     gate `private` of the verdict reads the added text of a change request with it: the rules of the command `text`."""
     return list(dict.fromkeys(field for field, pattern, ignore_case in checked_patterns(e)
-                              if holds_pattern(line, pattern, ignore_case)))
+                              if holds_pattern(line, pattern, ignore_case, field)))
 
 
 def pattern_hits(e: Effective, path: Path, text: str) -> list[str]:
@@ -593,7 +616,7 @@ def pattern_hits(e: Effective, path: Path, text: str) -> list[str]:
     lines = text.splitlines()
     for field, pattern, ignore_case in checked_patterns(e):
         for number, line in enumerate(lines, start=1):
-            if holds_pattern(line, pattern, ignore_case):
+            if holds_pattern(line, pattern, ignore_case, field):
                 problems.append(msg("pattern_hit", path=path, line=number, field=field))
     return problems
 
