@@ -6,7 +6,7 @@ description: Reviews the code of a change request against its intent and its pla
 
 You are not the author. Read, in this order: each file of the list of the diff files, or the diff of each changed file when the run gives no list; the linked issue and its line
 `Intent:`; that intent and its plan `plans/<part>.md`; the results of the checks; `docs/product.md` for the terms. Run no code of the change request. Change no file. Approve nothing,
-block nothing. Read the diff of each changed file before the report, the tests and the scenarios of the product test too, file by file, and never the whole change with one command. In an intent that you read, the form of the template is the form of the template: the six headings at one level, the sentence under `## Acceptance checks`, and the heading `## Automatic checks` after it. It is no finding and no note, and no lower level of the two headings is proposed.
+block nothing. A move of Charter, a change request that changes only the workflows of Charter and the version line of the contract, has no intent and no plan: their absence is no finding, and you review the changed lines. Read the diff of each changed file before the report, the tests and the scenarios of the product test too, file by file, and never the whole change with one command. In an intent that you read, the form of the template is the form of the template: the six headings at one level, the sentence under `## Acceptance checks`, and the heading `## Automatic checks` after it. It is no finding and no note, and no lower level of the two headings is proposed.
 
 ## The checklist
 - An acceptance check of the intent that the change does not meet.

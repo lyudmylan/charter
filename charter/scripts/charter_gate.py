@@ -105,6 +105,10 @@ FACT_RUN = "run"                                   # optional: {"commit": "...",
 FACT_CODE_REVIEW_UNREAD = "code_review_unread"     # optional: [path], the changed files that the newest report of the code review did not read
 # optional: [{"path": "tests/x.py", "status": "modified", "previous_path": null, "deleted_lines": 0}], one for each changed file
 FACT_CHANGED_DETAILS = "changed_details"
+# optional: true when the change request moves the repo to another version of Charter and holds nothing else: only
+# the workflows of Charter and the version line of the contract change. The collector writes it only when it could
+# read the change of the contract; with no fact, the change request is no move.
+FACT_CHARTER_MOVE = "charter_move"
 # FACT_APPROVALS is optional and not checked in this version: the merge by the approver is the approval.
 ISSUE_NUMBER, ISSUE_STATE = "number", "state"
 # Optional keys of a linked issue: the names of its labels, whether it holds an approval of a milestone by the account
@@ -384,6 +388,8 @@ MSG = {
     "run_seconds": "{value:.0f} s",
     "run_dollars": "{value:.2f} USD",
     "plan_intents_only": "not needed, the change is the Plan phase (only files under {dir})",
+    "plan_move": ("not needed, the change request moves the repo to another version of Charter: only the workflows of "
+                  "Charter and the version line of the contract change"),
     "plan_no_intent": "no linked issue names an intent (a line `Intent: {dir}<part>{suffix}` in the issue)",
     "plan_missing": "`{plan}` is missing. A plan at the old place, `{old}`, counts too.",
     "plan_ok": "{plan} exists",
@@ -503,6 +509,8 @@ def load_facts(path: Path) -> dict:
     answered = facts.get(FACT_ANSWERED, [])
     if not (isinstance(answered, list) and all(isinstance(c, str) for c in answered)):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_ANSWERED, path=path))
+    if not isinstance(facts.get(FACT_CHARTER_MOVE, False), bool):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_CHARTER_MOVE, path=path))
     if not isinstance(facts.get(FACT_SMALL_POINTS, False), bool):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_SMALL_POINTS, path=path))
     points = facts.get(FACT_PERSON_POINTS, 0)
@@ -1369,9 +1377,12 @@ def gate_plan(facts: dict, e: cc.Effective) -> GateResult | None:
     """The plan of the work item exists before the code. None when the contract does not set the flag. A
     change of intents alone is the Plan phase and needs no plan. An intent that the change request removes or
     renames away needs no plan (#71); an intent that it does not touch still does, so a wrong path in an issue
-    still fails. It checks the result, not the order of commits."""
+    still fails. A move of Charter, the fact `charter_move`, is a change of the tool and no work item: it needs no
+    intent and no plan. It checks the result, not the order of commits."""
     if not e.values.get(FIELD_PLAN_BEFORE_CODE):
         return None
+    if facts.get(FACT_CHARTER_MOVE) is True:
+        return GateResult(CMD_PLAN, True, [msg("plan_move")])
     changed = facts[FACT_CHANGED_FILES]
     if changed and all(f.startswith(INTENTS_DIR) for f in changed):
         return GateResult(CMD_PLAN, True, [msg("plan_intents_only", dir=INTENTS_DIR)])

@@ -113,7 +113,7 @@ python3 charter/scripts/charter_gate.py verdict   --facts facts.json --contract 
 | `documents` | No file under `documents.code_paths` changed; or a document in `documents.necessary` changed; or the change request records a reason. |
 | `quality` | Each command in `checks.quality` exits with 0. |
 | `product` | Each command in `checks.product` exits with 0; or the contract names no command and a reason in `checks.no_product_reason`. |
-| `verdict` | `link` and `documents` pass, all reported checks passed, no review thread is unresolved, a tier matches the changed files, and, when the contract sets `build.plan_before_code`, the plan of each intent that a linked issue names exists at the head commit (a change of intents alone needs no plan; an intent that the change request removes or renames away needs no plan). The first line of the output is `ready`, `not ready`, or `waits for: <names>`, by the section "The verdict that waits"; the reasons follow. The verdict names the tier and who merges, and prints one line `merge: ...`: the verdict merges, or a person merges and why. |
+| `verdict` | `link` and `documents` pass, all reported checks passed, no review thread is unresolved, a tier matches the changed files, and, when the contract sets `build.plan_before_code`, the plan of each intent that a linked issue names exists at the head commit (a change of intents alone needs no plan; an intent that the change request removes or renames away needs no plan; a move of Charter needs no intent and no plan, see the paragraph on a move of Charter below). The first line of the output is `ready`, `not ready`, or `waits for: <names>`, by the section "The verdict that waits"; the reasons follow. The verdict names the tier and who merges, and prints one line `merge: ...`: the verdict merges, or a person merges and why. |
 
 The facts file:
 
@@ -159,6 +159,26 @@ an older collector, with none of them, is read as before.
 The plan lives in `plans/`, outside `intents/` (decision D18): a change request with code and its plan
 takes the tier of its code, because the high tier holds `intents/**` and not `plans/**`. A repo moves each
 plan with `git mv intents/<part>.plan.md plans/<part>.md`. A plan at the old place stays in the high tier.
+
+A move of Charter is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no
+milestone (version 0.3.60). The collector writes the fact `charter_move`. It is true when at least one file
+changed, each changed file is `charter.toml`, modified, or a workflow file that the setup step writes, modified or
+added, and the patch of `charter.toml` that the code host gives holds one removed line and one added line, each a
+version line `version = "<numbers with points>"` of the table `[charter]`. The table of a line is the last table
+header above it in its part of the patch. It is false for a renamed or removed file, for another changed file, for
+another changed line of the contract, and for a change with no change of `charter.toml`. When the code host gives
+no patch of `charter.toml`, or the patch shows no table header above the changed line, the collector writes no
+fact, and the change request is no move. For a move, the plan gate passes with one line:
+
+```
+plan: not needed, the change request moves the repo to another version of Charter: only the workflows of Charter and the version line of the contract change
+```
+
+The gate `link` still asks for a linked open issue. The tiers and who merges do not change: the workflows and the
+contract are in the high tier, so the leader merges a move. The intent reviewer and its question 9 do not change,
+and a move starts no intent reviewer, because it changes no file under `intents/` or `plans/`. The verdict of a repo
+runs with the scripts of the version that the contract of its main branch names. So the first move of a repo to
+0.3.60 still needs an intent and a plan, and each later move needs none.
 
 Three rules of the gates:
 
@@ -1398,6 +1418,11 @@ charter-update [--target DIR] [--check] [--old-templates DIR]
 - A field that the old version does not know goes into the contract in a change request after the update.
   The verdict of the update runs with the scripts of the old version, and they refuse a field that they do
   not know. The command says so in one line.
+- After a move to another version, the command prints one more line. When it changed only workflows, the line
+  says that the change is a move of Charter: a change request that holds only the workflows and the version line
+  of the contract needs no intent and no plan, and its issue stays in no milestone. When it also changed a
+  template of an intent or of a plan, the line names the file and says that the change is no move of Charter, so
+  its change request needs an intent and a plan (version 0.3.60).
 - `--check` prints the same lines and writes no file.
 - `--old-templates DIR` gives the folder `charter/templates` of the old version, and the command fetches
   nothing. It serves a computer with no network, and the tests. The schema of the old version is read next

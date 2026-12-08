@@ -7,7 +7,9 @@ A file that holds no content of the repo, such as a workflow or a template of an
 this version; the block of the toolchain of the repo stays. The command compares each such file with the
 text of the version that the contract names: a file that the repo changed by hand is written too, and its
 lines are printed, so that no change is lost without notice. A file that holds content of the repo is not
-changed: in the contract only the version line moves. The command names each field that the contract
+changed: in the contract only the version line moves. After a move to another version it says whether the change
+is a move of Charter, which needs no intent and no plan when the change request holds only the workflows and the
+version line. The command names each field that the contract
 template of this version adds, each optional field that the schema of this version adds, with its note, and
 each paragraph of the rules template of this version that the old one does not hold, with its text. The
 schema of the old version is read next to its templates, in `../schema/contract.toml`. The result is a change of the working folder like any other: a person or an agent
@@ -64,6 +66,11 @@ MSG = {
     "nothing": "nothing to change: the repo is at Charter {new}",
     "check": "check only: no file was written",
     "next": "Next: run `charter-check all {contract}`, then open a change request. The workflows are in the high risk tier.",
+    "move": ("This change is a move of Charter, a change of the tool and no work item: when the change request holds only the "
+             "workflows under {workflows} and the version line of {contract}, it needs no intent and no plan, and its issue "
+             "stays in no milestone. A change of any other file or line makes it a work item with the full rules."),
+    "no_move": ("This change also changes a file that is no workflow of Charter, {paths}, so it is no move of Charter: "
+                "its change request needs an intent and a plan, as a work item does."),
 }
 
 
@@ -171,9 +178,9 @@ def words(paragraph: list[str]) -> str:
     return " ".join(" ".join(paragraph).split())
 
 
-def generated(target: Path, new: Path, old: Path | None, old_version: str, write: bool, out) -> bool:
-    """Writes each generated file of this version. Returns True when a file changed."""
-    changed = False
+def generated(target: Path, new: Path, old: Path | None, old_version: str, write: bool, out) -> list[str]:
+    """Writes each generated file of this version. Returns the paths of the files that changed."""
+    changed: list[str] = []
     tests = target / GENERATED[cs.TOOLCHAIN_TEMPLATE]
     shared = cs.toolchain_of(tests.read_text()) if tests.is_file() else ""
     for name, written in GENERATED.items():
@@ -186,7 +193,7 @@ def generated(target: Path, new: Path, old: Path | None, old_version: str, write
         if here == text:
             print(msg("same", path=written), file=out)
             continue
-        changed = True
+        changed.append(written)
         if here is None:
             print(msg("written", path=written), file=out)
         else:
@@ -279,7 +286,8 @@ def update(target: Path, new: Path, version: str, old_dir: Path | None, address:
             old, reason = None, f"no folder: {old}"
         if old is None:
             print(msg("no_old", old=old_version, reason=reason), file=out)
-        changed = generated(target, new, old, old_version, write, out)
+        written = generated(target, new, old, old_version, write, out)
+        changed = bool(written)
         additions(target, new, old, old_version, contract, out)
     if old_version == version:
         print(msg("same_version", new=version), file=out)
@@ -292,6 +300,10 @@ def update(target: Path, new: Path, version: str, old_dir: Path | None, address:
         print(msg("nothing", new=version), file=out)
         return cc.PASS
     print(msg("next", contract=cs.CONTRACT_FILE) if write else msg("check"), file=out)
+    if write and old_version != version:
+        others = [path for path in written if not path.startswith(cs.WORKFLOWS + "/")]
+        print(msg("no_move", paths=", ".join(others)) if others else
+              msg("move", workflows=cs.WORKFLOWS, contract=cs.CONTRACT_FILE), file=out)
     return cc.PASS
 
 

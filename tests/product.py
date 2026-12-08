@@ -37,6 +37,9 @@ FACTS = {
     "intents": [{"path": "intents/app.md", "plan": True, "removed": False}],
 }
 SOURCE = ["--source", str(ORG)]
+# The line of the plan gate for a move of Charter: only the workflows of Charter and the version line of the contract change.
+MOVE_LINE = ("plan: not needed, the change request moves the repo to another version of Charter: only the workflows of "
+             "Charter and the version line of the contract change")
 # The change request of a run, with an open finding of the reviewer of the code on its head commit.
 HEAD = "a" * 40
 ANSWER_FACTS = {
@@ -218,6 +221,8 @@ def steps(repo: Path, work: Path) -> bool:
     if not answer_at_the_limit(repo, work):
         return False
     if not person_points(repo, work):
+        return False
+    if not charter_move(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
     if not step("the merge tries again, the workflow of a new repo", file(repo / ".github/workflows/verdict.yml"), 0,
@@ -678,6 +683,30 @@ def person_points(repo: Path, work: Path) -> bool:
         "not ready", "answer: the newest answer of the agent gave findings to a person, 1 in all, and the factory starts no answer: "
         "a person decides, and can start one more answer of the agent, with a start of the workflow `run` by hand for this change "
         "request")
+
+
+def charter_move(repo: Path, work: Path) -> bool:
+    """The scenario "a move of Charter": the facts of a change request that changes two workflow files of Charter and
+    only the version line of the contract, as the collector writes them with the fact `charter_move`. The plan gate
+    passes with the line of a move, with no linked issue that names an intent, and the leader still merges: the workflows
+    and the contract are in the high tier. With one more changed line of the contract, or one more changed file, the
+    collector writes `charter_move` false, and the plan gate fails as before."""
+    facts = work / "move.json"
+    workflows = [".github/workflows/verdict.yml", ".github/workflows/run.yml"]
+    move = {**FACTS, "changed_files": [*workflows, CONTRACT], "intents": [], "charter_move": True}
+    verdict = ["verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE]
+    facts.write_text(json.dumps(move))
+    if not step("a move of Charter, the plan gate passes", command("charter-gate", *verdict, cwd=repo), 0, "ready\n",
+                MOVE_LINE, "tier high: review deep, the leader merges", "merge: a person merges",
+                absent=("not ready", "no linked issue names an intent")):
+        return False
+    facts.write_text(json.dumps({**move, "charter_move": False}))
+    if not step("a move of Charter, one more line of the contract", command("charter-gate", *verdict, cwd=repo), 1,
+                "not ready", "plan: no linked issue names an intent", absent=(MOVE_LINE,)):
+        return False
+    facts.write_text(json.dumps({**move, "changed_files": [*move["changed_files"], APP], "charter_move": False}))
+    return step("a move of Charter, one more file", command("charter-gate", *verdict, cwd=repo), 1,
+                "not ready", "plan: no linked issue names an intent", absent=(MOVE_LINE,))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
