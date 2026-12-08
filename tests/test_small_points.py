@@ -574,7 +574,7 @@ class Texts(unittest.TestCase):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())
                 self.assertIn("After the loop, each small point, a finding below the threshold or a note, is corrected, dropped with a "
-                              "reason, or moved to the issue of the small points of the milestone, one time.", text)
+                              "reason, or moved to the issue of the small points of the milestone, one time", text)
                 self.assertIn("[review.threshold] [limits.review_loop]", text)
         self.assertIn("With `done`, `small`, and `collect` of `charter/scripts/charter_milestone.py`", (ROOT / "README.md").read_text())
         versions = [json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]

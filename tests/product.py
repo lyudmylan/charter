@@ -217,6 +217,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not answer_at_the_limit(repo, work):
         return False
+    if not person_points(repo, work):
+        return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
     if not step("the merge tries again, the workflow of a new repo", file(repo / ".github/workflows/verdict.yml"), 0,
                 '          until gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --merge --match-head-commit "$PR_SHA"; do\n',
@@ -348,8 +350,9 @@ def done_line(repo: Path, work: Path) -> bool:
     lines.write_text(json.dumps(DONE_LINES))
     if not step("done line, the answers of code", command("charter-review", "before", "--base", "main", "--done", str(lines),
                                                           cwd=repo), 0,
-                f'### {DONE_INTENT}\n', '- Q9: the "done" line of #1, approved by alice on 2026-11-29: "A user sees the list".',
-                "- Code found no fault for Q3:", "This line is no answer.", absent=("- Q3:",)):
+                f'### {DONE_INTENT}\n',
+                '- Code gives the line for Q9: the "done" line of #1, approved by alice on 2026-11-29: "A user sees the list".',
+                "- Code found no fault for Q3:", "This line is no answer.", absent=("- Q3:", "- Q9:")):
         return False
     review = work / "done-review.md"
     head = "<!-- charter-intent-review -->\nCommit: " + HEAD + f"\n\n## Answers\n\n### {DONE_INTENT}\n"
@@ -651,6 +654,30 @@ def answer_at_the_limit(repo: Path, work: Path) -> bool:
     facts.write_text(json.dumps({**at_limit, "code_review_reports": ["medium", "medium", "low"]}))
     return step("the answer at the limit, no answer on the small points", command("charter-gate", *decision, cwd=repo), 0,
                 "start=false", "no answer: the reviewer of the code is at round 3 of 3: a person decides", absent=("start=true",))
+
+
+def person_points(repo: Path, work: Path) -> bool:
+    """The scenario "a finding for a person stops the factory": the newest answer of the agent on the change request of
+    a run gave one finding to a person, and the reviewer of the code is still open at round 2 of 3, under a contract
+    whose factory starts the answers. The decision by the factory starts no answer and says that a person decides; a
+    start by a person starts one; the verdict prints the line for the leader."""
+    contract, facts = work / "factory.toml", work / "person-points.json"
+    contract.write_text((repo / CONTRACT).read_text() + '\n[run]\nanswer_start = "factory"\n')
+    facts.write_text(json.dumps({**ANSWER_FACTS, "code_review_reports": ["medium", "medium"], "answered_commits": ["c" * 40],
+                                 "person_points": 1}))
+    decision = ["answer", "--facts", str(facts), "--contract", str(contract), *SOURCE]
+    if not step("a finding for a person, the factory starts no answer", command("charter-gate", *decision, "--by", "factory", cwd=repo),
+                0, "start=false", "reason=no answer: the newest answer of the agent gave findings to a person, 1 in all: a person decides",
+                absent=("start=true",)):
+        return False
+    if not step("a finding for a person, a person starts an answer", command("charter-gate", *decision, "--by", "person", cwd=repo),
+                0, "start=true", "small=false", "round=2", absent=("start=false",)):
+        return False
+    return step("a finding for a person, the verdict", command(
+        "charter-gate", "verdict", "--facts", str(facts), "--contract", str(contract), *SOURCE, cwd=repo), 1,
+        "not ready", "answer: the newest answer of the agent gave findings to a person, 1 in all, and the factory starts no answer: "
+        "a person decides, and can start one more answer of the agent, with a start of the workflow `run` by hand for this change "
+        "request")
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:

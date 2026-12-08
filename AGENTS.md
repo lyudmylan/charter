@@ -46,7 +46,7 @@ When a file under a declared code path changes, `docs/product.md` changes too, o
 has one line in this exact form: `No document change: <reason>`. [documents.code_paths]
 A false failure of a gate: `False failure: <gate>: <reason>`. A finding of the intent reviewer that the
 author drops: `Dropped finding: <reason>`. One that the leader marks as wrong: `False finding: <reason>`. [checks.quality]
-A choice of the architecture and its reason go into `docs/architecture.md`, in the row of the part. No
+A choice of the architecture and its reason go into `docs/decisions.md`, in a row of its group. No
 separate file holds one decision; a choice that must always hold becomes a check. [documents.absent]
 
 ## Text of commits, change requests, and issues
@@ -66,7 +66,8 @@ finding, with the severity of the list, and each other thing is a note. A findin
 (medium) or above keeps the author-reviewer loop open; below it, or at the limit, the loop ends and a
 person decides. The author side is the skill `review-loop`.
 After the loop, each small point, a finding below the threshold or a note, is corrected, dropped with a
-reason, or moved to the issue of the small points of the milestone, one time.
+reason, or moved to the issue of the small points of the milestone, one time; in a planned run, a point that
+only a change of its intent corrects is left on the intent, `Left on the intent:`.
 One question checks the intent against the "done" line of its work item. An intent with no open finding at
 the end of the loop needs no read by the leader. [review.threshold] [limits.review_loop]
 The reviewer of the code, the workflow `review-code`, reviews each change of a file outside `intents/` and

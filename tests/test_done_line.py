@@ -143,14 +143,19 @@ class Before(Repo):
         code, out = self.command("before", "--base", "origin/main", "--done", str(lines))
         self.assertEqual(code, 0, out)
         self.assertIn('### intents/approved.md\n- Code found no fault for Q3: each automatic check names a test or a command. The intent has no plan', out)
-        self.assertIn(f'- Q9: the "done" line of #7, approved by {PERSON} on 2026-11-29: "{APPROVED}". Answer Q9 for this intent.\n', out)
-        self.assertIn(f'- Q9: the leader did not approve a "done" line of #8; its title of today is "{TITLE}". Answer Q9 for this intent.\n', out)
+        self.assertIn(f'- Code gives the line for Q9: the "done" line of #7, approved by {PERSON} on 2026-11-29: "{APPROVED}". This line '
+                      'is no answer. Answer Q9 for this intent in a line of your own.\n', out)
+        self.assertIn(f'- Code gives the line for Q9: the leader did not approve a "done" line of #8; its title of today is "{TITLE}". '
+                      'This line is no answer. Answer Q9 for this intent in a line of your own.\n', out)
         self.assertIn('### intents/none.md\n- Code found no fault for Q3: each automatic check', out)
-        self.assertIn('- Q9: no linked issue names this intent, so it has no "done" line. You give no answer to Q9.\n', out)
+        self.assertIn('- Code gives no line for Q9: no linked issue names this intent, so it has no "done" line. This line is no answer. '
+                      'You give no answer to Q9.\n', out)
         # Two linked issues name one intent: the first one with an approved line counts.
         self.assertIn(f'### intents/later.md\n- Code found no fault for Q3: each automatic check', out)
-        self.assertIn(f'- Q9: the "done" line of #9, approved by {PERSON} on 2026-11-29: "A later line". Answer Q9 for this intent.\n', out)
-        self.assertEqual(out.count("- Q9:"), 4)
+        self.assertIn(f'- Code gives the line for Q9: the "done" line of #9, approved by {PERSON} on 2026-11-29: "A later line". This '
+                      'line is no answer. Answer Q9 for this intent in a line of your own.\n', out)
+        self.assertEqual((out.count("- Code gives the line for Q9:"), out.count("- Code gives no line for Q9:")), (3, 1))
+        self.assertEqual(out.count("- Q9:"), 0)
         code, out = self.command("before", "--base", "origin/main")
         self.assertEqual(code, 0, out)
         self.assertNotIn("Q9", out)
@@ -319,7 +324,7 @@ class Workflow(Repo):
         lines = json.dumps({"lines": [item(7, [INTENT])]})
         code, out, review = self.run_script(run_block(FILES["this workflow"], BEFORE_STEP), None, lines)
         self.assertEqual(code, 0, out)
-        self.assertIn('- Q9: the "done" line of #7', (review / "answers-of-code.md").read_text())
+        self.assertIn('- Code gives the line for Q9: the "done" line of #7', (review / "answers-of-code.md").read_text())
         code, out, review = self.run_script(run_block(FILES["this workflow"], BEFORE_STEP), None)
         self.assertEqual(code, 0, out)
         self.assertNotIn("Q9", (review / "answers-of-code.md").read_text())

@@ -18,7 +18,9 @@ answers:
   `<n>` of the intent asks for the new behaviour. Name the number of that check. For more than one check:
   `follows checks <n>, <n>`.
 - `Test change: <path>: weakens a test`: a case or an assertion is removed, loosened, skipped, or changed, and no
-  acceptance check of the intent asks for it. This is also a finding of the severity `high`.
+  acceptance check of the intent asks for it. This is also a finding of the severity `high`. A person approves
+  such a change with a commit that adds to the intent an acceptance check that asks for the new behaviour; you
+  then answer `follows check <n>`, and the leader merges.
 
 A removed test file has one more answer, and `keeps its checks` is no answer for it:
 

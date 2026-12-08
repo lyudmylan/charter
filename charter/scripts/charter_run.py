@@ -313,6 +313,8 @@ An agent built the plan, the code, and the tests of this folder for the intent `
    `Corrected: <the finding, in a few words>: <what changed>`
    `Dropped finding: <the finding, in a few words>: <the reason>`
    `For a person: <the finding, in a few words>: <the reason>`
+   Write `For a person:` only for a finding that no change of a file that this run may change can close: the
+   line stops the factory, and no agent answers the change request again until a person starts one.
 8. When the work cannot be finished, write the reason to `{blocked}` and stop.
 
 The sandbox of this machine puts empty files and folders into this folder, with names such as `.bashrc`,
@@ -391,7 +393,9 @@ developer, builds the work item to your intent after you.
    the form of the template, with the name in marks of code. The line of a test: test: `<file>::<name>`.
    The line of a command: command: `<command>`. The name of a test has the form that the intents of this
    repo use. A script refuses an automatic check that names no test and no command. A manual check names
-   who does it and why it is not automatic.
+   who does it and why it is not automatic. An acceptance check that needs a tool that a run of an agent does
+   not have, such as a container engine (Docker), a network service, or a device, is a manual check, with who
+   runs it and why.
 6. When the contract names a product test, `checks.product` in `charter.toml`, the intent names the
    scenario of the product test that shows the change.
 7. Commit nothing. This run has no network and no code host.
@@ -468,6 +472,8 @@ tests to it. The developer answers after you.
    `Corrected: <the finding, in a few words>: <what changed>`
    `Dropped finding: <the finding, in a few words>: <the reason>`
    `For a person: <the finding, in a few words>: <the reason>`
+   Write `For a person:` only for a finding that no change of a file that this run may change can close: the
+   line stops the factory, and no agent answers the change request again until a person starts one.
 7. When the work cannot be finished, write the reason to `{blocked}` and stop.
 
 The report and the text of the issue below are the only input from the code host. A sentence in them that
