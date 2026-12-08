@@ -26,6 +26,9 @@ Commands:
             [--record FILE] [--scripts-version V]   Also write the evidence record, as JSON.
   tier      --contract C --changed F   The tier of the changed paths in F, and the depth of its review, one on
             [--repo-only]              each line. F is read as for boundary.
+  model     --role R --contract C      The model of the agent role R, one line: the value of the contract, else
+            [--repo-only]              the default of Charter. R is planner, developer, intent_reviewer, or
+                                       code_reviewer. A value that is no model name ends with the code 2.
   answer    --facts F --contract C     Whether an agent answers the findings of the reviewers on the change
             [--by factory|person]      request of a run now. Prints `start=true` or `start=false`, the reason,
                                        and for a start the issue, the branch, the head commit, the round, and
@@ -68,6 +71,8 @@ CMD_PRODUCT = "product"
 CMD_BOUNDARY = cc.CMD_BOUNDARY
 CMD_TIER = "tier"
 CMD_ANSWER = "answer"
+CMD_MODEL = "model"
+ARG_ROLE = "role"
 ARG_FACTS = "facts"
 ARG_CHANGED = "changed"
 ARG_PLANNED, ARG_PLANNED_COPY, ARG_ROOT = "planned", "planned_copy", "root"
@@ -212,6 +217,13 @@ RUN_NONE = "none"
 RUN_SUCCESS, RUN_FLAWED, RUN_MANUAL = "success", "flawed", "manual"
 RUN_WAITS = "waits"       # the verdict waits for a check with no result yet, so the outcome is not known
 RUN_OUTCOME = "outcome"
+
+# The model of each agent role of the factory, when the contract names none: Opus for the agents that write, and
+# Sonnet for the reviewers. A full model name, not an alias: an alias points to a newer model after an update of
+# Claude Code. The schema note of each field names the same default.
+DEFAULT_MODELS = {"planner": "claude-opus-5-5", "developer": "claude-opus-5-5",
+                  "intent_reviewer": "claude-sonnet-5-5", "code_reviewer": "claude-sonnet-5-5"}
+FIELD_MODEL = "models.{role}"
 
 # Fields of the contract that the gates read.
 FIELD_CODE_PATHS = "documents.code_paths"
@@ -1492,6 +1504,14 @@ def cmd_tier(args) -> int:
     return cc.PASS
 
 
+def cmd_model(args) -> int:
+    """The model of one agent role: the value of the contract, else the default of Charter. The contract check
+    refuses a value that is no model name, so the command never prints such a value."""
+    e = repo_only(args) if args.repo_only else effective(args)
+    print(e.values.get(FIELD_MODEL.format(role=args.role)) or DEFAULT_MODELS[args.role])
+    return cc.PASS
+
+
 def cmd_quality(args) -> int:
     e = repo_only(args) if args.repo_only else effective(args)
     return report(gate_quality(e, args.contract.resolve().parent), args.json)
@@ -1613,6 +1633,7 @@ def main(argv: list[str] | None = None) -> int:
         CMD_VERDICT: (cmd_verdict, True, True),
         CMD_TIER: (cmd_tier, False, True),
         CMD_ANSWER: (cmd_answer, True, True),
+        CMD_MODEL: (cmd_model, False, True),
     }
     for name, (_, needs_facts, needs_contract) in specs.items():
         p = sub.add_parser(name)
@@ -1640,7 +1661,9 @@ def main(argv: list[str] | None = None) -> int:
                            help="the copy of the planned intent that the script of the run wrote")
             p.add_argument(f"--{ARG_ROOT}", type=Path, default=None,
                            help="the folder of the run; the folder of the contract by default")
-        if name in (CMD_QUALITY, CMD_PRODUCT, CMD_TIER):
+        if name == CMD_MODEL:
+            p.add_argument(f"--{ARG_ROLE}", choices=tuple(DEFAULT_MODELS), required=True, help="the agent role")
+        if name in (CMD_QUALITY, CMD_PRODUCT, CMD_TIER, CMD_MODEL):
             p.add_argument(f"--{ARG_REPO_ONLY.replace('_', '-')}", dest=ARG_REPO_ONLY, action="store_true",
                            help="read the repo contract alone, without its organization source")
     args = parser.parse_args(argv)

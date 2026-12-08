@@ -358,7 +358,8 @@ class TheWorkflow(Repo):
         own = self.files["this workflow"]
         self.assertNotIn("python3 charter/scripts", own)
         base = own[own.index("- name: " + BASE_STEP):own.index("- name: Give the earlier reports")]
-        self.assertIn('git archive "origin/$BASE_REF" charter/scripts | tar -x -C "$RUNNER_TEMP/charter"', base)
+        # model-of-each-role, check 6: the schema of the base branch comes with the scripts, for the command model.
+        self.assertIn('git archive "origin/$BASE_REF" charter/scripts charter/schema | tar -x -C "$RUNNER_TEMP/charter"', base)
         self.assertNotIn("TOKEN", base)
         self.assertIn('git clone --quiet --depth 1 --branch "charter--v$VERSION"', self.files["the template"])
         step = run_block(self.files["the template"], BEFORE_STEP)
@@ -372,8 +373,10 @@ class TheWorkflow(Repo):
         self.assertFalse((self.root.parent / "temp" / "review" / "answers-of-code.md").exists())
 
     def test_the_scripts_of_the_base_branch(self):
-        """closed-list, check 8: the step of this repo takes the folder of the scripts from the base branch."""
+        """closed-list, check 8: the step of this repo takes the folder of the scripts from the base branch.
+        model-of-each-role, check 6: it takes the schema of the base branch with them, for the command model."""
         self.write("charter/scripts/a.py", "print('the base')\n")
+        self.write("charter/schema/contract.toml", "# the base\n")
         self.commit("a script on the change")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.write("charter/scripts/a.py", "print('the change')\n")
@@ -381,6 +384,7 @@ class TheWorkflow(Repo):
         code, out, _ = self.run_step(run_block(self.files["this workflow"], BASE_STEP), None, with_script=False)
         self.assertEqual(code, 0, out)
         self.assertEqual((self.root.parent / "temp" / "charter" / "charter" / "scripts" / "a.py").read_text(), "print('the base')\n")
+        self.assertEqual((self.root.parent / "temp" / "charter" / "charter" / "schema" / "contract.toml").read_text(), "# the base\n")
 
 
 if __name__ == "__main__":

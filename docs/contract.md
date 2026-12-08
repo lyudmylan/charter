@@ -46,6 +46,8 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `limits.refusals` | limit | Refusals in sequence before the agent stops |
 | `review.threshold` | choice | `blocker`, `high`, `medium`, or `low`: the lowest severity of a finding that keeps the review loop open. Without a value: `medium` |
 | `review.code_blocks` | flag | An open finding of the reviewer of the code makes the change request not ready. Without it, or with `false`: the shadow period, the verdict prints the state of the code review and blocks nothing. Needs the version 0.3.10 of the core |
+| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core |
+| `models.intent_reviewer`, `models.code_reviewer` | text | The model of the reviewer of intents and of the reviewer of the code, read from the contract of the base branch. Without a value: `claude-sonnet-5-5`. See "The reviewer of the code". Needs the version 0.3.58 of the core |
 | `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization source can set the value for its repos, and a repo can move it toward `person`. When the organization sets none, the contract of the repo holds the line |
 | `build.plan_before_code` | flag | Each work item has its plan, `plans/<part>.md`, before the code; the verdict checks that it exists |
 | `tiers.<tier>.paths` | set | Path patterns of the files in the tier |
@@ -311,6 +313,19 @@ The steps, in this order:
 No step after the agent runs a file of the folder that the agent wrote in: the scripts come from the copy,
 and the quality commands run in the workflow `tests` of the change request. The change request then goes
 through `tests`, the reviewers, and `verdict` as any other, and the merge follows the tier.
+
+Each agent of a run works on the model of its role (version 0.3.58). The step that writes the settings reads
+`charter-gate model --role planner --contract charter.toml` and `--role developer`, with the organization
+source, and passes each name to `claude -p --model`: the model of the planner to the two runs of the planner,
+and the model of the developer to the agent that builds and to each answer. The command prints the value of
+`models.<role>` of the contract, else the default of Charter: `claude-opus-5-5` for the planner and the
+developer, `claude-sonnet-5-5` for the two reviewers. A value is a full model name, not an alias, because an
+alias points to a newer model after an update of Claude Code. The contract check refuses a value that is not of
+the form `^[a-z0-9][a-z0-9.-]*(\[1m\])?$`, and the command then ends with the code 2 and names the field, not the
+value. The form keeps a value from being a second flag of the command line; it does not refuse an alias such as
+`opus`, so the person who approves a contract reads the value. A fetched Charter without the command prints one line, and each agent runs on the model of Claude
+Code. The comment of the run holds the line `Models: <name>, <name>` with the models of `modelUsage` of each
+agent, when Claude Code reports them.
 
 ### The answer to the findings of the reviewers
 
@@ -981,6 +996,14 @@ the base branch: `light`, the changed lines and their tests; `deep`, also the co
 security of the change. The workflow reads it with
 `charter-gate tier --contract charter.toml --changed FILE [--repo-only]`, which prints the name of the tier
 and the depth, one on each line, and fails when no tier matches.
+
+The model of each reviewer also comes from the contract of the base branch, so that a change request cannot
+pick the model of its own reviewer (version 0.3.58). The workflow `review-code` reads
+`charter-gate model --role code_reviewer --contract <base contract> --repo-only` in the step of the tier, and
+the workflow `review-intents` reads `--role intent_reviewer` in a step of its own. Without a value the reviewers
+run on `claude-sonnet-5-5`. The output of the step holds the whole flag `--model <name>`, and it is the first
+line of the flags of both runs of the reviewer, so the two runs keep the same flags. A fetched Charter without
+the command gives an empty output and one line in the log, and the action takes its own model.
 
 The collecting step, given `--code-review-workflow review-code.yml`, writes `code_review_reports`, the
 severity line of each report of the code review, oldest first, apart from the reports of the intent

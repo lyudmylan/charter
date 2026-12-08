@@ -318,7 +318,9 @@ class Workflow(test_planner.Temp):
                 self.assertFalse(evaluate(if_of(again), {}))
                 self.assertIn("continue-on-error: true", again)
                 self.assertEqual(set(re.findall(r"secrets\.(\w+)", again)), {"CLAUDE_CODE_OAUTH_TOKEN"})
-                self.assertEqual(list(env_of(again)), ["CLAUDE_CODE_OAUTH_TOKEN"])
+                # model-of-each-role, check 5: the one other value of the step is the model of the planner.
+                self.assertEqual(env_of(again), {"CLAUDE_CODE_OAUTH_TOKEN": "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
+                                                 "MODEL": "${{ steps.settings.outputs.planner_model }}"})
                 self.assertEqual(run_block(text, PLANNER_STEP).replace("planner-brief.md", "planner-again-brief.md")
                                  .replace("planner.json", "planner-again.json"), run_block(text, AGAIN_STEP))
                 planned = step_text(text, PLANNED_STEP)

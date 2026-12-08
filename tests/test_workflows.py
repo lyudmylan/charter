@@ -353,7 +353,9 @@ class CodeReviewer(unittest.TestCase):
                                           cwd=repo, env=env, capture_output=True, text=True)
                     self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                     # files-not-read, check 5: two changed files outside intents/ and plans/ give 44 turns.
-                    self.assertEqual(output.read_text().splitlines(), ["tier=high", "depth=deep", "turns=44"])
+                    # model-of-each-role, check 6: the model of the reviewer, from the base contract, which names none.
+                    self.assertEqual(output.read_text().splitlines(),
+                                     ["tier=high", "depth=deep", "turns=44", "model=--model claude-sonnet-5-5"])
                 finally:
                     shutil.rmtree(folder, ignore_errors=True)
 

@@ -59,7 +59,8 @@ Commands:
                                        round of the answer, and a result with no changed path passes.
   outcome --state STATE --reason TEXT --agent FILE [--url URL] [--answered COMMIT --answers FILE [--small]]
                                        Print the comment for the issue: the outcome, the reason or the change
-                                       request, and the turns, the duration, and the cost of the agent. With
+                                       request, and the turns, the duration, and the cost of the agent, and
+                                       the line `Models:` with the models that the agents used. With
                                        --answered, the comment of an answer, for the change request: it names
                                        the head commit whose reports the agent answered, and holds the lines
                                        of FILE in which the agent says what it did with each finding. With
@@ -183,6 +184,7 @@ REASON_LIMIT = 2000            # characters of a reason that the agent wrote
 AGENT_TYPE, AGENT_TYPE_RESULT = "type", "result"
 AGENT_IS_ERROR, AGENT_SUBTYPE, AGENT_SUBTYPE_SUCCESS = "is_error", "subtype", "success"
 AGENT_TURNS, AGENT_DURATION, AGENT_COST = "num_turns", "duration_ms", "total_cost_usd"
+AGENT_MODELS = "modelUsage"   # an object: one key for each model that the agent used
 
 # Git. No hook of the folder runs, and no replace reference of the folder changes what git reads.
 GIT = "git"
@@ -501,6 +503,7 @@ MSG = {
     "outcome_turns": "Turns: {value}",
     "outcome_duration": "Duration: {value}",
     "outcome_cost": "Cost: {value}",
+    "outcome_models": "Models: {names}",
     "seconds": "{value:.0f} s",
     "dollars": "{value:.2f} USD",
     "not_reported": "not reported",
@@ -1083,6 +1086,17 @@ def numbers(agents: list[Path]) -> tuple[float | None, float | None, float | Non
     return sums[0], sums[1], sums[2]
 
 
+def models(agents: list[Path]) -> list[str]:
+    """The names of the models that the agents used: the keys of `modelUsage` of each result, each name one
+    time, in sorted order. A result with no such object counts for nothing."""
+    names: set[str] = set()
+    for data in (agent_result(agent) for agent in agents):
+        usage = (data or {}).get(AGENT_MODELS)
+        if isinstance(usage, dict):
+            names.update(name for name in usage if isinstance(name, str) and name)
+    return sorted(names)
+
+
 def outcome(state: str, reason: str, agent: Path | list[Path], url: str | None, answered: str | None = None,
             answers: Path | None = None, small: bool = False) -> str:
     """The comment for the issue; with `answered`, the comment of an answer for the change request. With
@@ -1092,7 +1106,8 @@ def outcome(state: str, reason: str, agent: Path | list[Path], url: str | None, 
         raise cc.CannotRun(msg("bad_state", state=state, states=", ".join(STATES)))
     if answered is not None and not cf.RUN_COMMIT_FORM.match(answered):
         raise cc.CannotRun(msg("bad_commit", commit=answered))
-    turns, duration, cost = numbers(agent if isinstance(agent, list) else [agent])
+    agents = agent if isinstance(agent, list) else [agent]
+    turns, duration, cost = numbers(agents)
     lines = [OUTCOME_MARKER, msg("outcome", state=state)]
     if answered is not None:
         lines.append(ANSWERED_LINE.format(commit=answered.lower()))
@@ -1105,6 +1120,9 @@ def outcome(state: str, reason: str, agent: Path | list[Path], url: str | None, 
     lines += [msg("outcome_turns", value=int(turns) if turns is not None else msg("not_reported")),
               msg("outcome_duration", value=msg("seconds", value=duration / 1000) if duration is not None else msg("not_reported")),
               msg("outcome_cost", value=msg("dollars", value=cost) if cost is not None else msg("not_reported"))]
+    used = models(agents)
+    if used:
+        lines.append(msg("outcome_models", names=", ".join(used)))
     said = answer_lines(answers)[:ANSWER_LINES_LIMIT] if answered is not None else []
     if said:
         lines += ["", msg("outcome_answers"), *(f"- {line[:REASON_LIMIT]}" for line in said)]
