@@ -32,7 +32,8 @@ who holds the work item to accept it; the code starts after the acceptance. In a
 `agent`, the review of the plan by the intent reviewer is its acceptance. In a run of an agent with no
 person present, the plan comes with the code, and its acceptance follows: the review in such a tier, or
 the merge of a person. The verdict checks that the plan exists. A change request that changes only intents needs no
-plan: that is the Plan phase itself. [build.plan_before_code]
+plan: that is the Plan phase itself. A move of Charter, a change of the workflows of Charter and of the version line
+of the contract only, needs no intent and no plan; its issue is in no milestone. [build.plan_before_code]
 For an issue that names no intent, the planner of a run writes the intent, and the developer builds it in
 the same change request; the merge by the approver of the tier approves both. [build.plan_before_code]
 

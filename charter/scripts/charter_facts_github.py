@@ -46,6 +46,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import charter_check as cc  # noqa: E402
 import charter_gate as cg  # noqa: E402
+import charter_setup as cs  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -131,8 +132,17 @@ PR_BODY, PR_TITLE, PR_NUMBER, PR_HEAD, HEAD_SHA = "body", "title", "number", "he
 PR_STATE, PR_OPEN, PR_BASE, BASE_REF, COMPARE_FILES = "state", "open", "base", "ref", "files"
 REPO, FULL_NAME = "repo", "full_name"
 FILE_NAME, FILE_STATUS, FILE_PREVIOUS = "filename", "status", "previous_filename"
-FILE_ADDITIONS, FILE_DELETIONS = "additions", "deletions"
+FILE_ADDITIONS, FILE_DELETIONS, FILE_PATCH = "additions", "deletions", "patch"
 STATUS_REMOVED, STATUS_RENAMED, STATUS_MODIFIED = cg.STATUS_REMOVED, cg.STATUS_RENAMED, cg.STATUS_MODIFIED
+STATUS_ADDED = cg.STATUS_ADDED
+
+# A move of Charter: each changed file is the contract or a workflow file that the setup step writes, and the change
+# of the contract is the version line of the table [charter] alone. The list of the workflows is the one of the setup.
+MOVE_WORKFLOWS = frozenset(path for path in cs.WRITTEN.values() if path.startswith(cs.WORKFLOWS + "/"))
+MOVE_STATUSES = (STATUS_MODIFIED, STATUS_ADDED)     # a renamed or a removed workflow is no move
+MOVE_TABLE = "charter"
+VERSION_ROW = re.compile(r'[ \t]*version[ \t]*=[ \t]*"[0-9]+(?:\.[0-9]+)*"[ \t]*')
+TABLE_ROW = re.compile(r"[ \t]*\[\[?([^\[\]]*)\]\]?[ \t]*(?:#.*)?")
 ISSUE_STATE, ISSUE_IS_PR, ISSUE_LABELS, LABEL_NAME = "state", "pull_request", "labels", "name"
 RUNS, RUN_NAME, RUN_CONCLUSION, RUN_STATUS, RUN_COMPLETED = "check_runs", "name", "conclusion", "status", "completed"
 
@@ -268,6 +278,46 @@ def changed_details(files: list[dict]) -> list[dict]:
         out.append({cg.DETAIL_PATH: f[FILE_NAME], cg.DETAIL_STATUS: status if isinstance(status, str) else "",
                     cg.DETAIL_PREVIOUS: previous if isinstance(previous, str) and previous else None, cg.DETAIL_DELETED: count})
     return out
+
+
+def charter_move(files: list[dict]) -> bool | None:
+    """The fact `charter_move`: whether the change request moves the repo to another version of Charter and holds
+    nothing else. True when at least one file changed, each changed file is the contract, modified, or a workflow
+    file that the setup step writes, modified or added, and the patch of the contract holds one removed line and one
+    added line, each a version line `version = "<numbers with points>"` of the table [charter]. The table of a line is
+    the last table header above it in its part of the patch. False for each other change, also for a change with no
+    change of the contract. None when the code host gives no patch of the contract, or the patch shows no table
+    header above the changed line: the collector writes no fact then, and the change request is no move."""
+    if not files:
+        return False
+    contract = None
+    for f in files:
+        name, status = f.get(FILE_NAME), f.get(FILE_STATUS)
+        if name == cs.CONTRACT_FILE and status == STATUS_MODIFIED:
+            contract = f
+        elif name not in MOVE_WORKFLOWS or status not in MOVE_STATUSES:
+            return False
+    if contract is None:
+        return False
+    patch = contract.get(FILE_PATCH)
+    if not isinstance(patch, str) or not patch:
+        return None
+    changed: list[tuple[str, str, str | None]] = []    # the mark, the text, and the table of each changed line
+    table = None
+    for line in patch.splitlines():
+        if line.startswith("@@"):
+            table = None    # a new part of the patch: the table above it is not shown
+        elif line.startswith(("-", "+")):
+            changed.append((line[:1], line[1:], table))
+        elif not line.startswith("\\"):
+            header = TABLE_ROW.fullmatch(line[1:])
+            if header:
+                table = header.group(1).strip()
+    if [mark for mark, _, _ in changed] != ["-", "+"] or not all(VERSION_ROW.fullmatch(text) for _, text, _ in changed):
+        return False
+    if any(found is None for _, _, found in changed):
+        return None
+    return all(found == MOVE_TABLE for _, _, found in changed)
 
 
 def label_names(issue: dict) -> list[str]:
@@ -488,7 +538,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
     written when the caller read the comments. `person` is the count of the lines `For a person:` of the newest
     answer, written only when such an answer exists. `approvals` holds, for each linked issue, whether it holds an approval
     of a milestone and the line `Tier:` of the newest one; each linked issue carries them when the caller gives them.
-    `changed_details` is written for each file of the list. `tests` and `drops` hold what the newest report of the
+    `changed_details` is written for each file of the list, and `charter_move` when `charter_move` gives a value. `tests` and `drops` hold what the newest report of the
     code review says on the changed tests and on the dropped findings of an agent; each fact is written only when
     the caller gives it."""
     linked = [linked_issue(number, issue, (approvals or {}).get(number))
@@ -500,11 +550,13 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
                                       cg.FACT_REVIEW_COMMIT: review_commit}
     code = {} if code_review is None else {cg.FACT_CODE_REVIEW_REPORTS: code_review, cg.FACT_CODE_REVIEW_COMMIT: code_commit}
     run = run_block(pr.get(PR_BODY) or "")
+    move = charter_move(files)
     return {
         cg.FACT_CHANGE_REQUEST: pr[PR_NUMBER],
         cg.FACT_LINKED_ISSUES: linked,
         cg.FACT_CHANGED_FILES: [f[FILE_NAME] for f in files],
         cg.FACT_CHANGED_DETAILS: changed_details(files),
+        **({} if move is None else {cg.FACT_CHARTER_MOVE: move}),
         cg.FACT_REASON: recorded_reason(text),
         cg.FACT_UNRESOLVED_THREADS: unresolved,
         cg.FACT_CHECKS: {name: check_state(result) for name, result in checks.items()},
