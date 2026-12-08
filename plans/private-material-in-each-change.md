@@ -78,12 +78,18 @@ Older tests that pin a changed text. No assertion becomes weaker:
   as empty too. A removed file adds no text.
 - The match rule: a place is no hit only when a sign of a search stands next to it. For a pattern of
   `text.private_material_patterns`, the sign stands right after it, or right before it for a pattern that starts with
-  `@`, and it is one of `|`, `[`, `]`, `(`, `)`, `{`, `}`, `*`, `+`, `?`, `^`, `$`, `\`, or a quote (`'`, `"`, or a backtick). Each other character, and the end or the start of the line, is a hit. In review round
-  1 the leader first chose that a letter or a digit must follow. In review round 2 the reviewer of the code found the
-  gap: a value that goes on with a separator, such as a home folder with a user name followed by `/work`, gave no hit.
-  So the rule now names the signs of a search instead, and the measurement decides that it still gives no false alarm.
-  Each place of the pattern in a line is tried, so a search next to a real value does not hide it. The rule is in `holds_pattern`, so the
-  contract checks of the documents use it too. The session links and the names of projects count each place, as before.
+  `@`, and it is one of `|`, `[`, `(`, `{`, `*`, `+`, `?`, `^`, `$`, or `\`. A quote (`'`, `"`, or a backtick) or a
+  closing bracket (`)`, `]`, or `}`) is such a sign only next to a part of a value: a pattern that ends with `/`, `_`,
+  or `-`, or that starts with `@`. After each other pattern, a full value such as a home folder with a user name, a
+  quote or a closing bracket ends a real value, so it is a hit. Each other character, and the end or the start of the
+  line, is a hit. In review round 1 the leader first chose that a letter or a digit must follow. In review round 2 the
+  reviewer of the code found the gap: a value that goes on with a separator, such as a home folder with a user name
+  followed by `/work`, gave no hit. So the rule now names the signs of a search instead, and the measurement decides
+  that it still gives no false alarm. In review round 3 the reviewer of the code found that a quote or a closing
+  bracket also ends a full value, such as a home folder with a user name; the leader chose that these signs count only
+  next to a part of a value. Each place of the pattern in a line is tried, so a search next to a real value does not
+  hide it. The rule is in `holds_pattern`, so the contract checks of the documents use it too. The session links and
+  the names of projects count each place, as before.
 - The commits: the code host lists at most 250 commits of a change request or of a comparison. The collector writes the
   count that the code host names, `commits` of the change request or `total_commits` of the comparison, and the gate
   compares it with the commits that it read.

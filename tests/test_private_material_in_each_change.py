@@ -329,22 +329,24 @@ class MatchRule(Temp):
         """private-material-in-each-change, check 15: a place of a pattern of private material is no hit only when a
         sign of a search stands next to it: after it, or before it for a pattern that starts with `@`. The six forms of
         the measurement are no hits: a `grep` alternation and a regular expression with a character class, for a home
-        folder, a token start, and a key start, and a mail form with `+@`; a quoted list of the patterns is no hit. A
-        real home folder that goes on with a name, a `/`, or a `-`, a pattern with no trailing separator followed by
-        `/`, a token that goes on with `_` or `-`, a value at the end or the start of a line, and a mail address with a
-        name are hits. A line with one search and one real value is a hit. The check of the documents follows the same
+        folder, a token start, and a key start, and a mail form with `+@`; a quoted list of the patterns that are parts
+        of a value, that end with `/`, `_`, or `-` or start with `@`, is no hit, and a `grep` alternation of a full value
+        is no hit. A real home folder that goes on with a name, a `/`, or a `-`, a pattern with no trailing separator
+        followed by `/`, a token that goes on with `_` or `-`, a value at the end or the start of a line, and a mail
+        address with a name are hits. A full value, a pattern with no trailing separator, in quotes or before a closing
+        bracket is a hit. A line with one search and one real value is a hit. The check of the documents follows the same
         rule, the case rules of each field stay, and the other two fields count each place of their patterns."""
         e = self.effective_with([HOME, USER_HOME, TOKEN, TOKEN_START, KEY, DOMAIN])
         searches = {
             "a grep alternation for a home folder": f'grep -rE "{HOME}|/srv/" .',
             "a regular expression for a home folder": f'PATH_FORM = re.compile(r"{HOME}[^/]+")',
-            "a grep alternation for a token": f'grep -E "{TOKEN}|{KEY}" log.txt',
+            "a grep alternation for a token": f'grep -E "{KEY}|{TOKEN}" log.txt',
             "a regular expression for a token": f'TOKEN_FORM = r"{TOKEN}[A-Za-z0-9]{{36}}"',
             "a grep alternation for a key": f"grep -E '{KEY}|x' log.txt",
             "a regular expression for a key": f'KEY_FORM = r"{KEY}[0-9A-Z]{{16}}"',
             "a mail form with +@": f'MAIL_FORM = r"[A-Za-z0-9._%+-]+{DOMAIN}"',
-            "a quoted list of the patterns": (f'PATTERNS = ["{HOME}", "{USER_HOME}", "{TOKEN}", `{TOKEN_START}`, '
-                                              f"'{KEY}', \"{DOMAIN}\"]"),
+            "a quoted list of the patterns": f'PATTERNS = ["{HOME}", `{TOKEN}`, \'{DOMAIN}\', ({HOME}), {{{TOKEN}}}]',
+            "a grep alternation for a full value": f'grep -E "{USER_HOME}|{TOKEN_START}|x" .',
         }
         for name, line in searches.items():
             with self.subTest(search=name):
@@ -360,6 +362,14 @@ class MatchRule(Temp):
             "a mail domain at the start of a line": f"{DOMAIN} is the domain of the team",
             "a mail address with a name": f"write to alice.b{DOMAIN}",
             "a search and a real value": f'grep -E "{HOME}|x" {HOME}alice',
+            "a full value in double quotes": f'HOME = "{USER_HOME}"',
+            "a full value in single quotes": f"cd '{USER_HOME}'",
+            "a full value in backticks": f"the folder `{USER_HOME}`",
+            "a full value before a closing bracket": f"(see {USER_HOME})",
+            "a full value before a closing square bracket": f"[{USER_HOME}]",
+            "a full value before a closing brace": f"{{{USER_HOME}}}",
+            "a key start in quotes": f"key = '{KEY}'",
+            "a token start in quotes": f'token = "{TOKEN_START}"',
         }
         for name, line in values.items():
             with self.subTest(value=name):

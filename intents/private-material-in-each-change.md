@@ -28,12 +28,15 @@ code host blocks many known forms of a token in a public repo. It does not block
   `text.private_material_patterns`, `text.session_link_patterns`, and `text.project_name_patterns` of the effective
   contract, with the rules of the command `text`: the case of the letters as each field says, and no hit for the name
   of the repo itself. The checker holds these rules in one place, and both read them there.
-- For `text.private_material_patterns`, a place of a pattern is no hit only when a sign of a search stands next to
-  it, in the gate and in the contract checks of the documents alike: right after the pattern, or right before it for a
-  pattern that starts with `@`, one of `|`, `[`, `]`, `(`, `)`, `{`, `}`, `*`, `+`, `?`, `^`, `$`, `\`, or a quote (`'`, `"`, or a backtick). Each other character there, and the end or the start of the line, is a
-  hit. Each place of the pattern in a line counts, and the case rules of the field stay. The session links and the names of
-  projects keep their rules. The leader decided this on 2026-12-08 after the measurement: each of its six hits was a
-  check that searches for private material on purpose.
+- For `text.private_material_patterns`, a place of a pattern is no hit only when a sign of a search stands next to it,
+  in the gate and in the contract checks of the documents alike: right after the pattern, or right before it for a
+  pattern that starts with `@`, one of `|`, `[`, `(`, `{`, `*`, `+`, `?`, `^`, `$`, or `\`. A quote (`'`, `"`, or a
+  backtick) or a closing bracket (`)`, `]`, or `}`) is such a sign only next to a part of a value: a pattern that ends
+  with `/`, `_`, or `-`, or that starts with `@`. After each other pattern, a full value such as a home folder with a
+  user name, a quote or a closing bracket ends a real value, so it is a hit. Each other character there, and the end
+  or the start of the line, is a hit. Each place of the pattern in a line counts, and the case rules of the field
+  stay. The session links and the names of projects keep their rules. The leader decided this on 2026-12-08 after the
+  measurement: each of its six hits was a check that searches for private material on purpose.
 - A hit fails the gate. Each line names the place, `<path>:<line>`, `the title`, `the text of the change request`, or
   `the message of the commit <first seven characters>`, and the field. No line holds the text of the line, the value,
   or the pattern.
@@ -110,9 +113,10 @@ Each check proves one sentence of the goal or of the scope.
     command: `python3 tests/product.py`
 15. A place of a pattern of private material is no hit only when a sign of a search stands next to it. The six forms
     of the measurement, a `grep` alternation and a regular expression with a character class for a home folder, a
-    token start, and a key start, and a mail form with `+@`, are no hits, and neither is a quoted list of the patterns.
-    A real home folder that goes on with a name, a `/`, or a `-`, a pattern with no trailing separator followed by
-    `/`, a token that goes on with `_` or `-`, a value at the end of a line, and a mail address with a name are hits;
+    token start, and a key start, and a mail form with `+@`, are no hits, and neither is a quoted list of the patterns
+    that are parts of a value or a `grep` alternation of a full value. A real home folder that goes on with a name, a
+    `/`, or a `-`, a pattern with no trailing separator followed by `/`, a token that goes on with `_` or `-`, a value
+    at the end of a line, a full value in quotes or before a closing bracket, and a mail address with a name are hits;
     a line with a search and a real value is a hit. The check of the documents follows the same rule, and the other
     fields keep theirs.
     test: `tests/test_private_material_in_each_change.py::MatchRule.test_a_search_is_no_hit_and_a_value_is_one`
