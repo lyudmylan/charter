@@ -28,10 +28,10 @@ code host blocks many known forms of a token in a public repo. It does not block
   `text.private_material_patterns`, `text.session_link_patterns`, and `text.project_name_patterns` of the effective
   contract, with the rules of the command `text`: the case of the letters as each field says, and no hit for the name
   of the repo itself. The checker holds these rules in one place, and both read them there.
-- A pattern of `text.private_material_patterns` counts only with a character of a name next to it, in the gate and in
-  the contract checks of the documents alike: a pattern that starts with `@` only when a character of
-  `[A-Za-z0-9._%+-]` stands right before it, each other pattern only when a letter or a digit stands right after it.
-  Each place of the pattern in a line counts, and the case rules of the field stay. The session links and the names of
+- For `text.private_material_patterns`, a place of a pattern is no hit only when a sign of a search stands next to
+  it, in the gate and in the contract checks of the documents alike: right after the pattern, or right before it for a
+  pattern that starts with `@`, one of `|`, `[`, `]`, `(`, `)`, `{`, `}`, `*`, `+`, `?`, `^`, `$`, `\`, or a quote (`'`, `"`, or a backtick). Each other character there, and the end or the start of the line, is a
+  hit. Each place of the pattern in a line counts, and the case rules of the field stay. The session links and the names of
   projects keep their rules. The leader decided this on 2026-12-08 after the measurement: each of its six hits was a
   check that searches for private material on purpose.
 - A hit fails the gate. Each line names the place, `<path>:<line>`, `the title`, `the text of the change request`, or
@@ -108,12 +108,16 @@ Each check proves one sentence of the goal or of the scope.
     with no such added line it passes, in the steps "the gate of private material, a hit", "the gate of private
     material, a false failure of the leader", and "the gate of private material, no hit".
     command: `python3 tests/product.py`
-15. A pattern of private material counts only with a character of a name next to it: a `grep` alternation and a
-    regular expression with a character class, for a home folder, a token, a key, and a mail domain, are no hits; a
-    real home folder, a token with its letters, a key, and a mail address with a name are hits; a line with a search
-    and a real value is a hit. The check of the documents follows the same rule, and the other fields keep theirs.
+15. A place of a pattern of private material is no hit only when a sign of a search stands next to it. The six forms
+    of the measurement, a `grep` alternation and a regular expression with a character class for a home folder, a
+    token start, and a key start, and a mail form with `+@`, are no hits, and neither is a quoted list of the patterns.
+    A real home folder that goes on with a name, a `/`, or a `-`, a pattern with no trailing separator followed by
+    `/`, a token that goes on with `_` or `-`, a value at the end of a line, and a mail address with a name are hits;
+    a line with a search and a real value is a hit. The check of the documents follows the same rule, and the other
+    fields keep theirs.
     test: `tests/test_private_material_in_each_change.py::MatchRule.test_a_search_is_no_hit_and_a_value_is_one`
-16. An empty new file and a change of the mode only add no text and are no files not read.
+16. An empty new file, a change of the mode only, and a binary file add no text and are no files not read; a large
+    file with no patch is not read.
     test: `tests/test_private_material_in_each_change.py::EmptyFiles.test_an_empty_file_and_a_change_of_the_mode_are_empty`
 17. With fewer commits read than the count that the code host names, the gate names the count of the commits not read,
     and in a tier whose approver is `agent` a person merges.

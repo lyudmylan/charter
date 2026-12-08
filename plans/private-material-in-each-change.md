@@ -8,8 +8,8 @@ The boundary closes the scripts and the tests to a run with no person, so a pers
 1. `charter/scripts/charter_check.py`: the function `checked_patterns` holds the rules of the three fields once: the
    case of each field, no empty pattern, and no pattern that is the name of the repo. `holds_pattern` checks one line,
    and `fields_hit` gives the fields that one line holds. `pattern_hits`, and so the commands `text` and `all`, read
-   the same function. For `text.private_material_patterns`, `holds_pattern` takes the match rule of the leader: a
-   character of a name next to the pattern, at each place of it in the line.
+   the same function. For `text.private_material_patterns`, `holds_pattern` takes the match rule: a place is no hit
+   only when a sign of a search stands next to it, at each place of the pattern in the line.
 2. `charter/scripts/charter_facts_github.py`: `patch_lines` numbers the added lines of one patch. `added_text` builds
    the fact from the files, the change request, and the commits. `collect` reads the commits of the change request,
    or the commits of the comparison for an older commit, with the count of the commits that the code host names, and
@@ -74,11 +74,15 @@ Older tests that pin a changed text. No assertion becomes weaker:
   person merge stays the first one named.
 - A file with no patch: the code host gives no patch for a large file, and it counts as not read. A file with no patch
   and no added and no deleted line holds no new text: a renamed file, an empty new file, or a change of the mode only.
-  It is no file not read, by review round 1. A binary file has such counts too, so under this rule it counts as empty.
-  A removed file adds no text.
-- The match rule of the leader, review round 1: a pattern of `text.private_material_patterns` counts only with a
-  character of a name next to it, before a pattern that starts with `@` and after each other one. Each place of the
-  pattern in a line is tried, so a search next to a real value does not hide it. The rule is in `holds_pattern`, so the
+  It is no file not read, by review round 1. A binary file holds no text lines and has the same counts, so it counts
+  as empty too. A removed file adds no text.
+- The match rule: a place is no hit only when a sign of a search stands next to it. For a pattern of
+  `text.private_material_patterns`, the sign stands right after it, or right before it for a pattern that starts with
+  `@`, and it is one of `|`, `[`, `]`, `(`, `)`, `{`, `}`, `*`, `+`, `?`, `^`, `$`, `\`, or a quote (`'`, `"`, or a backtick). Each other character, and the end or the start of the line, is a hit. In review round
+  1 the leader first chose that a letter or a digit must follow. In review round 2 the reviewer of the code found the
+  gap: a value that goes on with a separator, such as a home folder with a user name followed by `/work`, gave no hit.
+  So the rule now names the signs of a search instead, and the measurement decides that it still gives no false alarm.
+  Each place of the pattern in a line is tried, so a search next to a real value does not hide it. The rule is in `holds_pattern`, so the
   contract checks of the documents use it too. The session links and the names of projects count each place, as before.
 - The commits: the code host lists at most 250 commits of a change request or of a comparison. The collector writes the
   count that the code host names, `commits` of the change request or `total_commits` of the comparison, and the gate
@@ -94,5 +98,6 @@ Older tests that pin a changed text. No assertion becomes weaker:
   in the field of private material. The second adopter: 46953 added lines, 5 change requests with a hit, each one
   added line of an intent under `intents/`, in the field of private material. No change request had a file with no
   patch. The design does not change for the result: the leader reads the numbers. Each of the six hits was a check that
-  searches for private material on purpose, and the leader chose the match rule above. With it, the same 30 change
-  requests of each repo give no hit: 0 in this repo, 0 in the first adopter, and 0 in the second adopter.
+  searches for private material on purpose, and the leader chose a match rule. With the rule of review round 2, the
+  signs of a search, the same 30 change requests of each repo give no hit: 0 in this repo, 0 in the first adopter, and
+  0 in the second adopter.

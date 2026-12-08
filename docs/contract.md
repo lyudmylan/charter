@@ -195,14 +195,16 @@ letters as each field says, and no hit for a pattern that is the name of the rep
 - the title and the text of the change request;
 - the message of each commit of the change request.
 
-A pattern of `text.private_material_patterns` counts only with a character of a name next to it, in the gate and
-in the contract checks alike (version 0.3.61). A pattern that starts with `@` is a hit only when a character of
-`[A-Za-z0-9._%+-]` stands right before it; each other pattern of that field is a hit only when a letter or a digit
-stands right after it. Each place of the pattern in a line counts, so a line with one search and one real value is a
-hit, and the case rules of the field stay. A real home folder, token, or mail address always goes on with a name; a
-check that searches for private material on purpose has `|` or `[` there. In a measurement on the last 30 merged
-change requests of this repo and of two adopters, each of the six hits of the plain rule was such a search. The
-session links and the names of projects count each place of their patterns, as before.
+For `text.private_material_patterns`, a place of a pattern is no hit only when a sign of a search stands next to it,
+in the gate and in the contract checks alike (version 0.3.61). The sign stands right after the pattern, or right before
+it for a pattern that starts with `@`, and it is one of `|`, `[`, `]`, `(`, `)`, `{`, `}`, `*`, `+`, `?`, `^`, `$`,
+`\`, or a quote (`'`, `"`, or a backtick). Each other character there, and the end or the start of the line, is a
+hit. Each place of the pattern in a line counts, so a line with one search and one real value is a
+hit, and the case rules of the field stay. A check that searches for private material on purpose, a `grep`
+alternation, a regular expression, or a quoted list of the patterns, has such a sign there; a real home folder, token,
+or mail address goes on with a name or a separator. In a measurement on the last 30 merged change requests of this repo
+and of two adopters, each of the six hits of the plain rule was such a search. The session links and the names of
+projects count each place of their patterns, as before.
 
 A hit fails the gate, and the verdict is not ready. Each line of the gate names the place and the field, never the text
 of the line, the value, or the pattern. A place is `<path>:<line>`, the title, the text of the change request, or the
@@ -217,10 +219,10 @@ The author removes the value and pushes again. When the hit is no private materi
 text of the change request, `False failure: private: <reason>`. The gate then passes and still names each hit. Any
 writer of the text can write such a line, so a person merges such a change request in each tier.
 
-A changed file whose patch the code host does not give, such as a large or a binary file, is named in one line as not
-read. The gate does not fail for it, and in a tier whose approver is `agent` a person merges, with a reason that names
+A changed file whose patch the code host does not give, such as a large file, is named in one line as not read. The gate does not fail for it, and in a tier whose approver is `agent` a person merges, with a reason that names
 the count of such files. A file with no patch and no added and no deleted line, such as an empty new file, a change
-of the mode only, or a renamed file, holds no new text and is no file not read. The code host lists at most 250
+of the mode only, or a renamed file, holds no new text and is no file not read. A binary file holds no text lines,
+and the code host gives it no patch and no added and no deleted line, so it counts as empty too. The code host lists at most 250
 commits of a change request. When the collector read fewer commits than the count that the code host names, the gate
 names the count of the commits not read in one line, and in a tier whose approver is `agent` a person merges. The
 collector writes the fact `added_text`: the added lines with their paths and numbers, the files not read, the title,

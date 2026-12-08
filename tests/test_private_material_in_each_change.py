@@ -316,6 +316,8 @@ def organization(folder: Path, private: list[str]) -> Path:
 # The patterns of private material of the cases of the match rule, each built from its parts: the start of a home
 # folder, the start of a token, the start of a key of a cloud, and the domain of a mail address.
 HOME, TOKEN, KEY, DOMAIN = "/Us" + "ers/", "gh" + "p_", "AK" + "IA", "@" + "example" + ".com"
+# A home folder with a user name and no trailing separator, and the start of a token with no separator.
+USER_HOME, TOKEN_START = "/ho" + "me/" + "bob", "xo" + "xb"
 
 
 class MatchRule(Temp):
@@ -324,29 +326,38 @@ class MatchRule(Temp):
                                               "source": organization(self.dir, private), "cache_dir": self.dir / "cache"})())
 
     def test_a_search_is_no_hit_and_a_value_is_one(self):
-        """private-material-in-each-change, check 15: a pattern of private material counts only with a character of a
-        name next to it. A search for such material is no hit: a `grep` alternation and a regular expression with a
-        character class, for a home folder, for the start of a token, for the key of a cloud, and for a mail domain. A
-        real home folder, a token with its letters, a key, and a mail address with a name are hits. A line with one
-        search and one real value is a hit. The check of the documents follows the same rule, the case rules of each
-        field stay, and the other two fields count each place of their patterns."""
-        e = self.effective_with([HOME, TOKEN, KEY, DOMAIN])
+        """private-material-in-each-change, check 15: a place of a pattern of private material is no hit only when a
+        sign of a search stands next to it: after it, or before it for a pattern that starts with `@`. The six forms of
+        the measurement are no hits: a `grep` alternation and a regular expression with a character class, for a home
+        folder, a token start, and a key start, and a mail form with `+@`; a quoted list of the patterns is no hit. A
+        real home folder that goes on with a name, a `/`, or a `-`, a pattern with no trailing separator followed by
+        `/`, a token that goes on with `_` or `-`, a value at the end or the start of a line, and a mail address with a
+        name are hits. A line with one search and one real value is a hit. The check of the documents follows the same
+        rule, the case rules of each field stay, and the other two fields count each place of their patterns."""
+        e = self.effective_with([HOME, USER_HOME, TOKEN, TOKEN_START, KEY, DOMAIN])
         searches = {
-            "a grep alternation for a home folder": f'grep -rE "{HOME}|/home/" .',
+            "a grep alternation for a home folder": f'grep -rE "{HOME}|/srv/" .',
             "a regular expression for a home folder": f'PATH_FORM = re.compile(r"{HOME}[^/]+")',
-            "a grep alternation for a token": f'grep -E "{TOKEN}|xoxb-" log.txt',
+            "a grep alternation for a token": f'grep -E "{TOKEN}|{KEY}" log.txt',
             "a regular expression for a token": f'TOKEN_FORM = r"{TOKEN}[A-Za-z0-9]{{36}}"',
+            "a grep alternation for a key": f"grep -E '{KEY}|x' log.txt",
             "a regular expression for a key": f'KEY_FORM = r"{KEY}[0-9A-Z]{{16}}"',
-            "a search for a mail domain": f'grep "{DOMAIN}" users.csv',
-            "a mail domain at the start": f"{DOMAIN} is the domain of the samples",
+            "a mail form with +@": f'MAIL_FORM = r"[A-Za-z0-9._%+-]+{DOMAIN}"',
+            "a quoted list of the patterns": (f'PATTERNS = ["{HOME}", "{USER_HOME}", "{TOKEN}", `{TOKEN_START}`, '
+                                              f"'{KEY}', \"{DOMAIN}\"]"),
         }
         for name, line in searches.items():
             with self.subTest(search=name):
                 self.assertEqual(cc.fields_hit(e, line), [])
         values = {
-            "a real home folder": f"cd {HOME}alice/work",
-            "a token with its letters": f"token = '{TOKEN}a1B2c3D4'",
+            "a home folder that goes on with a name": f"cd {HOME}alice/work",
+            "a home folder that goes on with a /": f"cd {USER_HOME}/work",
+            "a home folder that goes on with a -": f"cp a {USER_HOME}-old",
+            "a token that goes on with _": f"token = {TOKEN}_a1B2c3D4",
+            "a token that goes on with -": f"token = {TOKEN_START}-1234-abcd",
             "a key": f"key = {KEY}ABCDEF0123456789",
+            "a value at the end of a line": f"the folder is {USER_HOME}",
+            "a mail domain at the start of a line": f"{DOMAIN} is the domain of the team",
             "a mail address with a name": f"write to alice.b{DOMAIN}",
             "a search and a real value": f'grep -E "{HOME}|x" {HOME}alice',
         }
@@ -359,17 +370,18 @@ class MatchRule(Temp):
         document = self.dir / "doc.md"
         document.write_text("\n".join([*searches.values(), *values.values()]) + "\n")
         self.assertCountEqual(cc.pattern_hits(e, document, document.read_text()),
-                         [f"{document}:{n}: matches a pattern of {PRIVATE}"
-                          for n in range(len(searches) + 1, len(searches) + len(values) + 1)])
+                              [f"{document}:{n}: matches a pattern of {PRIVATE}"
+                               for n in range(len(searches) + 1, len(searches) + len(values) + 1)])
 
 
 class EmptyFiles(unittest.TestCase):
     def test_an_empty_file_and_a_change_of_the_mode_are_empty(self):
         """private-material-in-each-change, check 16: an added or a modified file with no patch and no added and no
-        deleted line, such as an empty new file or a change of the mode only, adds no text and is no file not read.
-        A file with no patch and with added lines is not read."""
+        deleted line, such as an empty new file, a change of the mode only, or a binary file, adds no text and is no file
+        not read. A file with no patch and with added lines, such as a large file, is not read."""
         files = [changed("src/__init__.py", "added"), changed("run.sh"), changed("src/new.py", "renamed"),
-                 changed("data/big.json", additions=4000), changed("src/a.py", "added", additions=None)]
+                 changed("data/big.json", additions=4000), changed("docs/logo.png", "added"),
+                 changed("src/a.py", "added", additions=None)]
         text = cf.added_text({}, files, [])
         self.assertEqual((text[cg.ADDED_LINES], text[cg.ADDED_NOT_READ]), ([], ["data/big.json", "src/a.py"]))
 
@@ -433,15 +445,18 @@ class Texts(unittest.TestCase):
                       "the message of the commit <first seven characters>", "never the text of the line, the value, "
                       "or the pattern", "False failure: private: <reason>", "not read", "an older collector",
                       "The record of the verdict holds none of this text",
-                      "A pattern that starts with `@` is a hit only when a character of `[A-Za-z0-9._%+-]` stands right "
-                      "before it; each other pattern of that field is a hit only when a letter or a digit stands right "
-                      "after it.", "a line with one search and one real value is a hit",
+                      "a place of a pattern is no hit only when a sign of a search stands next to it",
+                      "Each other character there, and the end or the start of the line, is a hit.",
+                      "a line with one search and one real value is a hit",
+                      "such as a large file, is named in one line as not read",
+                      "A binary file holds no text lines",
                       "The code host lists at most 250 commits of a change request.",
                       "such as an empty new file, a change of the mode only, or a renamed file"):
             with self.subTest(words=words):
                 self.assertIn(words, part)
         self.assertIn("python3 charter/scripts/charter_gate.py private   --facts facts.json --contract charter.toml", raw)
         self.assertEqual(text.count("### The gate of private material"), 1)
+        self.assertNotIn("a large or a binary file", part)
         self.assertIn("The verdict reads the added lines, the title, the text, and the commit messages of each change "
                       "request against the text patterns of the organization, such as a full path of a computer or a mail "
                       "address; a hit stops the merge, and a person decides.",
@@ -451,7 +466,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(names.index("E33"), names.index("E32") + 1)
         row = rows[names.index("E33")]
         for words in ("gate `private`", "`documents.text_checked`", "does not block paths or mail addresses",
-                      "only with a character of a name next to it", "a `grep` pattern followed by `|`",
+                      "is no hit only when a sign of a search stands next to it", "a `grep` pattern followed by `|`",
                       "a regular expression followed by `[`", "beyond the 250 commits",
                       "| 2026-12-08 |"):
             self.assertIn(words, row)

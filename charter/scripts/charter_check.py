@@ -94,14 +94,13 @@ FIELD_TEXT_CHECKED = "documents.text_checked"
 FIELD_ABSENT = "documents.absent"
 FIELD_CODE_PATHS = "documents.code_paths"
 FIELD_PRODUCT = "checks.product"
-# The patterns of private material: the start of a home folder, of a token, or of a mail address. A real value always
-# goes on with a name, so a match counts only with a character of a name next to it: before a pattern that starts with
-# `@`, the local part of a mail address; after each other pattern, a letter or a digit. A search for such material, a
-# `grep` alternation or a regular expression, has `|` or `[` there, and is no hit. The other fields match as they are.
+# The patterns of private material: the start of a home folder, of a token, or of a mail address. A check that searches
+# for such material on purpose, a `grep` alternation, a regular expression, or a quoted list of the patterns, has a sign
+# of a search next to the pattern: after it, or before it for a pattern that starts with `@`. Such a place is no hit.
+# Each other character there, and the end or the start of the line, is a hit. The other fields match as they are.
 FIELD_PRIVATE_MATERIAL = "text.private_material_patterns"
 MAIL_START = "@"
-BEFORE_A_MAIL = re.compile(r"[A-Za-z0-9._%+-]")
-AFTER_A_VALUE = re.compile(r"[A-Za-z0-9]")
+SEARCH_SIGNS = frozenset("|[](){}*+?^$\\'\"`")
 FIELD_NO_PRODUCT_REASON = "checks.no_product_reason"
 
 # The model of each agent role of the factory: a full model name of Claude Code, with `[1m]` for the long context.
@@ -584,21 +583,21 @@ def checked_patterns(e: Effective) -> list[tuple[str, str, bool]]:
 
 
 def holds_pattern(line: str, pattern: str, ignore_case: bool, field: str = "") -> bool:
-    """Whether one line holds one pattern of `checked_patterns`, of the field. A pattern of private material counts only
-    with a character of a name next to it, see FIELD_PRIVATE_MATERIAL; each place of the pattern in the line is tried,
-    so a line with one search and one real value holds it. Each other field counts each place of the pattern."""
+    """Whether one line holds one pattern of `checked_patterns`, of the field. A place of a pattern of private material
+    is no hit only when a sign of a search stands next to it, see FIELD_PRIVATE_MATERIAL; each place of the pattern in
+    the line is tried, so a line with one search and one real value holds it. Each other field counts each place."""
     text = line.lower() if ignore_case else line
     if field != FIELD_PRIVATE_MATERIAL:
         return pattern in text
     start = text.find(pattern)
     while start != -1:
+        end = start + len(pattern)
         if pattern.startswith(MAIL_START):
-            if start > 0 and BEFORE_A_MAIL.fullmatch(text[start - 1]):
-                return True
+            next_to = text[start - 1] if start > 0 else ""
         else:
-            end = start + len(pattern)
-            if end < len(text) and AFTER_A_VALUE.fullmatch(text[end]):
-                return True
+            next_to = text[end] if end < len(text) else ""
+        if next_to not in SEARCH_SIGNS:
+            return True
         start = text.find(pattern, start + 1)
     return False
 
