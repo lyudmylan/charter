@@ -96,6 +96,20 @@ class Setup(Temp):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertFalse((self.clone / "person").exists())
 
+    def test_a_clone_or_a_folder_that_is_no_folder_cannot_run(self):
+        """person-folder: a clone that is not a folder, or a folder of the person that is a file, exits with code 2."""
+        result = command("charter-person", "--folder", str(self.folder), "--target", str(self.dir / "absent"),
+                         "--repo", "app", "--person", "bob", "--quality", QUALITY)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("the clone is not a folder", result.stdout + result.stderr)
+        self.assertFalse(self.folder.exists())
+        self.folder.write_text("a file\n")
+        result = self.person()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("the folder of the person is not a folder", result.stdout + result.stderr)
+        self.assertEqual(self.folder.read_text(), "a file\n")
+        self.assertEqual(self.status(), "")
+
     def test_one_folder_serves_one_repo(self):
         """person-folder, check 3."""
         self.assertEqual(self.person(repo="other").returncode, 0)
@@ -195,8 +209,18 @@ class Root(Temp):
         missing = command("charter-check", "all", str(self.contract), "--root", str(self.clone))
         self.assertEqual(missing.returncode, 1, missing.stdout)
         self.assertIn(RULES, missing.stdout)
+        (self.dir / "outside.md").write_text("# Outside the clone\n")
+        written = self.contract.read_text()
+        for name in ("../outside.md", str(self.dir / "outside.md")):
+            with self.subTest(name=name):
+                self.contract.write_text(written.replace(f'"{RULES}"', f'"{name}"'))
+                outside = command("charter-check", "all", str(self.contract), "--root", str(self.clone))
+                self.assertEqual(outside.returncode, 1, outside.stdout)
+                self.assertIn(f"{name}: an instruction file of instructions.read is not a path under the root",
+                              outside.stdout)
+        self.contract.write_text(written)
 
-        text = self.contract.read_text().replace("[checks]", '[boundary]\nno_write = [".github/**"]\n\n[checks]')
+        text = self.contract.read_text().replace("[checks]", '[boundary]\nno_write = [".github/**"]\nno_read = [".env"]\n\n[checks]')
         self.contract.write_text(text)
         boundary = command("charter-check", "boundary", str(self.contract), "--root", str(self.clone))
         self.assertEqual(boundary.returncode, 0, boundary.stdout)
@@ -204,6 +228,8 @@ class Root(Temp):
         clone = self.clone.resolve().as_posix()
         self.assertIn(f"Edit(/{clone}/.github/**)", settings["permissions"]["deny"])
         self.assertIn(f"{clone}/.github/**", settings["sandbox"]["filesystem"]["denyWrite"])
+        self.assertIn(f"Read(/{clone}/.env)", settings["permissions"]["deny"])
+        self.assertIn(f"{clone}/.env", settings["sandbox"]["filesystem"]["denyRead"])
         folder = command("charter-check", "boundary", str(self.contract))
         self.assertIn(f"{self.folder.resolve().as_posix()}/.github/**",
                       json.loads(folder.stdout)["sandbox"]["filesystem"]["denyWrite"])

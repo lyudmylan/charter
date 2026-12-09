@@ -37,5 +37,7 @@
 
 ## Tests
 
-`tests/test_person.py` with the classes `Setup`, `Contract`, `Root`, and `Texts` and the nine named tests of the
-intent. The product test gets the scenario "the folder of a person". The existing tests run as they are.
+`tests/test_person.py` with the classes `Setup`, `Contract`, `Root`, and `Texts`: the nine named tests of the
+intent, and four more that no check names: a folder inside a clone with no git, a clone or a folder of the person
+that is no folder (exit code 2), an instruction file outside the clone, and a contract with neither `[person]` nor
+`[source]`. The test of check 7 also tries `no_read` and an `instructions.read` path outside the root. The product test gets the scenario "the folder of a person". The existing tests run as they are.

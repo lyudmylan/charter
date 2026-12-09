@@ -21,7 +21,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import charter_check as cc  # noqa: E402
@@ -36,7 +36,6 @@ CONTRACT_FILE = cs.CONTRACT_FILE
 RECORDS_DIR = "records"
 DEFAULT_BRANCH = "main"
 GIT_TOP_LEVEL = [cc.GIT, "rev-parse", "--show-toplevel"]
-PARENT = ".."
 
 # flag -> the question for the interactive mode. The order is the order of the questions.
 ASKED = {
@@ -88,8 +87,7 @@ def is_inside(folder: Path, top: Path) -> bool:
 
 
 def relative_to_clone(name: str) -> bool:
-    path = PurePosixPath(name)
-    return bool(name) and not path.is_absolute() and PARENT not in path.parts and not Path(name).is_absolute()
+    return cc.relative_to_root(name)
 
 
 def repo_of(contract: Path) -> str | None:

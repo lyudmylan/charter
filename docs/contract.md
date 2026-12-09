@@ -60,7 +60,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `documents.text_checked` | set | Files that must contain none of the text-checked patterns |
 | `documents.absent` | set | Path patterns that the repo must not hold: the contract checks fail when a file is under one of them. The setup step writes the folders of decision files. Needs the version 0.3.5 of the core |
 | `instructions.file` | text | The instruction file of the repo |
-| `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing. Needs the version 0.3.62 of the core |
+| `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing, or a path that is absolute or leaves the root. Needs the version 0.3.62 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
 | `checks.quality` | set | Commands that must pass before a push. They run on the code of the change. |
@@ -106,8 +106,8 @@ from one JSON file. A collecting step writes that file on the code host; the gat
 python3 charter/scripts/charter_gate.py link      --facts facts.json
 python3 charter/scripts/charter_gate.py documents --facts facts.json --contract charter.toml
 python3 charter/scripts/charter_gate.py private   --facts facts.json --contract charter.toml
-python3 charter/scripts/charter_gate.py quality   --contract charter.toml
-python3 charter/scripts/charter_gate.py product   --contract charter.toml
+python3 charter/scripts/charter_gate.py quality   --contract charter.toml [--root DIR]
+python3 charter/scripts/charter_gate.py product   --contract charter.toml [--root DIR]
 python3 charter/scripts/charter_gate.py verdict   --facts facts.json --contract charter.toml [--json]
 ```
 

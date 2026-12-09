@@ -42,7 +42,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # ---------------------------------------------------------------------------
 # Configuration. Every name, key, message, and pattern lives here, once.
@@ -196,6 +196,7 @@ MSG = {
     "person_origin": "no source: the contract of the person {person}",
     "person_no_source": "{name}: the contract of a person has no [{table}]",
     "read_missing": "{path}: an instruction file of {field} is missing under the root of the code",
+    "read_outside": "{path}: an instruction file of {field} is not a path under the root of the code",
     "bad_locks": "{name}: {table}.{key} must be a list of text",
     "unknown_field": "{name}: unknown field {field}",
     "bad_value": "{name}: field {field}: {problem}",
@@ -842,10 +843,22 @@ def instructions_problems(e: Effective, path: Path) -> list[str]:
     return problems + pattern_hits(e, path, text)
 
 
+def relative_to_root(name: str) -> bool:
+    """A name that is relative to a root: not empty, not absolute, and with no parent segment."""
+    return bool(name) and not Path(name).is_absolute() and not PurePosixPath(name).is_absolute() \
+        and ".." not in PurePosixPath(name).parts
+
+
 def read_problems(e: Effective, root: Path) -> list[str]:
     """Each instruction file of instructions.read that is not a file under the root of the code."""
-    return [msg("read_missing", path=name, field=FIELD_INSTRUCTIONS_READ)
-            for name in e.values.get(FIELD_INSTRUCTIONS_READ, []) or [] if not (root / name).is_file()]
+    problems: list[str] = []
+    for name in e.values.get(FIELD_INSTRUCTIONS_READ, []) or []:
+        path = root / name
+        if not relative_to_root(name) or not path.resolve().is_relative_to(root.resolve()):
+            problems.append(msg("read_outside", path=name, field=FIELD_INSTRUCTIONS_READ))
+        elif not path.is_file():
+            problems.append(msg("read_missing", path=name, field=FIELD_INSTRUCTIONS_READ))
+    return problems
 
 
 def cmd_all(args) -> int:
