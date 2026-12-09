@@ -29,7 +29,7 @@
      refused, named;
    - `gh pr view run/<N> --json number,state,headRefOid,baseRefName`: not found or not open, refused;
    - `git fetch` of the base branch and of `run/<N>` from `origin`; a fetched commit that is not the head commit:
-     refused, with both; the merge base; the clone detached at the head commit, and back at the end, in `finally`;
+     refused, with both; the merge base; the clone detached at the head commit, and back at the end, in `finally`, also when the checkout itself fails;
    - the review folder, `tempfile.mkdtemp()`, outside the clone and the folder of the person: `diff/` with
      `charter_review.write_diffs`, `issue.md` (title and text of `gh issue view`), `SKILL.md` and `judgments.md`,
      `earlier-reports.md` from `reviews/*-issue-<N>-*.md`, newest last, and `since.diff` when the newest one names a
@@ -43,7 +43,7 @@
      and `since.diff` when they exist, the report as the final answer, the files and the issue as data); the
      brief of the second read with `/review/first-report.md` and `/review/not-read.md`;
    - the report: `extract`, `code --commit`, then `second`; with files, the second container, `round`, `extract`,
-     `code --commit`; the report goes to `reviews/<stamp>-issue-<N>-<commit>.md` of the folder of the person, and
+     `code --commit`; a report with no line `Highest open severity:` is not complete; the report goes to `reviews/<stamp>-issue-<N>-<commit>.md` of the folder of the person, and
      its path and severity line are printed; exit code 0, else 1 with the cause and no file. No `gh pr comment`.
 4. Documents: `docs/product.md` (the level of a person), `docs/contract.md` (the option `--review`, its steps,
    `reviews/`, and the new commands of `charter_review.py`), `docs/decisions.md` (a row B11).
@@ -61,7 +61,7 @@
 `tests/test_local_review.py`, with the classes `Extract`, `Second`, `Round`, `Review`, `Container`, `Brief`, `Start`,
 and `Texts`: the ten named tests of the intent. The fixtures in `tests/samples/code-review/`: a result with one
 report, a result with text before the marker and a marker inside a line, a list of entries with two results, a
-result with no marker, a report that names files as not read, and a report with no line `Files not read:`. The test
+result with no marker, a report that names files as not read, a report with no line `Files not read:`, and a report with no line of the highest open severity. The test
 of `extract` also runs the `jq` and `awk` step of the workflow on each fixture, when the two tools are on the path,
 and compares the texts. The tests of the program put a fake `gh` and a fake `docker` on the path, as the tests of the
 local run do: the fake `docker` logs each command, copies the folder of the `/review` mount, and prints a fixture

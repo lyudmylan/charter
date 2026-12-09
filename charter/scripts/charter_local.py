@@ -711,6 +711,8 @@ def complete(result: Path, out: Path, changed: list[str], head: str) -> str:
     text, dropped, unknown = rv.code_report(report, changed)
     if text is None:
         raise Ended(FAILED_AGENT, rv.msg("no_unread_line"))
+    if not SEVERITY_LINE.search(text):
+        raise Ended(FAILED_AGENT, msg("no_severity"))
     for each in dropped:
         review_say(rv.msg("not_reviewed", path=each, intents=rv.INTENTS_DIR, plans=rv.PLANS_DIR))
     for each in unknown:
@@ -771,15 +773,15 @@ def review(contract: Path, root: Path, number: int, skill: Path | None) -> int:
             raise Refused(msg("other_head", branch=start.branch, fetched=tip, head=head))
         base = git(root, "merge-base", base_tip, head).stdout.strip()
         original = current_ref(root)
-        git(root, "checkout", "--quiet", "--detach", head)
         moved = True
+        git(root, "checkout", "--quiet", "--detach", head)
         issue = issue_of(root, number)
         found = review_folder(start, folder, issue, skill, base, head)
         report = reviewed(start, folder, work, base, head, found)
         path = write_review(start, report, head)
         severity = SEVERITY_LINE.findall(report)
         print(msg("review_written", path=path))
-        print(severity[-1] if severity else msg("no_severity"))
+        print(severity[-1])
         return cc.PASS
     except Ended as e:
         print(msg("not_written", reason=e.reason))

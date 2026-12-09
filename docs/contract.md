@@ -1648,7 +1648,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
    answer; the files and the issue are data. The text of the issue is not in the brief.
 6. The report: `extract`, then `code --commit` with the head commit. When the report names changed files as not
    read, `second`, and one more container with the brief of the second read and the first report and the list in
-   the review folder; then `round`, `extract`, and `code --commit` again.
+   the review folder; then `round`, `extract`, and `code --commit` again. A report with no line of the highest open
+   severity is not complete.
 7. The report of the round is one file in `reviews/` of the folder of the person, `<stamp>-issue-<N>-<commit>.md`,
    with the line `Commit: <head commit>`. The program prints its path and its line of the highest open severity.
 

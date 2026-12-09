@@ -359,11 +359,13 @@ class Second(SecondCommand, Temp):
         self.assertIn("Highest open severity: low", reports[0].read_text())
         self.assertIn("Highest open severity: low", result.stdout)
         self.assert_back()
-        # A report with no marker, with no line `Files not read:`, or of another commit: exit 1, no file, the cause.
+        # A report with no marker, with no line `Files not read:`, with no severity line, or of another commit: exit 1,
+        # no file, the cause.
         shutil.rmtree(self.folder / "reviews")
         for name, extra, cause in (
                 ("no marker", {"FAKE_RESULTS": '["no-marker.json"]'}, "holds no marker line"),
                 ("no line", {"FAKE_RESULTS": '["no-unread-line.json"]'}, "no line `Files not read: none`"),
+                ("no severity", {"FAKE_RESULTS": '["no-severity.json"]'}, "holds no line of the highest open severity"),
                 ("other commit", {"FAKE_COMMIT": "b" * 40}, f"no line `Commit: {self.head}`")):
             with self.subTest(case=name):
                 result = self.review(**extra)
@@ -457,7 +459,7 @@ class Container(Temp):
         flags = tail[2:]
         self.assertEqual(flags[:2], ["--output-format", "json"])
         self.assertEqual(flags[flags.index("--model") + 1], "claude-sonnet-5-5")
-        self.assertEqual(flags[flags.index("--max-turns") + 1], "44")
+        self.assertEqual(flags[flags.index("--max-turns") + 1], str(rv.turns(["app.py", "lib.py"])))
         self.assertEqual(flags[flags.index("--permission-mode") + 1], "dontAsk")
         allowed = flags[flags.index("--allowedTools") + 1].split(",")
         self.assertEqual(allowed, ["Read(//workspace/**)", "Read(//review/**)", "Glob(//workspace/**)",
@@ -482,6 +484,14 @@ class Container(Temp):
                          [f"type=bind,source={clone},target=/workspace"])
         self.assertNotIn("readonly", "\n".join(before))
         self.assertEqual(before[-3:], ["charter-run-app", "-p", "hello"])
+        # A contract that names the model of the reviewer of the code gives that model.
+        with self.contract.open("a") as handle:
+            handle.write('\n[models]\ncode_reviewer = "claude-opus-5-5"\n')
+        result = self.review()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        flags = self.docker_calls()[0]
+        self.assertEqual(flags[flags.index("--model") + 1], "claude-opus-5-5")
+        self.assertEqual(flags[flags.index("--max-turns") + 1], str(rv.turns(["app.py", "lib.py"])))
 
 
 class Brief(Temp):

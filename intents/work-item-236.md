@@ -54,9 +54,9 @@ file that the agent of the run cannot reach.
      `charter-container run` (the firewall, the hosts, the token of Claude by its name only), except for the mounts:
      the clone read only at `/workspace`, and the review folder read only at `/review`, and no other mount. The
      reviewer can write no file that outlives the container: its report is its final answer, the output of the
-     container. The arguments for `claude`: the brief with `-p`, `--output-format json`, the model of
-     `models.code_reviewer` of the contract of the person or the default of that field, the limit of
-     `charter_review.py turns` for the changed files, `--permission-mode dontAsk`, and the closed list of the
+     container. The arguments for `claude`: the brief with `-p`, `--output-format json`, `--model` with the model
+     of `models.code_reviewer` of the contract of the person or the default of that field, `--max-turns` with the
+     limit of `charter_review.py turns` for the changed files, `--permission-mode dontAsk`, and the closed list of the
      workflow, `Read`, `Glob`, and `Grep` of `/workspace` and `/review`, `Bash(git diff:*)`, and `Bash(git log:*)`, with
      no command of `gh` and no `--dangerously-skip-permissions`.
   5. The brief: a fixed text that tells the reviewer to follow `/review/SKILL.md` exactly, at the depth `deep`; that
@@ -128,7 +128,9 @@ among them `charter.toml`, `AGENTS.md`, and `.github/**` of this repo.
 5. The command of the container of the reviewer, as the fake `docker` records it, mounts the clone read only at
    `/workspace` and the review folder read only at `/review` and nothing else, names no folder of the person and no
    `.claude`, `.ssh`, or `.gitconfig`, names the token of Claude by its name only, and gives `claude` the brief,
-   `--output-format json`, `--permission-mode dontAsk`, a closed list of tools with no `gh`, and no
+   `--output-format json`, `--model` with the model of `models.code_reviewer` of the contract, or the default of that
+   field when the contract names none, `--max-turns` with the limit of `charter_review.py turns` for the changed
+   files, `--permission-mode dontAsk`, a closed list of tools with no `gh`, and no
    `--dangerously-skip-permissions`; the review folder holds the diff files, `issue.md` with the text of the issue,
    and `SKILL.md`; `charter-container run --print` prints the same command as before this work item.
    test: `tests/test_local_review.py::Container.test_the_reviewer_reads_the_clone_and_the_diffs_and_writes_no_file`
@@ -138,14 +140,16 @@ among them `charter.toml`, `AGENTS.md`, and `.github/**` of this repo.
 7. A fake reviewer whose first report names a changed file as not read starts a second container, whose review folder
    holds the first report and the list of that file with its diff file; the report written is the one of the second
    read. A fake reviewer whose report has no marker, no line `Files not read:`, or a line `Commit:` of another commit
-   gives exit code 1, writes no file in `reviews/`, and names the cause.
+   gives exit code 1, writes no file in `reviews/`, names the cause, and leaves the clone with no change, on the
+   branch where it was.
    test: `tests/test_local_review.py::Second.test_a_local_review_reads_the_files_that_its_first_report_did_not_read`
 8. A second review of the same issue gives the earlier report to the reviewer in `earlier-reports.md`, and
    `since.diff` holds the diff from the commit of that report to the new head commit.
    test: `tests/test_local_review.py::Review.test_a_later_review_reads_the_earlier_report_and_the_diff_since_it`
 9. The program refuses with exit code 1, before any container, a change request of `run/<N>` that is not open or that
    `gh` does not find, a fetched commit that is not the head commit of the change request, and a skill folder with no
-   `SKILL.md`, and names the cause; with no `gh` or no `docker` on the path it exits with code 2 and names the tool.
+   `SKILL.md`, names the cause, and leaves the clone on the branch where it was; with no `gh` or no `docker` on the
+   path it exits with code 2 and names the tool.
    test: `tests/test_local_review.py::Start.test_the_review_refuses_before_the_container`
 10. The usage text of `charter_review.py` names `extract`, `second`, `round`, and `--commit`; both manifests name the
    same version after 0.3.64; `docs/product.md` names the review of a local run and its report in the folder of the
