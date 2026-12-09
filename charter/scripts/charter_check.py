@@ -124,6 +124,13 @@ FIELD_NO_PRODUCT_REASON = "checks.no_product_reason"
 MODEL_FIELDS = ("models.planner", "models.developer", "models.intent_reviewer", "models.code_reviewer")
 MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]*(\[1m\])?$")
 
+# The hosts that the network of the container of a local run reaches: each a bare host name, labels of letters, digits,
+# and hyphens between dots. A scheme, a port, a path, a wildcard, or a space is no bare name. The value goes into the
+# firewall of the container, so the check takes one form of a name and nothing else.
+HOST_FIELDS = ("container.hosts",)
+BARE_HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                       r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+
 # Path patterns: `*` and `?` stay inside one segment; `**` crosses segments.
 PATH_WILDCARDS = "*?"
 SEGMENT_SEPARATOR = "/"
@@ -201,6 +208,7 @@ MSG = {
     "unknown_field": "{name}: unknown field {field}",
     "bad_value": "{name}: field {field}: {problem}",
     "bad_model": "expected a full model name of Claude Code",
+    "bad_host": "expected bare host names, with no scheme, port, path, wildcard, or space: {hosts}",
     "lock_unknown": "{name}: lock names an unknown field {field}",
     "lock_no_value": "{name}: locked field without value: {field}",
     "not_repo": "{name}: not a repo contract",
@@ -441,6 +449,12 @@ def validate(data: dict, fields: dict, name: str) -> Validated:
         if path in MODEL_FIELDS and not (isinstance(value, str) and MODEL_NAME.fullmatch(value)):
             errors.append(msg("bad_value", name=name, field=path, problem=msg("bad_model")))
             continue
+        if path in HOST_FIELDS:
+            bad = [host for host in value if not BARE_HOST.fullmatch(host)]
+            if bad:
+                errors.append(msg("bad_value", name=name, field=path,
+                                  problem=msg("bad_host", hosts=", ".join(repr(host) for host in bad))))
+                continue
         values[path] = value
 
     for lock in locks:

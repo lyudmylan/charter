@@ -119,6 +119,10 @@ note = "The instruction file of the repo. Each rule line in it ends with the ide
 kind = "set"
 note = "The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. The contract checks fail when one is missing."
 
+[fields."container.hosts"]
+kind = "set"
+note = "The hosts that the network of the container of a local run reaches, in the contract of a person: each a bare host name, with no scheme, port, path, wildcard, or space. Each other connection of the container is refused."
+
 [fields."documents.code_paths"]
 kind = "set"
 note = "Path patterns. When a file under one of them changes, a necessary document must change too, or the change carries a recorded reason."

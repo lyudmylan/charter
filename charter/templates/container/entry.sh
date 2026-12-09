@@ -1,0 +1,29 @@
+#!/bin/bash
+# The entry of the container of a local run of Charter. It starts as root: it sets the firewall, ends the container
+# when the firewall fails, and then starts claude, with the arguments of the command, as the user agent. setpriv
+# drops root and each capability, and the container runs with no-new-privileges, so no way leads back to root.
+set -euo pipefail
+
+FIREWALL=/usr/local/lib/charter/init-firewall.sh
+AGENT_USER=agent
+AGENT_HOME=/agent
+WORKSPACE=/workspace
+
+if ! "$FIREWALL"; then
+  echo "entry: the firewall failed; the container ends and no agent starts" >&2
+  exit 1
+fi
+
+# The agent takes the uid and the gid of the owner of the clone, so it can change the files of the clone and git
+# does not refuse the repo as of another owner. An owner of uid 0 gives the user agent: the agent is never root.
+AGENT_UID=$(stat -c %u "$WORKSPACE")
+AGENT_GID=$(stat -c %g "$WORKSPACE")
+if [ "$AGENT_UID" -eq 0 ] || [ "$AGENT_GID" -eq 0 ]; then
+  AGENT_UID=$(id -u "$AGENT_USER")
+  AGENT_GID=$(id -g "$AGENT_USER")
+fi
+chown -R "$AGENT_UID:$AGENT_GID" "$AGENT_HOME"
+
+export HOME="$AGENT_HOME" USER="$AGENT_USER" LOGNAME="$AGENT_USER"
+exec setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
+  --inh-caps=-all --bounding-set=-all -- claude "$@"
