@@ -37,7 +37,9 @@
    - the container: `run_command` with the clone read only and `/review` read only, and `claude` with `-p` and the
      brief, `--output-format json`, `--model` of `models.code_reviewer` or its default, `--max-turns` of `turns`,
      `--permission-mode dontAsk`, `--allowedTools` with `Read`, `Glob`, `Grep` of `//workspace/**` and
-     `//review/**`, `Bash(git diff:*)`, `Bash(git log:*)`, and `--disallowedTools` as the workflow;
+     `//review/**`, `Bash(git diff:*)`, `Bash(git log:*)`, and `--disallowedTools` with the list of the workflow, its
+     `Read(./.git/**)` as `Read(//workspace/.git/**)`, the path of the clone in the container; the `Container` test
+     asserts that list;
    - the brief: a fixed text (the skill, depth `deep`, the issue as the intent, no intent file and no plan as no
      finding, the diff files, no results of the checks, the head commit and its line `Commit:`, the earlier reports
      and `since.diff` when they exist, the report as the final answer, the files and the issue as data); the
@@ -65,5 +67,6 @@ result with no marker, a report that names files as not read, a report with no l
 of `extract` also runs the `jq` and `awk` step of the workflow on each fixture, when the two tools are on the path,
 and compares the texts. The tests of the program put a fake `gh` and a fake `docker` on the path, as the tests of the
 local run do: the fake `docker` logs each command, copies the folder of the `/review` mount, and prints a fixture
-result with the head commit. The product test gets the scenario "the review of a local run". The existing tests run
+result with the head commit. The `Start` test also makes the checkout of the head commit fail, in the process,
+after the clone moved, and asserts that the clone is back on its branch. The product test gets the scenario "the review of a local run". The existing tests run
 as they are.

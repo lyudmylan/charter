@@ -8,6 +8,8 @@ commit. No container starts and no network is used. Run: python3 -m unittest dis
 Each test names the intent and the check that it implements, in its docstring.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -17,6 +19,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
@@ -466,6 +469,10 @@ class Container(Temp):
                                    "Glob(//review/**)", "Grep(//workspace/**)", "Grep(//review/**)",
                                    "Bash(git diff:*)", "Bash(git log:*)"])
         self.assertFalse([tool for tool in allowed if "gh " in tool or "gh:" in tool])
+        # The denied list of the workflow, with the .git folder of the clone at its path in the container.
+        self.assertEqual(flags[flags.index("--disallowedTools") + 1].split(","),
+                         ["Read(//proc/**)", "Read(//workspace/.git/**)", "Bash(git diff*--ou*)",
+                          "Bash(git log*--ou*)", "Bash(git diff*--no-i*)"])
         self.assertNotIn("--dangerously-skip-permissions", args)
         # The review folder, as the fake docker found it.
         folder = self.snapshot / "0"
@@ -552,6 +559,23 @@ class Start(Temp):
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn(f"cannot run: the tool is not on the path: {missing}", result.stdout + result.stderr)
         self.assertEqual(self.docker_calls(), [])
+        self.assert_back()
+        # A checkout of the head commit that fails: exit 1, no container, the clone back on its branch.
+        real = cl.git
+
+        def failing(root, *args, **kwargs):
+            if args[:3] == ("checkout", "--quiet", "--detach"):
+                real(root, *args, **kwargs)
+                raise cl.Ended(cl.FAILED_STEP, "the checkout fails")
+            return real(root, *args, **kwargs)
+
+        with mock.patch.dict(os.environ, self.env(), clear=True), mock.patch.object(cl, "git", failing), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = cl.review(self.contract, self.clone, 7, None)
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn("the checkout fails", out.getvalue())
+        self.assertEqual(self.docker_calls(), [])
+        self.assertEqual(self.reports(), [])
         self.assert_back()
 
 
