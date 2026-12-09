@@ -48,6 +48,11 @@ of the runs live in a folder of the person beside the local clone, and the repo 
 contract names the repo, its main branch, its check commands, and the instruction files of the repo that an
 agent reads; it has no organization source. One folder serves one repo, and the scripts take the root of the
 code apart from the folder of the contract.
+A local run of an agent works in a container that holds the clone and no file of Charter, with a network that
+reaches only the hosts of the contract of the person. On the computer of a person, an agent with no person present
+could otherwise reach the files, the logins, and the other repos of that person, so the container is the boundary
+of a local run: the folder of the person, its home folder, and its logins stay outside, and the token of Claude
+comes from the environment of the person by its name only.
 
 ## Who does the work
 
@@ -102,7 +107,7 @@ production and back.
 Charter ships as two plugins.
 
 - `charter` holds the contract, the gates, the agent boundary, the stop rules, the
-  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo.
+  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, builds the image of a local run from a recipe in the folder of the person, and starts one agent in a fresh container of it, with the clone as its one mount.
 - `charter-practices` holds a small number of light skills. It needs `charter`, because
   its skills read the contract.
 - An organization with its own skills installs `charter` and maps its skills to the

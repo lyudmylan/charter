@@ -15,6 +15,12 @@ name = %{person}
 [instructions]
 read = [%{instructions}]
 
+# The hosts that the network of the container of a local run reaches: charter-container run refuses each other
+# connection. The host of the model is api.anthropic.com. Add the hosts of the tools of the repo, such as a package
+# registry. Each is a bare host name: no scheme, no port, no path, no wildcard.
+[container]
+hosts = ["api.anthropic.com"]
+
 # The check commands of the repo. They run in the clone.
 [checks]
 quality = [%{quality}]

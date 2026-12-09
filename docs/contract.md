@@ -61,6 +61,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `documents.absent` | set | Path patterns that the repo must not hold: the contract checks fail when a file is under one of them. The setup step writes the folders of decision files. Needs the version 0.3.5 of the core |
 | `instructions.file` | text | The instruction file of the repo |
 | `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing, or a path that is absolute or leaves the root. Needs the version 0.3.62 of the core |
+| `container.hosts` | set | The hosts that the network of the container of a local run reaches, in the contract of a person; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. Needs the version 0.3.63 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
 | `checks.quality` | set | Commands that must pass before a push. They run on the code of the change. |
@@ -1411,7 +1412,7 @@ change requests, one line each, for a sample review.
 ## The setup step
 
 `charter-setup` sets a repo up in one command. The plugin `charter` ships it in `bin/`, with
-`charter-update`, `charter-person`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, and `charter-milestone`; Claude Code puts that folder on the path of
+`charter-update`, `charter-person`, `charter-container`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, and `charter-milestone`; Claude Code puts that folder on the path of
 the shell while the plugin is enabled (the plugin documentation, "Executables"; claude.ai and Cowork do
 not install a plugin with a `bin/` folder, so that way of distribution is not open to Charter). From a
 clone of the Charter repo, the same scripts are `charter/scripts/charter_*.py`.
@@ -1477,6 +1478,47 @@ with the contract of the same repo gets no write, and the command says that it i
 The checks of a person run from the folder with the root of the code at the clone:
 `charter-check all <folder>/charter.toml --root <clone>` and
 `charter-gate quality --contract <folder>/charter.toml --root <clone>`.
+
+### The container of a local run
+
+`charter-container` starts an agent of a local run, with no person present, in a fresh container that holds the
+clone of the repo and no file of Charter. Its network reaches only the hosts of `container.hosts` of the contract of
+the person. On the code host each run gets a fresh machine; on the computer of a person, the container is the
+boundary, because an agent there could reach the files, the logins, and the other repos of the person.
+
+```
+charter-container --contract FILE --root CLONE build [--toolchain FILE] [--print]
+charter-container --contract FILE --root CLONE run [--print] [-- ARGS...]
+```
+
+`build` writes the recipe of the image from `charter/templates/container/` into the folder of the person, under
+`container/`, and builds the image `charter-run-<repo>` from that folder with `docker`. It writes no file into the
+clone. The recipe: `Dockerfile` (Node, Claude Code from npm, the tools of the firewall, the user `agent` with the uid
+1001, and the block of the toolchain between `# charter:toolchain:start` and `# charter:toolchain:end`, filled from
+`--toolchain FILE`, Dockerfile steps that install the tools of the repo; a file with a marker line is refused),
+`init-firewall.sh`, and `entry.sh`. The image copies no other file of Charter.
+
+`run` starts `claude ARGS...` in a fresh container of the image: `--rm`; the clone is the one mount, at
+`/workspace`, and the agent works there; the folder of the person, the home folder, the settings of Claude of the
+person, the git config, the SSH keys and the socket of the SSH agent, and the socket of the container tool are not
+mounted; the container gets the capabilities `NET_ADMIN` and `NET_RAW` for the firewall and no other added
+capability, is not privileged, and runs with `no-new-privileges`; the hosts go in `CHARTER_HOSTS`. The entry script
+runs the firewall as root and ends the container when it fails; the firewall sets the policies of INPUT, OUTPUT, and
+FORWARD to DROP, opens loopback and DNS, lets out only the addresses of the hosts in one ipset, and checks that
+`example.com`, a host outside the list, is not reached. Then the entry script starts `claude` as `agent`, with no
+capability and no rule that gives root back.
+
+The token of Claude comes from the environment of the person: each of `ANTHROPIC_API_KEY` and
+`CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`), so its value is in no argument, no
+printed line, and no file. With neither, `run` refuses and names the two. No token of the code host goes in, and no
+env file is used.
+
+With `--print`, a subcommand prints the command of the container tool, one argument per line, and runs nothing;
+`build --print` still writes the recipe. The command refuses, with the exit code 1 and no command, a contract with
+no `[person]`, no or an empty `container.hosts`, a host that is not a bare name, a folder of the person that is the
+clone or inside it, and a root that is no folder. With no `--print` and no `docker` on the path it cannot run, the
+exit code 2. A sandbox of Claude Code inside the container is not used: bubblewrap does not start in a default
+container. Windows and other container tools are not covered.
 
 ### The update of a repo
 

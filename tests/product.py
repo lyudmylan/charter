@@ -8,6 +8,7 @@ expected, else with 0. It removes its temporary folder.
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -230,6 +231,8 @@ def steps(repo: Path, work: Path) -> bool:
     if not charter_move(repo, work):
         return False
     if not folder_of_a_person(work):
+        return False
+    if not container_of_a_run(work):
         return False
     if not gate_of_private_material(repo, work):
         return False
@@ -779,6 +782,30 @@ def folder_of_a_person(work: Path) -> bool:
                 command("charter-person", "--folder", str(inside), *flags, cwd=work), 1, "inside the work tree"):
         return False
     return step("the folder of a person, nothing inside the clone", file(inside / CONTRACT), 1, "no file")
+
+
+def container_of_a_run(work: Path) -> bool:
+    """The scenario "the container of a run": with the clone and the folder of the scenario "the folder of a person",
+    `charter-container build --print` writes the recipe into the folder and the clone has no change, and
+    `charter-container run --print` prints a command that mounts the clone and not the folder, names the token of
+    Claude by its name only, and passes the hosts of the contract. No container starts."""
+    clone, folder = work / "person-app", work / "person"
+    flags = ["--contract", str(folder / CONTRACT), "--root", str(clone)]
+    if not step("the container of a run, the recipe", command("charter-container", *flags, "build", "--print", cwd=work),
+                0, "docker\nbuild\n", f"{folder / 'container'}\n", f"written: {folder / 'container' / 'Dockerfile'}"):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored"], cwd=clone, capture_output=True, text=True)
+    if not step("the container of a run, the clone has no change", status, 0, absent=("container", "?", "M")):
+        return False
+    value = "fake-" + "token"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "CLAUDE_CODE_OAUTH_TOKEN": value, "GH_TOKEN": value}
+    run = subprocess.run([str(BIN / "charter-container"), *flags, "run", "--print", "--", "-p", "hello"], cwd=work,
+                         capture_output=True, text=True, check=False, env=env)
+    return step("the container of a run, the command", run, 0,
+                f"--mount\ntype=bind,source={clone.resolve()},target=/workspace\n", "--env\nCLAUDE_CODE_OAUTH_TOKEN\n",
+                "--env\nCHARTER_HOSTS=api.anthropic.com\n", "-p\nhello\n",
+                absent=(value, f"{folder}\n", f"source={folder},", f"{folder}/", "GH_TOKEN"))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
