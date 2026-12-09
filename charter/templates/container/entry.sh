@@ -6,6 +6,7 @@ set -euo pipefail
 
 FIREWALL=/usr/local/lib/charter/init-firewall.sh
 AGENT_USER=agent
+AGENT_HOME=/agent
 WORKSPACE=/workspace
 
 if ! "$FIREWALL"; then
@@ -21,8 +22,8 @@ if [ "$AGENT_UID" -eq 0 ] || [ "$AGENT_GID" -eq 0 ]; then
   AGENT_UID=$(id -u "$AGENT_USER")
   AGENT_GID=$(id -g "$AGENT_USER")
 fi
-chown -R "$AGENT_UID:$AGENT_GID" "/home/$AGENT_USER"
+chown -R "$AGENT_UID:$AGENT_GID" "$AGENT_HOME"
 
-export HOME="/home/$AGENT_USER" USER="$AGENT_USER" LOGNAME="$AGENT_USER"
+export HOME="$AGENT_HOME" USER="$AGENT_USER" LOGNAME="$AGENT_USER"
 exec setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
   --inh-caps=-all --bounding-set=-all -- claude "$@"

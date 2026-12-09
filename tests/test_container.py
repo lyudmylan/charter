@@ -141,6 +141,10 @@ class Recipe(unittest.TestCase):
         self.assertLess(entry.index("AGENT_UID=$(id -u"), entry.index("exec setpriv"))
         self.assertIn("--bounding-set=-all", entry)
         self.assertIn("--user-group --shell /bin/bash agent", dockerfile)
+        # One home folder in the two files: the recipe makes it, and the entry script gives it to the agent.
+        self.assertIn("useradd --create-home --home-dir /agent ", dockerfile)
+        self.assertIn("AGENT_HOME=/agent\n", entry)
+        self.assertIn('export HOME="$AGENT_HOME" ', entry)
         for path in RECIPE.iterdir():
             with self.subTest(path=path.name):
                 text = path.read_text()
@@ -179,7 +183,7 @@ class Recipe(unittest.TestCase):
                 calls = start(owner)
                 self.assertEqual(calls[0], "firewall")
                 self.assertEqual(calls[-1], f"setpriv --reuid={agent} --regid={agent} {drop}")
-                self.assertIn(f"chown -R {agent}:{agent} /home/agent", calls)
+                self.assertIn(f"chown -R {agent}:{agent} /agent", calls)
         self.assertEqual(start((1000, 1000), firewall_code=1), ["firewall"], "a failed firewall starts no agent")
 
     def test_the_firewall_refuses_each_connection_except_to_the_hosts_of_the_list(self):

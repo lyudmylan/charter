@@ -16,8 +16,10 @@ RUN npm install --global @anthropic-ai/claude-code
 # charter:toolchain:start
 %{toolchain}# charter:toolchain:end
 
-# The user of the agent: not root, and no rule gives it root back.
-RUN useradd --create-home --uid 1001 --user-group --shell /bin/bash agent
+# The user of the agent: not root, and no rule gives it root back. Its home folder is /agent, the AGENT_HOME of the
+# entry script. It is not under the folder of the home folders of the image: the text patterns of an organization
+# can name that folder as private material, and then each line that names a path under it fails a check.
+RUN useradd --create-home --home-dir /agent --uid 1001 --user-group --shell /bin/bash agent
 
 COPY init-firewall.sh entry.sh /usr/local/lib/charter/
 RUN chmod 0755 /usr/local/lib/charter/init-firewall.sh /usr/local/lib/charter/entry.sh
