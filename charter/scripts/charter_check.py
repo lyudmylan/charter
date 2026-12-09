@@ -131,6 +131,12 @@ HOST_FIELDS = ("container.hosts",)
 BARE_HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
                        r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 
+# The form of the change request of a local run, in the contract of a person: each field one text, whose places in
+# braces are only the three of REQUEST_PLACES. The program puts the values in; another place would stay as it is.
+REQUEST_FIELDS = ("request.title", "request.body", "request.commit")
+REQUEST_PLACES = ("number", "title", "summary")
+PLACE = re.compile(r"\{([^{}\n]*)\}")
+
 # Path patterns: `*` and `?` stay inside one segment; `**` crosses segments.
 PATH_WILDCARDS = "*?"
 SEGMENT_SEPARATOR = "/"
@@ -209,6 +215,8 @@ MSG = {
     "bad_value": "{name}: field {field}: {problem}",
     "bad_model": "expected a full model name of Claude Code",
     "bad_host": "expected bare host names, with no scheme, port, path, wildcard, or space: {hosts}",
+    "bad_request": "expected one text",
+    "bad_place": "a place in braces that is not {{number}}, {{title}}, or {{summary}}: {places}",
     "lock_unknown": "{name}: lock names an unknown field {field}",
     "lock_no_value": "{name}: locked field without value: {field}",
     "not_repo": "{name}: not a repo contract",
@@ -454,6 +462,15 @@ def validate(data: dict, fields: dict, name: str) -> Validated:
             if bad:
                 errors.append(msg("bad_value", name=name, field=path,
                                   problem=msg("bad_host", hosts=", ".join(repr(host) for host in bad))))
+                continue
+        if path in REQUEST_FIELDS:
+            if not isinstance(value, str):
+                errors.append(msg("bad_value", name=name, field=path, problem=msg("bad_request")))
+                continue
+            places = [place for place in PLACE.findall(value) if place not in REQUEST_PLACES]
+            if places:
+                errors.append(msg("bad_value", name=name, field=path, problem=msg(
+                    "bad_place", places=", ".join("{" + place + "}" for place in dict.fromkeys(places)))))
                 continue
         values[path] = value
 

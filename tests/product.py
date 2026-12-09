@@ -234,6 +234,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not container_of_a_run(work):
         return False
+    if not local_run(work):
+        return False
     if not gate_of_private_material(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
@@ -806,6 +808,83 @@ def container_of_a_run(work: Path) -> bool:
                 f"--mount\ntype=bind,source={clone.resolve()},target=/workspace\n", "--env\nCLAUDE_CODE_OAUTH_TOKEN\n",
                 "--env\nCHARTER_HOSTS=api.anthropic.com\n", "-p\nhello\n",
                 absent=(value, f"{folder}\n", f"source={folder},", f"{folder}/", "GH_TOKEN"))
+
+
+LOCAL_GH = r'''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(["gh", *args]) + "\n")
+if args[:2] == ["api", "user"]:
+    print("bob")
+elif args[:2] == ["issue", "view"]:
+    print(json.dumps({"number": 7, "title": "The app greets", "state": "OPEN",
+                      "body": "## Goal\n\nA greeting.\n\n## Acceptance checks\n\n1. It greets.\n\n## Out of scope\n\nNone.\n"}))
+elif args[:2] == ["pr", "create"]:
+    print("https://github.com/bob/sample-app/pull/1")
+'''
+LOCAL_DOCKER = r'''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(["docker", *args]) + "\n")
+if "--check" not in args:
+    mount = next(args[i + 1] for i, a in enumerate(args) if a == "--mount" and args[i + 1].endswith("target=/workspace"))
+    source = mount.split(",")[1].split("=", 1)[1]
+    with open(os.path.join(source, "src", "app.py"), "w") as app:
+        app.write('print("hello from the sample product")\n')
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "The app greets.",
+                      "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}))
+'''
+
+
+def local_run(work: Path) -> bool:
+    """The scenario "a local run": in a git clone of a sample app with a bare origin and the folder of a person beside
+    it, with a fake `gh` and a fake `docker` on the path, `charter-local --issue` pushes the branch of the run to the
+    origin, calls `gh pr create` with a text that holds no word `Charter`, writes the record in `records/` of the
+    folder, and leaves the clone with no change."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    (clone / "src").mkdir(parents=True)
+    fake.mkdir()
+    (clone / APP).write_text(APP_TEXT)
+    for args in (["init", "-q", "-b", "main"], ["config", "user.name", "bob"],
+                 ["config", "user.email", "bob@example.invalid"], ["add", "."], ["commit", "-q", "-m", "one"],
+                 ["init", "-q", "--bare", str(origin)], ["remote", "add", "origin", str(origin)],
+                 ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
+    if not step("a local run, the folder", command("charter-person", "--folder", str(folder), "--target", str(clone),
+                                                   "--repo", "sample-app", "--person", "bob", "--quality",
+                                                   PRODUCT_COMMAND, cwd=work), 0, "written:"):
+        return False
+    for name, text in (("gh", LOCAL_GH), ("docker", LOCAL_DOCKER)):
+        (fake / name).write_text(text)
+        (fake / name).chmod(0o755)
+    log = work / "local.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log)}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone),
+                          "--issue", "7"], cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("a local run, the change request", run, 0, "outcome: published",
+                "https://github.com/bob/sample-app/pull/1", f"record: {folder / 'records'}"):
+        return False
+    pushed = subprocess.run(["git", "-C", str(origin), "show", "run/7:" + APP], capture_output=True, text=True)
+    if not step("a local run, the branch in the origin", pushed, 0, "hello from the sample product"):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    created = [c for c in calls if c[:3] == ["gh", "pr", "create"]]
+    text = json.dumps(created)
+    shown = subprocess.CompletedProcess([], 0 if len(created) == 1 else 1, text, "")
+    if not step("a local run, gh pr create", shown, 0, '"--head", "run/7"', "Closes #7", absent=("Charter", "charter")):
+        return False
+    records = sorted((folder / "records").glob("*.json"))
+    record = subprocess.CompletedProcess([], 0 if len(records) == 1 else 1,
+                                         records[0].read_text() if records else "", "")
+    if not step("a local run, the record", record, 0, '"outcome": "published"', '"cost_usd": 0.25', '"turns": 3'):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("a local run, the clone has no change", status, 0, "## main", absent=("?", " M", "records"))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:

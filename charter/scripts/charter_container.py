@@ -52,6 +52,7 @@ TOOLCHAIN_VALUE = cs.TOOLCHAIN_VALUE
 TOOLCHAIN_MARKERS = (cs.TOOLCHAIN_START, cs.TOOLCHAIN_END)
 IMAGE_PREFIX = "charter-run-"
 WORKSPACE = "/workspace"
+GIT_DIR = ".git"
 HOSTS_VARIABLE = "CHARTER_HOSTS"
 # The capabilities that the firewall needs. The container gets no other added capability.
 CAPABILITIES = ("NET_ADMIN", "NET_RAW")
@@ -176,13 +177,17 @@ def build_command(tool: str, image: str, recipe: Path) -> list[str]:
 
 
 def run_command(tool: str, image: str, root: Path, hosts: list[str], tokens: list[str], claude_args: list[str],
-                tty: bool) -> list[str]:
+                tty: bool, git_read_only: bool = False) -> list[str]:
     """The command of one agent in a fresh container: the clone is the one mount, the firewall gets its two
-    capabilities and the hosts, and each token of Claude goes in by its name only."""
+    capabilities and the hosts, and each token of Claude goes in by its name only. With `git_read_only`, the option
+    of a local run, the `.git` folder of the clone is mounted a second time, read only, over its place in the clone."""
     command = [tool, "run", "--rm", "--interactive"]
     if tty:
         command.append("--tty")
-    command += ["--mount", f"type=bind,source={root.resolve()},target={WORKSPACE}", "--workdir", WORKSPACE]
+    command += ["--mount", f"type=bind,source={root.resolve()},target={WORKSPACE}"]
+    if git_read_only:
+        command += ["--mount", f"type=bind,source={root.resolve() / GIT_DIR},target={WORKSPACE}/{GIT_DIR},readonly"]
+    command += ["--workdir", WORKSPACE]
     for capability in CAPABILITIES:
         command += ["--cap-add", capability]
     command += ["--security-opt", "no-new-privileges", "--env", f"{HOSTS_VARIABLE}={' '.join(hosts)}"]
