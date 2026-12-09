@@ -1,0 +1,38 @@
+[
+ {
+  "type": "system",
+  "subtype": "init"
+ },
+ {
+  "type": "assistant",
+  "message": {
+   "content": [
+    {
+     "type": "text",
+     "text": "<!-- charter-code-review -->"
+    }
+   ]
+  }
+ },
+ {
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "result": "<!-- charter-code-review -->\nCommit: 0000000000000000000000000000000000000000\n\n## Findings\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | app.py:1 | The greeting has no test. | high |\n\nFiles not read: none\n\nHighest open severity: high",
+  "num_turns": 6,
+  "duration_ms": 30000,
+  "total_cost_usd": 0.12
+ },
+ {
+  "type": "user"
+ },
+ {
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "result": "The final answer.\n\n<!-- charter-code-review -->\nCommit: HEAD_COMMIT\n\n## Findings\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | app.py:1 | The greeting has no test. | medium |\n\nFiles not read: none\n\nHighest open severity: medium\n",
+  "num_turns": 6,
+  "duration_ms": 30000,
+  "total_cost_usd": 0.12
+ }
+]

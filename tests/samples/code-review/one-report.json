@@ -1,0 +1,9 @@
+{
+ "type": "result",
+ "subtype": "success",
+ "is_error": false,
+ "result": "<!-- charter-code-review -->\nCommit: HEAD_COMMIT\n\n## Findings\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | app.py:1 | The greeting has no test. | low |\n\nFiles not read: none\n\nHighest open severity: low",
+ "num_turns": 6,
+ "duration_ms": 30000,
+ "total_cost_usd": 0.12
+}
