@@ -52,7 +52,8 @@ A local run of an agent works in a container that holds the clone and no file of
 reaches only the hosts of the contract of the person. On the computer of a person, an agent with no person present
 could otherwise reach the files, the logins, and the other repos of that person, so the container is the boundary
 of a local run: the folder of the person, its home folder, and its logins stay outside, and the token of Claude
-comes from the environment of the person by its name only.
+comes from the environment of the person by its name only. DNS stays open, so a process in the container can
+still send data out in the names of its queries.
 
 ## Who does the work
 

@@ -31,13 +31,14 @@ iptables -X
 iptables -P INPUT DROP
 iptables -P OUTPUT DROP
 iptables -P FORWARD DROP
+# When ip6tables is present, a rule of IPv6 that fails ends the script, as a rule of IPv4 does: no way out over IPv6.
 if command -v ip6tables >/dev/null 2>&1; then
-  ip6tables -F || true
-  ip6tables -P INPUT DROP || true
-  ip6tables -P OUTPUT DROP || true
-  ip6tables -P FORWARD DROP || true
-  ip6tables -A INPUT -i lo -j ACCEPT || true
-  ip6tables -A OUTPUT -o lo -j ACCEPT || true
+  ip6tables -F || fail "failed: ip6tables -F"
+  ip6tables -P INPUT DROP || fail "failed: the IPv6 policy of INPUT"
+  ip6tables -P OUTPUT DROP || fail "failed: the IPv6 policy of OUTPUT"
+  ip6tables -P FORWARD DROP || fail "failed: the IPv6 policy of FORWARD"
+  ip6tables -A INPUT -i lo -j ACCEPT || fail "failed: the IPv6 loopback of INPUT"
+  ip6tables -A OUTPUT -o lo -j ACCEPT || fail "failed: the IPv6 loopback of OUTPUT"
 fi
 
 # 3. Loopback, DNS, and the answers of allowed connections are open.

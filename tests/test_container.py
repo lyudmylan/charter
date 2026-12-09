@@ -132,7 +132,13 @@ class Recipe(unittest.TestCase):
         start = entry.index("claude \"$@\"")
         self.assertLess(firewall, start)
         self.assertIn("AGENT_USER=agent", entry)
-        self.assertIn('setpriv --reuid="$AGENT_USER" --regid="$AGENT_USER"', entry)
+        self.assertIn('setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID"', entry)
+        # The agent takes the owner of the clone, and the user agent when that owner is root: never uid 0.
+        self.assertIn('AGENT_UID=$(stat -c %u "$WORKSPACE")', entry)
+        self.assertIn("WORKSPACE=/workspace", entry)
+        self.assertRegex(entry, r'if \[ "\$AGENT_UID" -eq 0 \] \|\| \[ "\$AGENT_GID" -eq 0 \]; then\n'
+                                r'\s+AGENT_UID=\$\(id -u "\$AGENT_USER"\)\n\s+AGENT_GID=\$\(id -g "\$AGENT_USER"\)\n')
+        self.assertLess(entry.index("AGENT_UID=$(id -u"), entry.index("exec setpriv"))
         self.assertIn("--bounding-set=-all", entry)
         self.assertIn("--user-group --shell /bin/bash agent", dockerfile)
         for path in RECIPE.iterdir():
@@ -199,6 +205,15 @@ class Recipe(unittest.TestCase):
                          ["iptables -A OUTPUT -m set --match-set charter-hosts dst -j ACCEPT"])
         self.assertTrue(calls[-1].startswith("curl ") and "https://example.com" in calls[-1])
         self.assertIn("ip6tables -P OUTPUT DROP", calls)
+
+        # A rule of IPv6 that fails ends the script with an error: the IPv4 rules alone do not bound the network.
+        ip6tables = (fake / "ip6tables").read_text()
+        (fake / "ip6tables").write_text(f'#!/bin/sh\necho "ip6tables $*" >> "$LOG"\nexit 1\n')
+        result = firewall(MODEL_HOST)
+        (fake / "ip6tables").write_text(ip6tables)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("failed: ip6tables", result.stderr)
+        self.assertNotIn("curl ", log.read_text())
 
         result = firewall(MODEL_HOST, curl_code=0)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

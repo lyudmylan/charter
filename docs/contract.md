@@ -1505,8 +1505,11 @@ mounted; the container gets the capabilities `NET_ADMIN` and `NET_RAW` for the f
 capability, is not privileged, and runs with `no-new-privileges`; the hosts go in `CHARTER_HOSTS`. The entry script
 runs the firewall as root and ends the container when it fails; the firewall sets the policies of INPUT, OUTPUT, and
 FORWARD to DROP, opens loopback and DNS, lets out only the addresses of the hosts in one ipset, and checks that
-`example.com`, a host outside the list, is not reached. Then the entry script starts `claude` as `agent`, with no
-capability and no rule that gives root back.
+`example.com`, a host outside the list, is not reached. Then the entry script starts `claude` as the owner of the
+clone, or as `agent` when that owner is root, never as uid 0, with no capability and no rule that gives root back.
+The limits of this boundary: DNS is open to each address, so a process in the container can send data out in the
+names of its queries, and the list does not close that way; the clone is mounted read-write, so the agent can change
+`.git/hooks` and `.git/config` of the clone, which git runs on the computer of the person at its next use there.
 
 The token of Claude comes from the environment of the person: each of `ANTHROPIC_API_KEY` and
 `CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`), so its value is in no argument, no
