@@ -147,6 +147,40 @@ class Recipe(unittest.TestCase):
                 self.assertNotRegex(text, r"(?i)\bsudo|NOPASSWD")
         for name in ("entry.sh", "init-firewall.sh"):
             self.assertTrue((RECIPE / name).stat().st_mode & 0o111, f"{name} is not executable")
+        # The entry script runs with fake tools on the path: an owner of uid 0 or gid 0 never reaches setpriv.
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        fake, log = work / "bin", work / "log"
+        fake.mkdir()
+        (work / "workspace").mkdir()
+        (fake / "firewall").write_text('#!/bin/sh\necho "firewall" >> "$LOG"\nexit "$FIREWALL_CODE"\n')
+        (fake / "stat").write_text('#!/bin/sh\ncase "$2" in %u) echo "$OWNER_UID";; %g) echo "$OWNER_GID";; esac\n')
+        (fake / "id").write_text('#!/bin/sh\necho 1001\n')
+        for tool in ("chown", "setpriv"):
+            (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "$LOG"\n')
+        for path in fake.iterdir():
+            path.chmod(0o755)
+        script = work / "entry.sh"
+        script.write_text(entry.replace("FIREWALL=/usr/local/lib/charter/init-firewall.sh", f"FIREWALL={fake / 'firewall'}")
+                          .replace("WORKSPACE=/workspace", f"WORKSPACE={work / 'workspace'}"))
+
+        def start(owner: tuple[int, int], firewall_code: int = 0) -> list[str]:
+            log.write_text("")
+            env = {"PATH": f"{fake}:{os.environ['PATH']}", "LOG": str(log), "FIREWALL_CODE": str(firewall_code),
+                   "OWNER_UID": str(owner[0]), "OWNER_GID": str(owner[1])}
+            result = subprocess.run(["bash", str(script), "-p", "hello"], env=env, capture_output=True, text=True,
+                                    check=False)
+            self.assertEqual(result.returncode, 1 if firewall_code else 0, result.stdout + result.stderr)
+            return log.read_text().splitlines()
+
+        drop = "--clear-groups --inh-caps=-all --bounding-set=-all -- claude -p hello"
+        for owner, agent in (((1000, 1000), "1000"), ((0, 0), "1001"), ((1000, 0), "1001"), ((0, 1000), "1001")):
+            with self.subTest(owner=owner):
+                calls = start(owner)
+                self.assertEqual(calls[0], "firewall")
+                self.assertEqual(calls[-1], f"setpriv --reuid={agent} --regid={agent} {drop}")
+                self.assertIn(f"chown -R {agent}:{agent} /home/agent", calls)
+        self.assertEqual(start((1000, 1000), firewall_code=1), ["firewall"], "a failed firewall starts no agent")
 
     def test_the_firewall_refuses_each_connection_except_to_the_hosts_of_the_list(self):
         """work-item-234, check 3."""

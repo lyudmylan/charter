@@ -1510,6 +1510,8 @@ clone, or as `agent` when that owner is root, never as uid 0, with no capability
 The limits of this boundary: DNS is open to each address, so a process in the container can send data out in the
 names of its queries, and the list does not close that way; the clone is mounted read-write, so the agent can change
 `.git/hooks` and `.git/config` of the clone, which git runs on the computer of the person at its next use there.
+The run needs a rootful engine: with rootless Docker or Podman the clone belongs to uid 0 in the container, the
+agent then runs as `agent`, which maps to a sub-uid of the person, and cannot write the clone.
 
 The token of Claude comes from the environment of the person: each of `ANTHROPIC_API_KEY` and
 `CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`), so its value is in no argument, no
