@@ -34,6 +34,7 @@ import datetime
 import json
 import os
 import posixpath
+import re
 import shutil
 import subprocess
 import sys
@@ -72,6 +73,10 @@ ISSUE_FIELDS = "number,title,body,state"
 FIELD_TITLE, FIELD_BODY, FIELD_COMMIT = cc.REQUEST_FIELDS
 DEFAULT_FORM = {FIELD_TITLE: "{title}", FIELD_BODY: "Closes #{number}\n\n{summary}", FIELD_COMMIT: "{title}"}
 NO_SUMMARY = "The agent wrote no summary."
+# A line of the summary that holds text of Charter, a marker in a comment, or a link that closes an issue: the form
+# of `[request]` alone gives such text, so the summary of the agent cannot add it.
+NOT_IN_A_SUMMARY = re.compile(r"charter|<!--|\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\s*:?\s*[\w.-]*(/[\w.-]+)?#\d+",
+                              re.IGNORECASE)
 
 # The outcomes of a run.
 PUBLISHED, NOT_READY, NO_CHANGE = "published", "not ready", "no change"
@@ -250,7 +255,7 @@ def ready(issue: dict) -> None:
     missing heading."""
     state = str(issue.get("state") or "")
     if state.lower() != STATE_OPEN:
-        raise Ended(NOT_READY, msg("not_open", state=state or None))
+        raise Ended(NOT_READY, msg("not_open", state=state or "unknown"))
     lines = {line.rstrip(" \t") for line in str(issue.get("body") or "").splitlines()}
     missing = [heading for heading in READY_HEADINGS if heading not in lines]
     if missing:
@@ -272,12 +277,14 @@ def brief(issue: dict, instructions: list[str], checks: list[str]) -> str:
 
 
 def summary_of(result: dict | None) -> str:
-    """The summary of the agent without a line that names a tool as the author, as `charter_run.py text` removes it."""
+    """The summary of the agent without a line that names a tool as the author, as `charter_run.py text` removes it,
+    and without a line of `NOT_IN_A_SUMMARY`."""
     text = (result or {}).get(cr.AGENT_TYPE_RESULT)
     kept = []
     for line in (text if isinstance(text, str) else "").splitlines():
         bare = cr.LIST_MARKER.sub("", line.strip())
-        if not cr.ATTRIBUTION_LINE.fullmatch(bare.strip(cr.AROUND_AN_ATTRIBUTION)):
+        attribution = cr.ATTRIBUTION_LINE.fullmatch(bare.strip(cr.AROUND_AN_ATTRIBUTION))
+        if not attribution and not NOT_IN_A_SUMMARY.search(line):
             kept.append(line.rstrip())
     return "\n".join(kept).strip() or NO_SUMMARY
 

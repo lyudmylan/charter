@@ -227,6 +227,15 @@ class Start(Temp):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("inside the work tree", result.stdout)
         shutil.rmtree(inside.parent)
+        # A .git that is a file, not a folder, is refused.
+        moved = self.dir / "moved.git"
+        (self.clone / ".git").rename(moved)
+        (self.clone / ".git").write_text(f"gitdir: {moved}\n")
+        result = self.local()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("the clone has no .git folder", result.stdout)
+        (self.clone / ".git").unlink()
+        moved.rename(self.clone / ".git")
         result = self.local(env={k: v for k, v in self.env().items() if k != "CLAUDE_CODE_OAUTH_TOKEN"})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("no token of Claude", result.stdout)
@@ -247,6 +256,14 @@ class Start(Temp):
                 self.assertIn(f"cannot run: the tool is not on the path: {missing}", result.stdout + result.stderr)
         self.assertEqual(self.calls(self.docker_log), [])
         self.assert_back()
+
+    def test_the_program_changes_no_login_and_no_git_config(self):
+        """work-item-235, check 3: the program never changes the login of gh or the git config of the person."""
+        config = (self.clone / ".git" / "config").read_text()
+        result = self.local()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.clone / ".git" / "config").read_text(), config)
+        self.assertFalse(any(args[:1] in (["auth"], ["config"]) for args in self.calls(self.gh_log)))
 
 
 class Brief(Temp):
@@ -408,7 +425,8 @@ class Text(Temp):
         text = re.sub(r'\[request\]\ntitle = .*\nbody = .*\ncommit = .*\n', lambda m: form, text)
         self.contract.write_text(text)
         summary = ("Added the greeting.\n\n- Co-Authored-By: Claude <noreply@anthropic.com>\n"
-                   "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\nThe tests pass.")
+                   "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\nThe tests pass.\n"
+                   "<!-- charter-run -->\nA Charter run.\nCloses #99")
         hooks = self.clone / ".git" / "hooks"
         for name in ("pre-commit", "commit-msg", "pre-push", "post-checkout"):
             (hooks / name).write_text(f"#!/bin/sh\ntouch {self.outside / name}\n")
@@ -426,7 +444,7 @@ class Text(Temp):
         self.assertEqual(option(pr, "--title"), f"#7: {TITLE}")
         self.assertEqual(option(pr, "--body"), "Fixes #7\n\nAdded the greeting.\n\nThe tests pass.\n\nEnd.")
         for text in (message, option(pr, "--title"), option(pr, "--body")):
-            self.assertNotRegex(text, r"(?i)charter|co-authored-by|generated with|<!--")
+            self.assertNotRegex(text, r"(?i)charter|co-authored-by|generated with|<!--|#99")
         self.assertEqual(sorted(p.name for p in self.outside.iterdir()), [], "a hook of the clone ran")
         program = [line for line in git_log.read_text().splitlines()]
         self.assertTrue(program)
