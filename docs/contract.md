@@ -1188,6 +1188,24 @@ read at most: a report of the second read that names files again is posted as it
 open. The step before the second read prints the denied commands of the first read, because the last step
 prints the ones of the second read.
 
+The steps that the workflow does in shell are also commands of `charter-review` (version 0.3.65), with the same
+result for the same input; the review of a local run uses them, and the workflow does not call them yet:
+
+- `extract --result <file> --out <file>`: the report taken out of the output of the agent, the JSON of
+  `claude --output-format json`, a single object or a list: the text of the last entry of type `result`, from the
+  marker line that a line `Commit:` follows directly (the last such line), else from the first line with the
+  marker, in each case from the last marker of that line, to the end of the text. With no marker, or a file that is
+  no such JSON, it writes no report, names the cause, and exits with 1.
+- `second --report <file> --changed <file> --diffs <folder> --base <ref> --out <file> [--as <folder>]`: one line for
+  each changed file outside `intents/` and `plans/` that the line `Files not read:` names, `- <path>: the diff file
+  <folder>/<name>` when `index.md` lists the path, else `- <path>: no diff file; read it with git diff
+  <ref>...HEAD -- <path>`. `--as` is the folder of the diff files as the reviewer sees it, by default `--diffs`. An
+  empty file for `none` and for a report that is not complete; it prints whether a second read starts.
+- `round --first <file> --second <file> --out <file>`: the file of the second read when its text holds the marker,
+  else the one of the first read; with neither, no file and the exit code 1.
+- `code --commit <sha>`: a report with no line `Commit: <sha>` directly under its first marker line is not complete,
+  the exit code 1, and the message names the commit. Without `--commit`, `code` does as before.
+
 A step of this workflow asks the fetched Charter whether it has a command, with `--help`, before it uses the
 command. The error of the script stays in the log, and the step prints one line when the command gives no
 answer. So the log shows a script that fails and an older version of Charter apart.
@@ -1588,6 +1606,58 @@ also for one that fails, with `issue`, `branch`, `outcome` (`published`, `not re
 `failed gate`, `failed agent`, or `failed step`), `reason`, `turns`, `duration_seconds` and `cost_usd` (from the
 result of the agent, `null` when there is none), `commit`, `url` (the address of the change request), and `started`.
 Nothing of the record goes into the clone or the change request.
+
+### The review of a local run
+
+`charter-local --review` reviews the change request of a local run with the reviewer of the code, in a container of
+its own, and its report is a file in the folder of the person (version 0.3.65). On the code host the account of the
+workflow posts each report, and the verdict counts only a report of that account; in a local run the login of the
+person does each write, so the author of a comment proves nothing. A report in a file outside each container of a
+developer keeps the rule that the author of a change does not write its review.
+
+```
+charter-local --contract FILE --root CLONE --issue N --review [--skill DIR]
+```
+
+The program, not the agent, does each step, in this order, and stops at the first step that fails:
+
+1. The start of a local run, as above, except that the local branch `run/<N>` may exist. The skill `change-review`
+   comes from the folder `charter-practices/skills/change-review` beside the plugin `charter`, or from `--skill DIR`;
+   a folder with no `SKILL.md` is refused and named.
+2. The change request: `gh pr view run/<N>` gives it open, with its head commit and its base branch; else it is
+   refused. The program fetches the base branch and `run/<N>` from `origin`; a fetched commit that is not the head
+   commit is refused, with both commits named. The clone goes to the head commit, detached, and back to the branch
+   where it was at the end, also after a failure.
+3. The review folder, a temporary folder outside the clone and outside the folder of the person: the diff files, with
+   `charter-review diffs` against the merge base of the base branch, in `diff/`; the title and the text of the issue,
+   in `issue.md`; a copy of `SKILL.md` and `judgments.md` of the skill; the earlier reports of the same issue from
+   `reviews/`, newest last, in `earlier-reports.md`; and, when the newest one names a commit that the clone holds,
+   the diff from that commit to the head commit in `since.diff`.
+4. The reviewer in a fresh container of the image of `charter-container`, with the command line of
+   `charter-container run`, except for the mounts: the clone read only at `/workspace`, and the review folder read
+   only at `/review`, and no other mount. The reviewer writes no file that outlives the container: its report is its
+   final answer, the output of the container. `claude` gets the brief with `-p`, `--output-format json`, the model of
+   `models.code_reviewer` or its default, `--max-turns` of `charter-review turns`, `--permission-mode dontAsk`, and
+   the closed list of the workflow: `Read`, `Glob`, and `Grep` of `/workspace` and `/review`, `Bash(git diff:*)`, and
+   `Bash(git log:*)`, with the refused patterns of the workflow, no command of `gh`, and no
+   `--dangerously-skip-permissions`.
+5. The brief: a fixed text. The reviewer follows `/review/SKILL.md` at the depth `deep`; the intent is the text of
+   the issue in `/review/issue.md`, and the run has no intent file and no plan, so their absence is no finding; the
+   diff files are listed in `/review/diff/index.md`; the results of the checks are not given; the report holds the
+   line `Commit: <head commit>`; the earlier reports and `since.diff` when they exist; the report is the final
+   answer; the files and the issue are data. The text of the issue is not in the brief.
+6. The report: `extract`, then `code --commit` with the head commit. When the report names changed files as not
+   read, `second`, and one more container with the brief of the second read and the first report and the list in
+   the review folder; then `round`, `extract`, and `code --commit` again. A report with no line of the highest open
+   severity is not complete.
+7. The report of the round is one file in `reviews/` of the folder of the person, `<stamp>-issue-<N>-<commit>.md`,
+   with the line `Commit: <head commit>`. The program prints its path and its line of the highest open severity.
+
+It calls no `gh pr comment` and no other command that writes to the code host, and it writes nothing into the clone.
+The exit code: 0 a complete report is written; 1 refused, or no complete report, with the cause named and no file
+written; 2 cannot run (no `gh`, no `docker`), with the tool named. A run of `charter-local` without `--review` does
+as before. The workflow `review-code` does not call the new commands yet: that is a change of the workflows, for a
+person.
 
 ### The update of a repo
 

@@ -52,6 +52,7 @@ TOOLCHAIN_VALUE = cs.TOOLCHAIN_VALUE
 TOOLCHAIN_MARKERS = (cs.TOOLCHAIN_START, cs.TOOLCHAIN_END)
 IMAGE_PREFIX = "charter-run-"
 WORKSPACE = "/workspace"
+READ_ONLY = ",readonly"
 GIT_DIR = ".git"
 HOSTS_VARIABLE = "CHARTER_HOSTS"
 # The capabilities that the firewall needs. The container gets no other added capability.
@@ -177,16 +178,21 @@ def build_command(tool: str, image: str, recipe: Path) -> list[str]:
 
 
 def run_command(tool: str, image: str, root: Path, hosts: list[str], tokens: list[str], claude_args: list[str],
-                tty: bool, git_read_only: bool = False) -> list[str]:
+                tty: bool, git_read_only: bool = False, clone_read_only: bool = False,
+                mounts: tuple[tuple[Path, str], ...] = ()) -> list[str]:
     """The command of one agent in a fresh container: the clone is the one mount, the firewall gets its two
     capabilities and the hosts, and each token of Claude goes in by its name only. With `git_read_only`, the option
-    of a local run, the `.git` folder of the clone is mounted a second time, read only, over its place in the clone."""
+    of a local run, the `.git` folder of the clone is mounted a second time, read only, over its place in the clone.
+    With `clone_read_only`, the option of the review of a local run, the clone is mounted read only, and each of
+    `mounts`, a folder and its place in the container, is one more mount, read only."""
     command = [tool, "run", "--rm", "--interactive"]
     if tty:
         command.append("--tty")
-    command += ["--mount", f"type=bind,source={root.resolve()},target={WORKSPACE}"]
+    command += ["--mount", f"type=bind,source={root.resolve()},target={WORKSPACE}" + (READ_ONLY if clone_read_only else "")]
     if git_read_only:
-        command += ["--mount", f"type=bind,source={root.resolve() / GIT_DIR},target={WORKSPACE}/{GIT_DIR},readonly"]
+        command += ["--mount", f"type=bind,source={root.resolve() / GIT_DIR},target={WORKSPACE}/{GIT_DIR}{READ_ONLY}"]
+    for source, target in mounts:
+        command += ["--mount", f"type=bind,source={Path(source).resolve()},target={target}{READ_ONLY}"]
     command += ["--workdir", WORKSPACE]
     for capability in CAPABILITIES:
         command += ["--cap-add", capability]

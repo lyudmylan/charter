@@ -1,0 +1,9 @@
+{
+ "type": "result",
+ "subtype": "success",
+ "is_error": false,
+ "result": "I read each changed file.\nThe report starts at the marker <!-- charter-code-review --> below.\nHere it is: <!-- charter-code-review --> text <!-- charter-code-review -->\nCommit: HEAD_COMMIT\n\n## Findings\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | app.py:1 | The greeting has no test. | none |\n\nFiles not read: none\n\nHighest open severity: none",
+ "num_turns": 6,
+ "duration_ms": 30000,
+ "total_cost_usd": 0.12
+}

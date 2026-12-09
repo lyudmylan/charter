@@ -25,7 +25,7 @@ Commands:
                                        line in FILE, and for no other intent.
   severity --report FILE               Print the highest open severity of the answers of FILE, with no check
                                        against a change.
-  code    --report FILE --changed FILE [--not-read FILE]
+  code    --report FILE --changed FILE [--not-read FILE] [--commit SHA]
                                        Read the line `Files not read:` of a report of the reviewer of the code. A
                                        report with no such line before the severity line is not complete: exit 1,
                                        and FILE stays as it is. A changed file under intents/ or plans/ leaves the
@@ -34,6 +34,28 @@ Commands:
                                        file each path of the line that is a changed file outside intents/ and
                                        plans/, one on each line: an empty file for `none` and for a report that is
                                        not complete.
+                                       With --commit SHA, a report whose first line with the marker
+                                       `<!-- charter-code-review -->` has no line `Commit: SHA` directly under it
+                                       is not complete too: exit 1, and the message names the commit.
+  extract --result FILE --out FILE     Write to the out file the report of the output of the agent, the JSON of
+                                       `claude --output-format json`, a single object or a list: the text of the
+                                       last entry of type `result`, from the marker line that a line `Commit:`
+                                       follows directly (the last such line), else from the first line with the
+                                       marker, in each case from the last marker of that line, to the end of the
+                                       text. No marker, or a file that is no such JSON: no out file, exit 1.
+  second  --report FILE --changed FILE --diffs DIR --base REF --out FILE [--as DIR]
+                                       The second read: write to the out file one line for each changed file
+                                       outside intents/ and plans/ that the line `Files not read:` of the report
+                                       names, with its diff file of `index.md` of DIR, under the folder --as (by
+                                       default DIR), or the command `git diff REF...HEAD -- <path>` when it has
+                                       none. An empty file for `none` and for a report that is not complete.
+                                       Print that a second read starts and the count of the files, or that none
+                                       starts.
+  round   --first FILE --second FILE --out FILE
+                                       Write to the out file the report of the round: the file of the second
+                                       read when its text holds the marker, else the one of the first read. The
+                                       text of a file is the text of its result when it is the JSON of the agent,
+                                       else the file as it is. With neither: no out file, exit 1.
   turns   --changed FILE               Print the limit of the turns of the reviewer of the code: 40, and 2 more for
                                        each changed file outside intents/ and plans/, at most 120.
   diffs   --base REF --out DIR [--root DIR]
@@ -188,6 +210,18 @@ MSG = {
     "test_changes": "The test files of this change that lose a line, have a new name, or are removed, against {base}. The report holds one line `Test change:` for each.",
     "test_changes_none": "No test file of this change loses a line, has a new name, or is removed, against {base}. The report holds no line `Test change:`.",
     "no_out": "the folder of the diff files cannot be written: {path}: {detail}",
+    "no_commit": "the report has no line `Commit: {commit}` directly under its marker line, so it is not of the head commit {commit}",
+    "no_result": "the file is no output of the agent, the JSON of claude --output-format json: {path}",
+    "no_marker": "the final answer of the agent holds no marker line {marker}: no report",
+    "extracted": "the report: {lines} lines in {path}",
+    "second_starts": "the first report names {count} changed files as not read: a second read starts",
+    "no_second": "no second read: the first report names no changed file as not read, or it is not complete",
+    "second_line_diff": "- {path}: the diff file {folder}/{name}",
+    "second_line_git": "- {path}: no diff file; read it with git diff {base}...HEAD -- {path}",
+    "round_second": "the report of the round is the report of the second read",
+    "round_first": "the report of the round is the report of the first read",
+    "round_none": "no report of the round: neither the second read nor the first read holds the marker {marker}",
+    "no_file_in": "no file: {path}",
 }
 
 
@@ -661,11 +695,138 @@ def write_not_read(path: Path, report: str | None, changed: list[str]) -> None:
         raise cc.CannotRun(msg("no_out", path=path, detail=error))
 
 
+# The report of the reviewer of the code in the final answer of the agent: from its marker line to the end.
+CODE_MARKER = "<!-- charter-code-review -->"
+COMMIT_START = "Commit:"
+RESULT_TYPE = "result"
+
+
+def flattened(value: object) -> list:
+    """The items of a JSON value as `[.] | flatten` of jq gives them: each list, at each depth, gives its items."""
+    if not isinstance(value, list):
+        return [value]
+    return [item for each in value for item in flattened(each)]
+
+
+def result_text(text: str) -> str | None:
+    """The text of the last entry of type `result` of the output of the agent, as
+    `[.] | flatten | map(select(.type? == "result")) | last | .result // ""` of jq gives it; None for a text that is
+    no JSON. A JSON value with no such entry, or with no text in it, gives an empty text."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    results = [item for item in flattened(data) if isinstance(item, dict) and item.get("type") == RESULT_TYPE]
+    value = results[-1].get(RESULT_TYPE) if results else None
+    return value if isinstance(value, str) else ""
+
+
+def report_of(text: str) -> str | None:
+    """The report in the final answer, as the `awk` step of the workflow takes it: from the last marker line that a
+    line `Commit:` follows directly, else from the first line with the marker; in each case from the last marker of
+    that line, to the end of the text. None when no line holds the marker."""
+    lines = (text + "\n").split("\n")[:-1]
+    first = next((at for at, line in enumerate(lines) if CODE_MARKER in line), None)
+    start = None
+    for at in range(1, len(lines)):
+        if lines[at].startswith(COMMIT_START) and CODE_MARKER in lines[at - 1]:
+            start = at - 1
+    start = first if start is None else start
+    if start is None:
+        return None
+    head = lines[start][lines[start].rfind(CODE_MARKER):]
+    return "".join(f"{line}\n" for line in [head, *lines[start + 1:]])
+
+
+def extract(result: Path, out: Path) -> tuple[bool, str]:
+    """Write the report of the output of the agent to the out file; whether it did, and the message."""
+    try:
+        text = result_text(result.read_text(errors="replace"))
+    except OSError:
+        raise cc.CannotRun(msg("no_file_in", path=result))
+    if text is None:
+        return False, msg("no_result", path=result)
+    report = report_of(text)
+    if report is None:
+        return False, msg("no_marker", marker=CODE_MARKER)
+    write_text_file(out, report)
+    return True, msg("extracted", lines=report.count("\n"), path=out)
+
+
+def has_commit(report: str, commit: str) -> bool:
+    """The first line with the marker has the line `Commit: <commit>` directly under it."""
+    lines = report.splitlines()
+    at = next((i for i, line in enumerate(lines) if CODE_MARKER in line), None)
+    if at is None or at + 1 >= len(lines) or not commit:
+        return False
+    return re.fullmatch(rf"{re.escape(COMMIT_START)} {re.escape(commit)}[ \t]*", lines[at + 1]) is not None
+
+
+def diff_name(index: str, path: str) -> str | None:
+    """The diff file of a path in the list of the diff files, as the `awk` step of the workflow reads it: the first
+    line `- <name>: <path> (<n> lines)`."""
+    for line in index.splitlines():
+        at = line.find(": ")
+        if not line.startswith("- ") or at < 0:
+            continue
+        rest = line[at + 2:]
+        if rest.startswith(path + " (") and re.fullmatch(r"[0-9]+ lines\)", rest[len(path) + 2:]):
+            return line[2:at]
+    return None
+
+
+def second_lines(report: str, changed: list[str], diffs: Path, base: str, folder: str) -> list[str]:
+    """One line for each changed file of code that the report names as not read, with its diff file or the command
+    of git. The names come only from the changed paths, as `code --not-read` takes them."""
+    index_path = diffs / DIFF_INDEX
+    index = index_path.read_text(errors="surrogateescape") if index_path.is_file() else ""
+    lines = []
+    for path in not_read(report, changed):
+        name = diff_name(index, path)
+        lines.append(msg("second_line_diff", path=path, folder=folder, name=name) if name
+                     else msg("second_line_git", path=path, base=base))
+    return lines
+
+
+def text_of_a_read(path: Path) -> str | None:
+    """The text of the file of a read: the text of the result of the agent for its JSON, else the file as it is;
+    None when there is no file."""
+    if not path.is_file():
+        return None
+    text = path.read_text(errors="replace")
+    result = result_text(text)
+    return text if result is None else result
+
+
+def round_report(first: Path, second: Path, out: Path) -> tuple[bool, str]:
+    """Copy to the out file the file of the second read when its text holds the marker, else the one of the first
+    read; whether it did, and the message. One second read at most: a second read that names files again is the
+    report of the round."""
+    for path, message in ((second, "round_second"), (first, "round_first")):
+        text = text_of_a_read(path)
+        if text is not None and CODE_MARKER in text:
+            try:
+                out.write_bytes(path.read_bytes())
+            except OSError as error:
+                raise cc.CannotRun(msg("no_out", path=out, detail=error))
+            return True, msg(message)
+    return False, msg("round_none", marker=CODE_MARKER)
+
+
+def write_text_file(path: Path, text: str) -> None:
+    try:
+        path.write_text(text)
+    except OSError as error:
+        raise cc.CannotRun(msg("no_out", path=path, detail=error))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for name, needs in (("intents", ("base",)), ("before", ("base",)), ("close", ("report", "base")), ("severity", ("report",)),
-                        ("code", ("report", "changed")), ("turns", ("changed",)), ("diffs", ("base", "out"))):
+                        ("code", ("report", "changed")), ("turns", ("changed",)), ("diffs", ("base", "out")),
+                        ("extract", ("result", "out")), ("second", ("report", "changed", "diffs", "base", "out")),
+                        ("round", ("first", "second", "out"))):
         command = sub.add_parser(name)
         for flag in needs:
             command.add_argument(f"--{flag}", required=True)
@@ -673,6 +834,10 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--done", default=None, help="the file of the done lines, from charter_milestone.py done")
         if name == "code":
             command.add_argument("--not-read", default=None, help="the file of the paths of the line that are changed files of code")
+            command.add_argument("--commit", default=None, help="the head commit that the line `Commit:` of the report names")
+        if name == "second":
+            command.add_argument("--as", dest="as_folder", default=None,
+                                 help="the folder of the diff files as the reviewer sees it; default: --diffs")
         command.add_argument("--root", default=".")
     args = parser.parse_args(argv)
     root = Path(args.root)
@@ -690,6 +855,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "diffs":
             print(msg("diffs", count=write_diffs(args.base, Path(args.out), root), out=args.out))
             return 0
+        if args.command == "extract":
+            written, message = extract(Path(args.result), Path(args.out))
+            print(message)
+            return 0 if written else 1
+        if args.command == "round":
+            written, message = round_report(Path(args.first), Path(args.second), Path(args.out))
+            print(message)
+            return 0 if written else 1
         path = Path(args.report)
         if not path.is_file():
             raise cc.CannotRun(msg("no_report", path=path))
@@ -697,8 +870,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "severity":
             print(SEVERITY_FORM.format(severity=severity_of(report)))
             return 0
+        if args.command == "second":
+            lines = second_lines(report, changed_all(Path(args.changed)), Path(args.diffs), args.base,
+                                 args.as_folder or args.diffs)
+            write_text_file(Path(args.out), "".join(f"{line}\n" for line in lines))
+            print(msg("second_starts", count=len(lines)) if lines else msg("no_second"))
+            return 0
         if args.command == "code":
             changed_files = changed_all(Path(args.changed))
+            if args.commit is not None and not has_commit(report, args.commit):
+                if args.not_read:
+                    write_not_read(Path(args.not_read), None, changed_files)
+                print("\n".join([msg("no_commit", commit=args.commit), msg("not_complete")]))
+                return 1
             text, dropped, unknown = code_report(report, changed_files)
             if args.not_read:
                 write_not_read(Path(args.not_read), text, changed_files)
