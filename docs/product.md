@@ -42,6 +42,13 @@ the number of rounds before a person steps in is a policy. Only a person changes
 contract. A repository declares its issue tracker, code host, CI, and release stages, so
 Charter fits any set of tools.
 
+The level of a person is the fourth owner of a rule. It serves a repo that another person leads, with its
+own rule files and its own flow, which Charter does not control. The contract of the person and the records
+of the runs live in a folder of the person beside the local clone, and the repo gets no file of Charter. The
+contract names the repo, its main branch, its check commands, and the instruction files of the repo that an
+agent reads; it has no organization source. One folder serves one repo, and the scripts take the root of the
+code apart from the folder of the contract.
+
 ## Who does the work
 
 Two types of actor: a person with an agent, and an agent that works autonomously. Every
@@ -95,7 +102,7 @@ production and back.
 Charter ships as two plugins.
 
 - `charter` holds the contract, the gates, the agent boundary, the stop rules, the
-  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone.
+  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo.
 - `charter-practices` holds a small number of light skills. It needs `charter`, because
   its skills read the contract.
 - An organization with its own skills installs `charter` and maps its skills to the

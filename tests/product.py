@@ -229,6 +229,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not charter_move(repo, work):
         return False
+    if not folder_of_a_person(work):
+        return False
     if not gate_of_private_material(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
@@ -741,6 +743,42 @@ def gate_of_private_material(repo: Path, work: Path) -> bool:
     return step("the gate of private material, no hit", command("charter-gate", *gate, cwd=repo), 0,
                 "pass: private: no added text matches a text pattern of the contract: 1 added lines",
                 absent=("fail:", "matches a pattern of"))
+
+
+def folder_of_a_person(work: Path) -> bool:
+    """The scenario "the folder of a person": in a git clone of a sample app that Charter does not control,
+    `charter-person` writes the folder of the person beside the clone, and the clone has no change. `charter-gate
+    quality` and `charter-check all`, with the contract in the folder and the root of the code at the clone, pass. A
+    folder inside the clone is refused, and nothing is written there."""
+    clone, folder = work / "person-app", work / "person"
+    (clone / "src").mkdir(parents=True)
+    (clone / APP).write_text(APP_TEXT)
+    (clone / "RULES.md").write_text("# The rules of the sample app\n")
+    for args in (["init", "-q"], ["add", "."], [*GIT_USER, "commit", "-q", "-m", "one"]):
+        subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
+    flags = ["--target", str(clone), "--repo", "sample-app", "--person", "bob", "--quality", PRODUCT_COMMAND,
+             "--instructions", "RULES.md"]
+    if not step("the folder of a person, the setup", command("charter-person", "--folder", str(folder), *flags,
+                                                             cwd=work), 0,
+                f"written: {folder / CONTRACT}", f"written: {folder / 'records'}"):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored"], cwd=clone, capture_output=True, text=True)
+    if not step("the folder of a person, the clone has no change", status, 0, absent=(CONTRACT, "records", "?", "M")):
+        return False
+    contract = str(folder / CONTRACT)
+    if not step("the folder of a person, the quality gate in the clone",
+                command("charter-gate", "quality", "--contract", contract, "--root", str(clone), cwd=work), 0,
+                f"pass: quality: passed: {PRODUCT_COMMAND}"):
+        return False
+    if not step("the folder of a person, the contract checks in the clone",
+                command("charter-check", "all", contract, "--root", str(clone), cwd=work), 0,
+                "source: no source: the contract of the person bob", "pass: all contract checks"):
+        return False
+    inside = clone / "charter"
+    if not step("the folder of a person, a folder inside the clone",
+                command("charter-person", "--folder", str(inside), *flags, cwd=work), 1, "inside the work tree"):
+        return False
+    return step("the folder of a person, nothing inside the clone", file(inside / CONTRACT), 1, "no file")
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:

@@ -7,14 +7,20 @@ Commands:
   instructions FILE --contract C     Check an instruction file against the effective contract.
   text FILE --contract C             Check any text file against the pattern sets of the contract.
   source CONTRACT                    Print the address, the file, the version, and the cache path of the source.
-  all CONTRACT                       Run check, then instructions on the declared instruction file, then text
+                                     A contract of a person has no source: it fails with a message.
+  all CONTRACT [--root DIR]          Run check, then instructions on the declared instruction file, then text
                                      on each declared text-checked file, then look for a file under a path
-                                     that the contract forbids, then, for a contract that declares code
-                                     paths, ask for a product test or a reason for none. The files are
-                                     relative to the contract.
-  boundary CONTRACT                  Print the settings of Claude Code for a run without a person, as JSON,
+                                     that the contract forbids, then look for each instruction file of
+                                     instructions.read, then, for a contract that declares code paths, ask
+                                     for a product test or a reason for none. The files are relative to the
+                                     root of the code: DIR, by default the folder of the contract.
+  boundary CONTRACT [--root DIR]     Print the settings of Claude Code for a run without a person, as JSON,
                                      from the boundary of the effective contract. The paths are absolute,
-                                     from the folder of the contract: the settings are for this checkout.
+                                     from the root of the code (DIR, by default the folder of the contract):
+                                     the settings are for this checkout.
+
+A contract of a person, with the table [person] and no [source], is its own effective contract: it has no
+organization source. A contract with both [person] and [source] is refused.
 
 Options:
   --schema PATH      The schema. Default: schema/contract.toml next to this script.
@@ -57,10 +63,13 @@ TABLE_ORGANIZATION = "organization"
 TABLE_REPO = "repo"
 TABLE_SOURCE = "source"
 TABLE_LOCKS = "locks"
+# The contract of a person, for a repo that Charter does not control: it lives in a folder of the person beside the
+# clone, and it has no organization source.
+TABLE_PERSON = "person"
 KEY_NAME = "name"
 KEY_FIELDS = "fields"
 SOURCE_KEYS = ("address", "file", "version")
-RESERVED_TABLES = {TABLE_SCHEMA, TABLE_ORGANIZATION, TABLE_REPO, TABLE_SOURCE, TABLE_LOCKS}
+RESERVED_TABLES = {TABLE_SCHEMA, TABLE_ORGANIZATION, TABLE_REPO, TABLE_SOURCE, TABLE_LOCKS, TABLE_PERSON}
 
 # Roles of a file.
 ROLE_ORGANIZATION, ROLE_REPO, ROLE_UNKNOWN = TABLE_ORGANIZATION, TABLE_REPO, "unknown"
@@ -86,10 +95,12 @@ GIT_SHOW = "show"
 
 # Command line arguments and JSON keys.
 ARG_FILE, ARG_CONTRACT, ARG_SOURCE, ARG_CACHE_DIR, ARG_JSON, ARG_SCHEMA = "file", "contract", "source", "cache_dir", "json", "schema"
+ARG_ROOT = "root"
 JSON_KEY_EFFECTIVE, JSON_KEY_FAILURES = "effective", "failures"
 
 # Fields that the "all" command reads.
 FIELD_INSTRUCTIONS_FILE = "instructions.file"
+FIELD_INSTRUCTIONS_READ = "instructions.read"
 FIELD_TEXT_CHECKED = "documents.text_checked"
 FIELD_ABSENT = "documents.absent"
 FIELD_CODE_PATHS = "documents.code_paths"
@@ -180,6 +191,11 @@ MSG = {
     "missing_source": "{name}: [{table}] is missing",
     "missing_source_key": "{name}: {table}.{key} is missing or not text",
     "repo_has_locks": "{name}: a repo contract has no [{table}]",
+    "person_and_source": "{name}: the contract of a person has no [{source}]: the rules of an organization for a "
+                         "person are not built",
+    "person_origin": "no source: the contract of the person {person}",
+    "person_no_source": "{name}: the contract of a person has no [{table}]",
+    "read_missing": "{path}: an instruction file of {field} is missing under the root of the code",
     "bad_locks": "{name}: {table}.{key} must be a list of text",
     "unknown_field": "{name}: unknown field {field}",
     "bad_value": "{name}: field {field}: {problem}",
@@ -385,7 +401,14 @@ def validate(data: dict, fields: dict, name: str) -> Validated:
     if role == ROLE_REPO:
         _text_table(data, TABLE_REPO, name, errors)
         source = data.get(TABLE_SOURCE)
-        if not isinstance(source, dict):
+        if TABLE_PERSON in data:
+            if not isinstance(data[TABLE_PERSON], dict):
+                errors.append(msg("missing_name", name=name, table=TABLE_PERSON, key=KEY_NAME))
+            else:
+                _text_table(data, TABLE_PERSON, name, errors)
+            if TABLE_SOURCE in data:
+                errors.append(msg("person_and_source", name=name, source=TABLE_SOURCE))
+        elif not isinstance(source, dict):
             errors.append(msg("missing_source", name=name, table=TABLE_SOURCE))
         else:
             for key in SOURCE_KEYS:
@@ -481,6 +504,17 @@ class Effective:
     repo_name: str = ""                     # the name of the repo: its own name is never a foreign pattern
 
 
+def is_person(data: dict) -> bool:
+    """A repo contract with the table [person]: the contract of a person, with no organization source."""
+    return isinstance(data.get(TABLE_PERSON), dict)
+
+
+def code_root(args) -> Path:
+    """The root of the code: --root when it is given, else the folder of the contract."""
+    root = getattr(args, ARG_ROOT, None)
+    return root.resolve() if root is not None else args.contract.resolve().parent
+
+
 def effective_contract(contract: Path, schema: Path, source: Path | None, cache_dir: Path) -> Effective:
     fields = load_schema(schema)
     repo_data = load_toml(contract)
@@ -489,6 +523,9 @@ def effective_contract(contract: Path, schema: Path, source: Path | None, cache_
         repo.errors.append(msg("not_repo", name=contract))
     if repo.errors:
         return Effective({}, fields, repo.errors, "", {})
+    if is_person(repo_data):
+        return Effective(dict(repo.values), fields, [], msg("person_origin", person=repo_data[TABLE_PERSON][KEY_NAME]),
+                         dict(repo.values), repo_data[TABLE_REPO][KEY_NAME])
     org_data, origin = resolve_source(repo_data[TABLE_SOURCE], source, cache_dir)
     org = validate(org_data, fields, origin)
     if org.role != ROLE_ORGANIZATION:
@@ -760,7 +797,7 @@ def cmd_boundary(args) -> int:
     e = effective_contract(args.contract, args.schema, args.source, args.cache_dir)
     if report_failures(e.failures) == FAIL:
         return FAIL
-    print(json.dumps(boundary_settings(e, args.contract.resolve().parent), indent=2))
+    print(json.dumps(boundary_settings(e, code_root(args)), indent=2))
     return PASS
 
 
@@ -805,13 +842,19 @@ def instructions_problems(e: Effective, path: Path) -> list[str]:
     return problems + pattern_hits(e, path, text)
 
 
+def read_problems(e: Effective, root: Path) -> list[str]:
+    """Each instruction file of instructions.read that is not a file under the root of the code."""
+    return [msg("read_missing", path=name, field=FIELD_INSTRUCTIONS_READ)
+            for name in e.values.get(FIELD_INSTRUCTIONS_READ, []) or [] if not (root / name).is_file()]
+
+
 def cmd_all(args) -> int:
     e = effective_contract(args.contract, args.schema, args.source, args.cache_dir)
     if e.origin:
         emit(OUT_SOURCE, e.origin)
     problems = list(e.failures)
     if not problems:
-        root = args.contract.resolve().parent
+        root = code_root(args)
         instructions = e.values.get(FIELD_INSTRUCTIONS_FILE)
         if instructions:
             problems += instructions_problems(e, root / instructions)
@@ -819,6 +862,7 @@ def cmd_all(args) -> int:
             path = root / name
             problems += pattern_hits(e, path, read_text(path))
         problems += absent_hits(e, root)
+        problems += read_problems(e, root)
         problems += product_problems(e)
     if report_failures(problems) == FAIL:
         return FAIL
@@ -833,6 +877,8 @@ def cmd_source(args) -> int:
     repo = validate(data, fields, str(args.contract))
     if repo.role != ROLE_REPO:
         repo.errors.append(msg("not_repo", name=args.contract))
+    if not repo.errors and is_person(data):
+        repo.errors.append(msg("person_no_source", name=args.contract, table=TABLE_SOURCE))
     if report_failures(repo.errors) == FAIL:
         return FAIL
     source = data[TABLE_SOURCE]
@@ -872,6 +918,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(ARG_CONTRACT, type=Path)
         p.add_argument(f"--{ARG_SOURCE}", type=Path, default=None)
         p.add_argument(f"--{ARG_CACHE_DIR.replace('_', '-')}", dest=ARG_CACHE_DIR, type=Path, default=default_cache)
+        p.add_argument(f"--{ARG_ROOT}", type=Path, default=None,
+                       help="the root of the code; default: the folder of the contract")
 
     p = sub.add_parser(CMD_SOURCE, help="print the source of a repo contract and its cache path")
     p.add_argument(ARG_CONTRACT, type=Path)

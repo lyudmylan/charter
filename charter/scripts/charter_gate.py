@@ -11,11 +11,12 @@ Commands:
   private   --facts F --contract C     No added line of a changed file, no title, no text of the change request,
                                        and no commit message holds a text pattern of the contract. Each line
                                        names the place and the field, never the text.
-  quality   --contract C [--repo-only]  The quality checks of the contract run and pass. With --repo-only
-                                       the repo contract is read alone, without its organization source.
-  product   --contract C [--repo-only]  The product test of the contract, checks.product, runs and passes, as
-                                       quality does. With no command and a reason for none, it passes and
-                                       prints the reason.
+  quality   --contract C [--repo-only] [--root DIR]   The quality checks of the contract run and pass, in
+                                       the root of the code: DIR, by default the folder of the contract. With
+                                       --repo-only the repo contract is read alone, without its organization source.
+  product   --contract C [--repo-only] [--root DIR]   The product test of the contract, checks.product, runs and
+                                       passes, as quality does. With no command and a reason for none, it passes
+                                       and prints the reason.
   boundary  --contract C --changed F   No path that a run without a person changed is under a pattern of
                                        boundary.no_write. F lists the changed paths: each added, changed,
                                        or deleted path, and both names of a rename. With a NUL character
@@ -1698,12 +1699,12 @@ def cmd_model(args) -> int:
 
 def cmd_quality(args) -> int:
     e = repo_only(args) if args.repo_only else effective(args)
-    return report(gate_quality(e, args.contract.resolve().parent), args.json)
+    return report(gate_quality(e, cc.code_root(args)), args.json)
 
 
 def cmd_product(args) -> int:
     e = repo_only(args) if args.repo_only else effective(args)
-    return report(gate_product(e, args.contract.resolve().parent), args.json)
+    return report(gate_product(e, cc.code_root(args)), args.json)
 
 
 def build_record(facts: dict, verdict: str, origin: str, reasons: list[str], detail: dict,
@@ -1851,6 +1852,9 @@ def main(argv: list[str] | None = None) -> int:
         if name in (CMD_QUALITY, CMD_PRODUCT, CMD_TIER, CMD_MODEL):
             p.add_argument(f"--{ARG_REPO_ONLY.replace('_', '-')}", dest=ARG_REPO_ONLY, action="store_true",
                            help="read the repo contract alone, without its organization source")
+        if name in (CMD_QUALITY, CMD_PRODUCT):
+            p.add_argument(f"--{ARG_ROOT}", type=Path, default=None,
+                           help="the root of the code, where the commands run; the folder of the contract by default")
     args = parser.parse_args(argv)
     try:
         return specs[args.command][0](args)
