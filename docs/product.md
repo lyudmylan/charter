@@ -59,7 +59,8 @@ of the person, with the record of the run in the folder of the person. The text 
 its goal, its acceptance checks, and what is out of scope; the run writes no intent and no plan into the repo. The
 program, not the agent, runs the check commands of the repo in the container, checks the changed paths against the
 boundary of the contract of the person, pushes the branch, and opens the change request, in the form of that
-contract, with no text of Charter and no attribution.
+contract, with no text of Charter and no attribution; a line of the summary of the agent that holds such text, the
+word charter, or a link that closes an issue is dropped from the change request.
 
 ## Who does the work
 

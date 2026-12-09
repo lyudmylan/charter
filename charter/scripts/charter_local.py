@@ -75,7 +75,8 @@ DEFAULT_FORM = {FIELD_TITLE: "{title}", FIELD_BODY: "Closes #{number}\n\n{summar
 NO_SUMMARY = "The agent wrote no summary."
 # A line of the summary that holds text of Charter, a marker in a comment, or a link that closes an issue: the form
 # of `[request]` alone gives such text, so the summary of the agent cannot add it.
-NOT_IN_A_SUMMARY = re.compile(r"charter|<!--|\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\s*:?\s*[\w.-]*(/[\w.-]+)?#\d+",
+NOT_IN_A_SUMMARY = re.compile(r"charter|<!--|\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\s*:?\s*"
+                              r"([\w.-]*(/[\w.-]+)?#|GH-|https?://\S+/issues/)\d+",
                               re.IGNORECASE)
 
 # The outcomes of a run.

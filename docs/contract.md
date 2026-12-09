@@ -1578,7 +1578,10 @@ and `commit`, the message of the commit. Each can hold the places `{number}` (th
 and names it. The template writes `title = "{title}"`, `commit = "{title}"`, and `body = "Closes #{number}\n\n{summary}"`;
 with no table the program uses the same. The program adds no text of Charter, no marker, and no block of a run, and
 it removes each line of the summary that names a tool as the author, such as `Co-Authored-By:` or `Generated with`,
-as `charter_run.py text` does.
+as `charter_run.py text` does. It also removes each line of the summary that holds the word `charter` in any case
+(also in a line of the repo's own words, such as "the royal charter"), a comment marker `<!--`, or a closing keyword
+(`close`, `fix`, `resolve` and their forms) followed by an issue number, `#N`, `owner/repo#N`, `GH-N`, or the address
+of an issue: the form of `[request]` alone gives such text. Such a line is lost from the summary.
 
 The record of the run: one JSON file in `records/` of the folder of the person for each run that passes the start,
 also for one that fails, with `issue`, `branch`, `outcome` (`published`, `not ready`, `no change`, `failed check`,

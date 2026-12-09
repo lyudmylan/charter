@@ -426,7 +426,7 @@ class Text(Temp):
         self.contract.write_text(text)
         summary = ("Added the greeting.\n\n- Co-Authored-By: Claude <noreply@anthropic.com>\n"
                    "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\nThe tests pass.\n"
-                   "<!-- charter-run -->\nA Charter run.\nCloses #99")
+                   "<!-- charter-run -->\nA Charter run.\nCloses #99\nResolves https://github.com/o/r/issues/99\nFixes GH-99")
         hooks = self.clone / ".git" / "hooks"
         for name in ("pre-commit", "commit-msg", "pre-push", "post-checkout"):
             (hooks / name).write_text(f"#!/bin/sh\ntouch {self.outside / name}\n")
@@ -444,7 +444,7 @@ class Text(Temp):
         self.assertEqual(option(pr, "--title"), f"#7: {TITLE}")
         self.assertEqual(option(pr, "--body"), "Fixes #7\n\nAdded the greeting.\n\nThe tests pass.\n\nEnd.")
         for text in (message, option(pr, "--title"), option(pr, "--body")):
-            self.assertNotRegex(text, r"(?i)charter|co-authored-by|generated with|<!--|#99")
+            self.assertNotRegex(text, r"(?i)charter|co-authored-by|generated with|<!--|#99|/99|GH-99")
         self.assertEqual(sorted(p.name for p in self.outside.iterdir()), [], "a hook of the clone ran")
         program = [line for line in git_log.read_text().splitlines()]
         self.assertTrue(program)
