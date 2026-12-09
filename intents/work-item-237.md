@@ -117,11 +117,11 @@ file under the closed paths, among them `charter.toml`, `AGENTS.md`, `intents/**
    writes two reports in `reviews/` that name the two head commits, ends with exit code 0, calls no `gh pr comment`,
    no `gh pr edit`, and no `gh api` that writes, and leaves the clone with no change, on the branch where it was.
    test: `tests/test_local_answer.py::Loop.test_an_open_finding_starts_an_answer_and_the_reviewer_reads_the_new_head`
-2. With a contract whose `limits.review_loop` is 2 and a fake reviewer that stays open at `high`, the program runs
-   two answers and no third, prints one line with the reason of the limit of rounds of the decision of today, the
-   address of the change request, and the path of the newest report, and exits with code 3; with a newest answer that
-   holds a line `For a person:` while the report stays open, it starts no more answers and exits with code 3 with
-   that reason.
+2. With a contract whose `limits.review_loop` is 3 and a fake reviewer that stays open at `high`, the program runs
+   two answers and no third, the reviewer gives three reports, and the program prints one line with the reason of
+   the limit of rounds of the decision of today, the address of the change request, and the path of the newest
+   report, and exits with code 3; with a newest answer that holds a line `For a person:` while the report stays
+   open, it starts no more answers and exits with code 3 with that reason.
    test: `tests/test_local_answer.py::Limit.test_at_the_limit_of_rounds_a_person_decides`
 3. For facts of each case of the decision (open below the limit, at the limit, a line `For a person:`, files not
    read, no limit in the contract, `run.answer_start` not `factory`, closed with small points, small points done,

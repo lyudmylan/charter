@@ -939,9 +939,11 @@ def records_of(start: Start) -> list[dict]:
 
 def dropped_lines(start: Start) -> list[str]:
     """Each line `Dropped finding:` of the records of the answers of the issue, oldest first, in the form of the
-    dropped finding of an agent of a run."""
+    dropped finding of an agent of a run. A failed answer pushed nothing, so its lines are not read."""
     lines = []
     for data in records_of(start):
+        if data.get("outcome") != ANSWERED:
+            continue
         for line in data.get("answers") or []:
             if isinstance(line, str) and line.startswith(DROPPED_PREFIX):
                 rest = line[len(DROPPED_PREFIX):].strip()

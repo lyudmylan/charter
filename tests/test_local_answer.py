@@ -234,9 +234,9 @@ class Loop(Temp):
 
 class Limit(Temp):
     def test_at_the_limit_of_rounds_a_person_decides(self):
-        """work-item-237, check 2. The decision of today counts the reports: at the limit L, the reviewer gave L
-        reports, so L - 1 answers ran. A limit of 2 gives one answer; a limit of 3 gives two answers and no third."""
-        for limit in (2, 3):
+        """work-item-237, check 2: a limit of 3 gives two answers, no third, and three reports. The decision of today
+        counts the reports, so a limit of 2 gives one answer and two reports."""
+        for limit in (3, 2):
             with self.subTest(limit=limit):
                 self.setUp()
                 self.set_contract("review_loop = 3", f"review_loop = {limit}")
@@ -370,6 +370,15 @@ class Dropped(Temp):
                          cl.review_brief(start, base, self.head, {"earlier": False, "since": False}))
         self.assertNotIn("answers.md", self.brief_of(reviewers[0]))
         self.assert_back()
+
+    def test_a_failed_answer_gives_no_dropped_finding_to_the_reviewer(self):
+        """work-item-237, check 4: a failed answer pushed nothing, so its lines do not reach `answers.md`."""
+        start = cl.Start(self.contract, self.clone, 7)
+        folder = start.folder / cl.RECORDS_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "1-issue-7-answer.json").write_text(json.dumps(
+            {"issue": 7, "kind": cl.KIND_ANSWER, "outcome": "failed check", "answers": [DROPPED]}))
+        self.assertEqual(cl.dropped_lines(start), [])
 
 
 class Small(Temp):
