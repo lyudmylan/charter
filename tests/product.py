@@ -35,8 +35,13 @@ FACTS = {
     "unresolved_review_threads": 0,
     "checks": {"tests": "pass", "product": "pass", "contract": "pass"},
     "intents": [{"path": "intents/app.md", "plan": True, "removed": False}],
+    # The added text that the collector writes for the gate of private material: here, nothing that it reads.
+    "added_text": {"lines": [], "not_read": [], "title": "", "text": "", "commits": []},
 }
 SOURCE = ["--source", str(ORG)]
+# An added line that holds a pattern of `text.private_material_patterns` of the sample organization: a mail address.
+# The value is built from its parts, so no file of the repo holds it.
+PRIVATE_VALUE = "write to alice" + "@" + "example.com"
 # The line of the plan gate for a move of Charter: only the workflows of Charter and the version line of the contract change.
 MOVE_LINE = ("plan: not needed, the change request moves the repo to another version of Charter: only the workflows of "
              "Charter and the version line of the contract change")
@@ -223,6 +228,8 @@ def steps(repo: Path, work: Path) -> bool:
     if not person_points(repo, work):
         return False
     if not charter_move(repo, work):
+        return False
+    if not gate_of_private_material(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
     if not step("the merge tries again, the workflow of a new repo", file(repo / ".github/workflows/verdict.yml"), 0,
@@ -707,6 +714,33 @@ def charter_move(repo: Path, work: Path) -> bool:
     facts.write_text(json.dumps({**move, "changed_files": [*move["changed_files"], APP], "charter_move": False}))
     return step("a move of Charter, one more file", command("charter-gate", *verdict, cwd=repo), 1,
                 "not ready", "plan: no linked issue names an intent", absent=(MOVE_LINE,))
+
+
+def gate_of_private_material(repo: Path, work: Path) -> bool:
+    """The scenario "the gate of private material": the facts of a change request with one added line that holds a
+    pattern of the sample organization. The gate fails, names the place `<path>:<line>` and the field, and its output
+    holds no value. With the line of the leader `False failure: private: <reason>`, as the collector writes it, the
+    gate passes. With no such added line, it passes."""
+    facts = work / "private.json"
+    gate = ["private", "--facts", str(facts), "--contract", CONTRACT, *SOURCE]
+    added = {"lines": [{"path": APP, "line": 3, "text": PRIVATE_VALUE}], "not_read": [], "title": "", "text": "",
+             "commits": []}
+    hit = {**FACTS, "added_text": added}
+    facts.write_text(json.dumps(hit))
+    if not step("the gate of private material, a hit", command("charter-gate", *gate, cwd=repo), 1,
+                f"fail: private: {APP}:3: matches a pattern of text.private_material_patterns",
+                absent=(PRIVATE_VALUE, "alice", "example")):
+        return False
+    facts.write_text(json.dumps({**hit, "false_failures": [{"gate": "private", "reason": "a sample address"}]}))
+    if not step("the gate of private material, a false failure of the leader", command("charter-gate", *gate, cwd=repo), 0,
+                f"pass: private: {APP}:3: matches a pattern of text.private_material_patterns",
+                "closes the 1 hits above", absent=(PRIVATE_VALUE,)):
+        return False
+    added["lines"] = [{"path": APP, "line": 3, "text": APP_TEXT}]
+    facts.write_text(json.dumps({**FACTS, "added_text": added}))
+    return step("the gate of private material, no hit", command("charter-gate", *gate, cwd=repo), 0,
+                "pass: private: no added text matches a text pattern of the contract: 1 added lines",
+                absent=("fail:", "matches a pattern of"))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:

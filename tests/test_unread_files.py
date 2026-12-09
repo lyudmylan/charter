@@ -28,6 +28,7 @@ import charter_gate as cg  # noqa: E402
 import charter_review as cr  # noqa: E402
 from test_charter_facts_github import FakeHost  # noqa: E402
 from test_workflows import POST_STEP, TEMPLATES, WORKFLOWS, prompt_of, run_block  # noqa: E402
+from test_charter_gate import NO_ADDED_TEXT  # noqa: E402
 
 BOT, PERSON = cf.RECORD_AUTHOR, "alice"
 HEAD = "a" * 40
@@ -49,6 +50,7 @@ FACTS = {
     cg.FACT_HEAD_COMMIT: HEAD,
     cg.FACT_CODE_REVIEW_REPORTS: ["low"],
     cg.FACT_CODE_REVIEW_COMMIT: HEAD,
+    cg.FACT_ADDED_TEXT: NO_ADDED_TEXT,
 }
 # The same change request as the change request of a run, for the decision on an answer.
 RUN_FACTS = {

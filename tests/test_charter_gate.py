@@ -23,6 +23,9 @@ SAMPLES = ROOT / "tests" / "samples"
 ORG = SAMPLES / "organization.toml"
 REPO = SAMPLES / "repo.toml"
 
+# The added text of a collector of the version 0.3.61 or later, with nothing in it: the gate `private` passes, and
+# the merge by the verdict does not stop at it.
+NO_ADDED_TEXT = {cg.ADDED_LINES: [], cg.ADDED_NOT_READ: [], cg.ADDED_TITLE: "", cg.ADDED_TEXT: "", cg.ADDED_COMMITS: []}
 FACTS_READY = {
     cg.FACT_CHANGE_REQUEST: 23,
     cg.FACT_LINKED_ISSUES: [{cg.ISSUE_NUMBER: 22, cg.ISSUE_STATE: cg.STATE_OPEN}],
@@ -31,6 +34,7 @@ FACTS_READY = {
     cg.FACT_UNRESOLVED_THREADS: 0,
     cg.FACT_APPROVALS: ["alice"],
     cg.FACT_CHECKS: {"tests": cg.CHECK_PASS, "quality": cg.CHECK_PASS},
+    cg.FACT_ADDED_TEXT: NO_ADDED_TEXT,
 }
 
 
@@ -246,7 +250,7 @@ class Verdict(Temp):
         data = json.loads(out)
         self.assertEqual(data[cg.JSON_KEY_VERDICT], cg.VERDICT_READY)
         self.assertEqual(data[cg.JSON_KEY_TIER], "low")
-        self.assertEqual([g[cg.JSON_KEY_GATE] for g in data[cg.JSON_KEY_GATES]], [cg.CMD_LINK, cg.CMD_DOCUMENTS])
+        self.assertEqual([g[cg.JSON_KEY_GATE] for g in data[cg.JSON_KEY_GATES]], [cg.CMD_LINK, cg.CMD_DOCUMENTS, cg.CMD_PRIVATE])
 
     def test_plan_before_code(self):
         """plan-before-the-code, check 1."""

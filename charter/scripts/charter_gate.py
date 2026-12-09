@@ -8,6 +8,9 @@ Commands:
   link      --facts F --contract C     The change request links an open issue (`Closes #N`).
   documents --facts F --contract C     A change under a code path changes a necessary document,
                                        or the change request records a reason.
+  private   --facts F --contract C     No added line of a changed file, no title, no text of the change request,
+                                       and no commit message holds a text pattern of the contract. Each line
+                                       names the place and the field, never the text.
   quality   --contract C [--repo-only]  The quality checks of the contract run and pass. With --repo-only
                                        the repo contract is read alone, without its organization source.
   product   --contract C [--repo-only]  The product test of the contract, checks.product, runs and passes, as
@@ -68,6 +71,7 @@ import charter_check as cc  # noqa: E402
 CMD_LINK, CMD_DOCUMENTS, CMD_QUALITY, CMD_VERDICT = "link", "documents", "quality", "verdict"
 CMD_PLAN = "plan"      # a part of the verdict, not a command of its own
 CMD_PRODUCT = "product"
+CMD_PRIVATE = "private"
 CMD_BOUNDARY = cc.CMD_BOUNDARY
 CMD_TIER = "tier"
 CMD_ANSWER = "answer"
@@ -109,6 +113,18 @@ FACT_CHANGED_DETAILS = "changed_details"
 # the workflows of Charter and the version line of the contract change. The collector writes it only when it could
 # read the change of the contract; with no fact, the change request is no move.
 FACT_CHARTER_MOVE = "charter_move"
+# optional: the text that the change request adds, for the gate `private`. The added lines of each changed file with
+# their line numbers in the new file, the changed files whose patch the code host does not give, the title, the text
+# of the change request, and the message of each commit. The gate reads it; the record never holds it.
+# {"lines": [{"path": "src/app.py", "line": 12, "text": "..."}], "not_read": ["logo.png"], "title": "...",
+#  "text": "...", "commits": [{"commit": "<sha>", "message": "..."}], "commit_count": 1}
+# `commit_count` is optional: the count of the commits that the code host names for the change request.
+FACT_ADDED_TEXT = "added_text"
+ADDED_COMMIT_COUNT = "commit_count"
+COMMITS_LIMIT = 250   # the code host lists at most this many commits of a change request or of a comparison
+ADDED_LINES, ADDED_NOT_READ, ADDED_TITLE, ADDED_TEXT, ADDED_COMMITS = "lines", "not_read", "title", "text", "commits"
+ADDED_PATH, ADDED_LINE, ADDED_LINE_TEXT, ADDED_COMMIT, ADDED_MESSAGE = "path", "line", "text", "commit", "message"
+SHORT_COMMIT = 7     # the characters of a commit that a line of the gate `private` names
 # FACT_APPROVALS is optional and not checked in this version: the merge by the approver is the approval.
 ISSUE_NUMBER, ISSUE_STATE = "number", "state"
 # Optional keys of a linked issue: the names of its labels, whether it holds an approval of a milestone by the account
@@ -387,6 +403,24 @@ MSG = {
     "run_none": "run: none, no agent run built this change request",
     "run_seconds": "{value:.0f} s",
     "run_dollars": "{value:.2f} USD",
+    "private_hit": "{place}: matches a pattern of {field}",
+    "private_place_title": "the title",
+    "private_place_text": "the text of the change request",
+    "private_place_commit": "the message of the commit {commit}",
+    "private_not_read": "{path}: not read, the code host gives no patch of this file",
+    "private_commits_not_read": ("{count} commits of the change request not read: the code host names {total} commits "
+                                 "and lists at most {limit}"),
+    "private_ok": ("no added text matches a text pattern of the contract: {lines} added lines, the title, the text of "
+                   "the change request, and {commits} commit messages"),
+    "private_no_patterns": "the contract holds no text pattern, so this gate checks nothing",
+    "private_no_fact": ("the facts hold no added text, from an older collector, so this gate read nothing; in a tier "
+                        "whose approver is agent, a person merges"),
+    "private_false_failure": ("a line `False failure: private: <reason>` of the change request closes the {count} hits "
+                              "above; a person merges"),
+    "merge_private_no_fact": "the facts hold no added text, so the gate of private material read nothing",
+    "merge_private_not_read": "the gate of private material did not read {count} changed files: the code host gives no patch of them",
+    "merge_private_commits": "the gate of private material did not read {count} commits of the change request",
+    "merge_private_closed": "a line `False failure: private` closes {count} hits of the gate of private material, and a person reads them",
     "plan_intents_only": "not needed, the change is the Plan phase (only files under {dir})",
     "plan_move": ("not needed, the change request moves the repo to another version of Charter: only the workflows of "
                   "Charter and the version line of the contract change"),
@@ -509,6 +543,8 @@ def load_facts(path: Path) -> dict:
     answered = facts.get(FACT_ANSWERED, [])
     if not (isinstance(answered, list) and all(isinstance(c, str) for c in answered)):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_ANSWERED, path=path))
+    if FACT_ADDED_TEXT in facts and not _is_added_text(facts[FACT_ADDED_TEXT]):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_ADDED_TEXT, path=path))
     if not isinstance(facts.get(FACT_CHARTER_MOVE, False), bool):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_CHARTER_MOVE, path=path))
     if not isinstance(facts.get(FACT_SMALL_POINTS, False), bool):
@@ -542,6 +578,25 @@ def _is_run(value: object) -> bool:
     return (isinstance(value, dict) and isinstance(value.get(RUN_COMMIT), str) and bool(value.get(RUN_COMMIT))
             and all(key in value and (value[key] is None or _is_number(value[key])) for key in RUN_NUMBERS)
             and (RUN_COUNT not in value or (_is_number(value[RUN_COUNT]) and value[RUN_COUNT] >= 1)))
+
+
+def _is_added_text(value: object) -> bool:
+    """The fact `added_text`: the added lines, each with its path, its line number, and its text; the paths not
+    read; the title and the text of the change request; and the commits, each with its commit and its message."""
+    def table(item: object, keys: dict) -> bool:
+        return isinstance(item, dict) and all(fits(item.get(key)) for key, fits in keys.items())
+    text = lambda v: isinstance(v, str)    # noqa: E731
+    whole = lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1    # noqa: E731
+    return (isinstance(value, dict)
+            and isinstance(value.get(ADDED_LINES), list)
+            and all(table(i, {ADDED_PATH: text, ADDED_LINE: whole, ADDED_LINE_TEXT: text}) for i in value[ADDED_LINES])
+            and isinstance(value.get(ADDED_NOT_READ), list) and all(text(p) for p in value[ADDED_NOT_READ])
+            and text(value.get(ADDED_TITLE)) and text(value.get(ADDED_TEXT))
+            and isinstance(value.get(ADDED_COMMITS), list)
+            and all(table(c, {ADDED_COMMIT: text, ADDED_MESSAGE: text}) for c in value[ADDED_COMMITS])
+            and (ADDED_COMMIT_COUNT not in value or (isinstance(value[ADDED_COMMIT_COUNT], int)
+                                                     and not isinstance(value[ADDED_COMMIT_COUNT], bool)
+                                                     and value[ADDED_COMMIT_COUNT] >= 0)))
 
 
 def _is_intent(value: object) -> bool:
@@ -732,6 +787,68 @@ def gate_documents(facts: dict, e: cc.Effective) -> GateResult:
     if isinstance(reason, str) and reason.strip():
         return GateResult(CMD_DOCUMENTS, True, [msg("reason_recorded", reason=reason.strip())])
     return GateResult(CMD_DOCUMENTS, False, [msg("no_document_no_reason", files=code_changes)])
+
+
+def private_hits(facts: dict, e: cc.Effective) -> tuple[list[str], list[str]] | None:
+    """The hits of the gate `private`, one line for each place and field, and the changed files that the gate could
+    not read. None when the facts hold no added text. A place is `<path>:<line>` of an added line, the title, the
+    text of the change request, or the message of a commit. A line names the place and the field, never the text."""
+    added = facts.get(FACT_ADDED_TEXT)
+    if added is None:
+        return None
+    hits: list[str] = []
+
+    def check(place: str, text: str) -> None:
+        fields: list[str] = []
+        for line in text.splitlines():
+            fields += [f for f in cc.fields_hit(e, line) if f not in fields]
+        hits.extend(msg("private_hit", place=place, field=f) for f in fields)
+
+    for item in added[ADDED_LINES]:
+        check(f"{item[ADDED_PATH]}:{item[ADDED_LINE]}", item[ADDED_LINE_TEXT])
+    check(msg("private_place_title"), added[ADDED_TITLE])
+    check(msg("private_place_text"), added[ADDED_TEXT])
+    for commit in added[ADDED_COMMITS]:
+        check(msg("private_place_commit", commit=commit[ADDED_COMMIT][:SHORT_COMMIT]), commit[ADDED_MESSAGE])
+    return hits, list(dict.fromkeys(added[ADDED_NOT_READ]))
+
+
+def commits_not_read(facts: dict) -> int:
+    """The count of the commits of the change request that the collector did not read: the count that the code host
+    names, less the commits in the facts. 0 with no such count, or with no fact of the added text."""
+    added = facts.get(FACT_ADDED_TEXT) or {}
+    total = added.get(ADDED_COMMIT_COUNT)
+    return max(0, total - len(added.get(ADDED_COMMITS) or [])) if isinstance(total, int) else 0
+
+
+def private_closed(facts: dict) -> bool:
+    """Whether a line `False failure: private: <reason>` of the change request closes the hits of the gate `private`."""
+    return any(f.get(JSON_KEY_GATE, "").lower() == CMD_PRIVATE for f in facts.get(FACT_FALSE_FAILURES, []))
+
+
+def gate_private(facts: dict, e: cc.Effective) -> GateResult:
+    """No added text of the change request holds a text pattern of the contract: the added lines of the changed files,
+    the title, the text, and the commit messages, by the rules of the command `text`. A hit fails the gate, and a line
+    `False failure: private: <reason>` closes it. A file whose patch the code host does not give is named as not
+    read and fails nothing. With no fact of the added text, from an older collector, the gate passes and says so."""
+    if not cc.checked_patterns(e):
+        return GateResult(CMD_PRIVATE, True, [msg("private_no_patterns")])
+    found = private_hits(facts, e)
+    if found is None:
+        return GateResult(CMD_PRIVATE, True, [msg("private_no_fact")])
+    hits, not_read = found
+    notes = [msg("private_not_read", path=path) for path in not_read]
+    missing = commits_not_read(facts)
+    if missing:
+        notes.append(msg("private_commits_not_read", count=missing, total=facts[FACT_ADDED_TEXT][ADDED_COMMIT_COUNT],
+                         limit=COMMITS_LIMIT))
+    if not hits:
+        added = facts[FACT_ADDED_TEXT]
+        return GateResult(CMD_PRIVATE, True, [msg("private_ok", lines=len(added[ADDED_LINES]),
+                                                  commits=len(added[ADDED_COMMITS])), *notes])
+    if private_closed(facts):
+        return GateResult(CMD_PRIVATE, True, [*hits, msg("private_false_failure", count=len(hits)), *notes])
+    return GateResult(CMD_PRIVATE, False, [*hits, *notes])
 
 
 def needs_a_shell(command: str) -> bool:
@@ -1326,6 +1443,18 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
         starts, _, _, small = answer_state(facts, e, False)
         if starts and small:
             return False, msg("merge_small_first")
+    # The gate of private material: a person merges when it read nothing, when it could not read a changed file,
+    # and when a line `False failure: private` closes its hits, because any writer of the text can write that line.
+    if cc.checked_patterns(e):
+        found = private_hits(facts, e)
+        if found is None:
+            return person("merge_private_no_fact")
+        if found[1]:
+            return person("merge_private_not_read", count=len(found[1]))
+        if commits_not_read(facts):
+            return person("merge_private_commits", count=commits_not_read(facts))
+        if found[0] and private_closed(facts):
+            return person("merge_private_closed", count=len(found[0]))
     return True, msg("merge_verdict", approver=approver, head=head)
 
 
@@ -1408,6 +1537,7 @@ def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
     plan = gate_plan(facts, e)
     if plan is not None:
         gates.append(plan)
+    gates.append(gate_private(facts, e))
     reasons: list[str] = []
     # `blocked`: a reason that no later result of a check takes away. `waiting`: the names with no result yet.
     blocked = not all(g.passed for g in gates)
@@ -1501,6 +1631,10 @@ def report(result: GateResult, as_json: bool) -> int:
 
 def cmd_link(args) -> int:
     return report(gate_link(load_facts(args.facts)), args.json)
+
+
+def cmd_private(args) -> int:
+    return report(gate_private(load_facts(args.facts), effective(args)), args.json)
 
 
 def cmd_documents(args) -> int:
@@ -1677,6 +1811,7 @@ def main(argv: list[str] | None = None) -> int:
     specs = {
         CMD_LINK: (cmd_link, True, False),
         CMD_DOCUMENTS: (cmd_documents, True, True),
+        CMD_PRIVATE: (cmd_private, True, True),
         CMD_QUALITY: (cmd_quality, False, True),
         CMD_PRODUCT: (cmd_product, False, True),
         CMD_BOUNDARY: (cmd_boundary, False, True),

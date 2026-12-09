@@ -25,6 +25,7 @@ import charter_gate as cg  # noqa: E402
 import charter_milestone as cm  # noqa: E402
 import charter_run as cr  # noqa: E402
 from test_charter_facts_github import FakeHost  # noqa: E402
+from test_charter_gate import NO_ADDED_TEXT  # noqa: E402
 
 SAMPLES = ROOT / "tests" / "samples"
 ORG, REPO = SAMPLES / "organization.toml", SAMPLES / "repo.toml"
@@ -65,6 +66,7 @@ PLANNED = {
     cg.FACT_HEAD_BRANCH: "run/7",
     cg.FACT_STATE: "open",
     cg.FACT_FROM_FORK: False,
+    cg.FACT_ADDED_TEXT: NO_ADDED_TEXT,
 }
 # A ready change request of code, of no run.
 CODE = {key: value for key, value in PLANNED.items()

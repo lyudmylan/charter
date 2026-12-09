@@ -94,6 +94,18 @@ FIELD_TEXT_CHECKED = "documents.text_checked"
 FIELD_ABSENT = "documents.absent"
 FIELD_CODE_PATHS = "documents.code_paths"
 FIELD_PRODUCT = "checks.product"
+# The patterns of private material: the start of a home folder, of a token, or of a mail address. A check that searches
+# for such material on purpose, a `grep` alternation, a regular expression, or a quoted list of the patterns, has a sign
+# of a search next to the pattern: after it, or before it for a pattern that starts with `@`. Such a place is no hit.
+# Each other character there, and the end or the start of the line, is a hit. A quote or a closing bracket is a sign of
+# a search only next to a part of a value: a pattern that ends with a separator, `/`, `_`, or `-`, or that starts with
+# `@`. After each other pattern, a full value such as a home folder with a user name, it ends a real value, so it is a
+# hit. The other fields match as they are.
+FIELD_PRIVATE_MATERIAL = "text.private_material_patterns"
+MAIL_START = "@"
+SEARCH_SIGNS = frozenset("|[({*+?^$\\")
+END_SIGNS = frozenset(")]}'\"`")
+PART_ENDS = ("/", "_", "-")
 FIELD_NO_PRODUCT_REASON = "checks.no_product_reason"
 
 # The model of each agent role of the factory: a full model name of Claude Code, with `[1m]` for the long context.
@@ -563,19 +575,55 @@ def read_text(path: Path) -> str:
         raise CannotRun(msg("not_utf8", path=path))
 
 
+def checked_patterns(e: Effective) -> list[tuple[str, str, bool]]:
+    """Each pattern that a text must not contain: (field, pattern, ignore case), in the order of the contract. A
+    pattern of a field that ignores the case is in lower case. An empty pattern, and a pattern that is the name of
+    the repo itself, are left out: the organization lists the names of all its projects, and a repo may name itself."""
+    out = []
+    for field, patterns, ignore_case in text_patterns(e):
+        for pattern in patterns:
+            if pattern and pattern.lower() != e.repo_name.lower():
+                out.append((field, pattern.lower() if ignore_case else pattern, ignore_case))
+    return out
+
+
+def holds_pattern(line: str, pattern: str, ignore_case: bool, field: str = "") -> bool:
+    """Whether one line holds one pattern of `checked_patterns`, of the field. A place of a pattern of private material
+    is no hit only when a sign of a search stands next to it, see FIELD_PRIVATE_MATERIAL; each place of the pattern in
+    the line is tried, so a line with one search and one real value holds it. Each other field counts each place."""
+    text = line.lower() if ignore_case else line
+    if field != FIELD_PRIVATE_MATERIAL:
+        return pattern in text
+    part = pattern.startswith(MAIL_START) or pattern.endswith(PART_ENDS)
+    signs = SEARCH_SIGNS | END_SIGNS if part else SEARCH_SIGNS
+    start = text.find(pattern)
+    while start != -1:
+        end = start + len(pattern)
+        if pattern.startswith(MAIL_START):
+            next_to = text[start - 1] if start > 0 else ""
+        else:
+            next_to = text[end] if end < len(text) else ""
+        if next_to not in signs:
+            return True
+        start = text.find(pattern, start + 1)
+    return False
+
+
+def fields_hit(e: Effective, line: str) -> list[str]:
+    """The fields of the contract whose patterns one line holds, each field once, in the order of the contract. The
+    gate `private` of the verdict reads the added text of a change request with it: the rules of the command `text`."""
+    return list(dict.fromkeys(field for field, pattern, ignore_case in checked_patterns(e)
+                              if holds_pattern(line, pattern, ignore_case, field)))
+
+
 def pattern_hits(e: Effective, path: Path, text: str) -> list[str]:
     """Lines of the text that contain a pattern of a text-checked set."""
     problems: list[str] = []
     lines = text.splitlines()
-    for field, patterns, ignore_case in text_patterns(e):
-        for pattern in patterns:
-            if pattern.lower() == e.repo_name.lower():
-                continue        # the organization lists the names of all its projects; a repo may name itself
-            needle = pattern.lower() if ignore_case else pattern
-            for number, line in enumerate(lines, start=1):
-                haystack = line.lower() if ignore_case else line
-                if needle and needle in haystack:
-                    problems.append(msg("pattern_hit", path=path, line=number, field=field))
+    for field, pattern, ignore_case in checked_patterns(e):
+        for number, line in enumerate(lines, start=1):
+            if holds_pattern(line, pattern, ignore_case, field):
+                problems.append(msg("pattern_hit", path=path, line=number, field=field))
     return problems
 
 

@@ -102,6 +102,7 @@ from one JSON file. A collecting step writes that file on the code host; the gat
 ```
 python3 charter/scripts/charter_gate.py link      --facts facts.json
 python3 charter/scripts/charter_gate.py documents --facts facts.json --contract charter.toml
+python3 charter/scripts/charter_gate.py private   --facts facts.json --contract charter.toml
 python3 charter/scripts/charter_gate.py quality   --contract charter.toml
 python3 charter/scripts/charter_gate.py product   --contract charter.toml
 python3 charter/scripts/charter_gate.py verdict   --facts facts.json --contract charter.toml [--json]
@@ -111,9 +112,10 @@ python3 charter/scripts/charter_gate.py verdict   --facts facts.json --contract 
 |---|---|
 | `link` | The change request links an open issue with a closing keyword of the code host followed by the number: `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves` or `resolved`, in any case, with or without a colon, then `#N` (`Closes #N`); or `Part of #N`, which links the issue without closing it, the form of a change request of the Plan phase, the intent alone. A bare `#N` in the text is a mention, not a link. |
 | `documents` | No file under `documents.code_paths` changed; or a document in `documents.necessary` changed; or the change request records a reason. |
+| `private` | No added line of a changed file, no title, no text of the change request, and no commit message holds a pattern of `text.private_material_patterns`, `text.session_link_patterns`, or `text.project_name_patterns`; or a line `False failure: private: <reason>` closes the hits. See "The gate of private material" below. |
 | `quality` | Each command in `checks.quality` exits with 0. |
 | `product` | Each command in `checks.product` exits with 0; or the contract names no command and a reason in `checks.no_product_reason`. |
-| `verdict` | `link` and `documents` pass, all reported checks passed, no review thread is unresolved, a tier matches the changed files, and, when the contract sets `build.plan_before_code`, the plan of each intent that a linked issue names exists at the head commit (a change of intents alone needs no plan; an intent that the change request removes or renames away needs no plan; a move of Charter needs no intent and no plan, see the paragraph on a move of Charter below). The first line of the output is `ready`, `not ready`, or `waits for: <names>`, by the section "The verdict that waits"; the reasons follow. The verdict names the tier and who merges, and prints one line `merge: ...`: the verdict merges, or a person merges and why. |
+| `verdict` | `link`, `documents`, and `private` pass, all reported checks passed, no review thread is unresolved, a tier matches the changed files, and, when the contract sets `build.plan_before_code`, the plan of each intent that a linked issue names exists at the head commit (a change of intents alone needs no plan; an intent that the change request removes or renames away needs no plan; a move of Charter needs no intent and no plan, see the paragraph on a move of Charter below). The first line of the output is `ready`, `not ready`, or `waits for: <names>`, by the section "The verdict that waits"; the reasons follow. The verdict names the tier and who merges, and prints one line `merge: ...`: the verdict merges, or a person merges and why. |
 
 The facts file:
 
@@ -179,6 +181,61 @@ contract are in the high tier, so the leader merges a move. The intent reviewer 
 and a move starts no intent reviewer, because it changes no file under `intents/` or `plans/`. The verdict of a repo
 runs with the scripts of the version that the contract of its main branch names. So the first move of a repo to
 0.3.60 still needs an intent and a plan, and each later move needs none.
+
+### The gate of private material
+
+The gate `private` reads the text that a change request adds, against the text patterns of the effective contract
+(version 0.3.61). The contract checks read only the files of `documents.text_checked`; this gate reads each change
+request. The rules are the ones of the command `text` of the checker: the three fields
+`text.private_material_patterns`, `text.session_link_patterns`, and `text.project_name_patterns`, the case of the
+letters as each field says, and no hit for a pattern that is the name of the repo itself. The gate reads:
+
+- each added line of each changed file, from the patch that the code host gives, with its line number in the new
+  file. A removed line and a line of context are not read;
+- the title and the text of the change request;
+- the message of each commit of the change request.
+
+For `text.private_material_patterns`, a place of a pattern is no hit only when a sign of a search stands next to it,
+in the gate and in the contract checks alike (version 0.3.61). The sign stands right after the pattern, or right
+before it for a pattern that starts with `@`, and it is one of `|`, `[`, `(`, `{`, `*`, `+`, `?`, `^`, `$`, or `\`. A
+quote (`'`, `"`, or a backtick) or a closing bracket (`)`, `]`, or `}`) is such a sign only next to a part of a value:
+a pattern that ends with `/`, `_`, or `-`, or that starts with `@`. After each other pattern, a full value such as a
+home folder with a user name, a quote or a closing bracket ends a real value, so it is a hit. Each other character
+there, and the end or the start of the line, is a hit. Each place of the pattern in a line counts, so a line with one
+search and one real value is a hit, and the case rules of the field stay. A check that searches for private material
+on purpose, a `grep` alternation, a regular expression, or a quoted list of the patterns, has such a sign there; a
+real home folder, token, or mail address goes on with a name or a separator. In a measurement on the last 30 merged
+change requests of this repo and of two adopters, each of the six hits of the plain rule was such a search. The
+session links and the names of projects count each place of their patterns, as before.
+
+A hit fails the gate, and the verdict is not ready. Each line of the gate names the place and the field, never the text
+of the line, the value, or the pattern. A place is `<path>:<line>`, the title, the text of the change request, or the
+message of the commit <first seven characters>:
+
+```
+private: src/app.py:12: matches a pattern of text.private_material_patterns
+private: the message of the commit 1a2b3c4: matches a pattern of text.session_link_patterns
+```
+
+The author removes the value and pushes again. When the hit is no private material, the leader writes one line in the
+text of the change request, `False failure: private: <reason>`. The gate then passes and still names each hit. Any
+writer of the text can write such a line, so a person merges such a change request in each tier.
+
+A changed file whose patch the code host does not give, such as a large file, is named in one line as not read. The
+gate does not fail for it, and in a tier whose approver is `agent` a person merges, with a reason that names the count
+of such files. A file with no patch and no added and no deleted line, such as an empty new file, a change of the mode
+only, or a renamed file, holds no new text and is no file not read. A binary file holds no text lines, and the code
+host gives it no patch and no added and no deleted line, so it counts as empty too. The code host lists at most 250
+commits of a change request. When the collector read fewer commits than the count that the code host names, the gate
+names the count of the commits not read in one line, and in a tier whose approver is `agent` a person merges. The
+collector writes the fact `added_text`: the added lines with their paths and numbers, the files not read, the title,
+the text, the commits with their messages, and `commit_count`, the count of the commits that the code host names. With
+no such fact, from an older collector, the gate passes with one line that says so, and in a tier whose approver is
+`agent` a person merges. A contract with no text pattern makes the gate check nothing. The record of the verdict holds
+none of this text: its field `gates` holds the lines of the gate, which name places and fields only.
+
+The verdict of a repo runs with the scripts of the version that the contract of its main branch names. So the gate
+takes effect in a repo with the first change request after its move to 0.3.61.
 
 Three rules of the gates:
 
@@ -1188,6 +1245,9 @@ not hold, and a person merges:
   code is closed on the head commit, and it names no changed file that the reviewer did not read;
 - when the change holds a file under `plans/`: the newest report of the intent reviewer is below
   `review.threshold` and names the head commit. In such a tier, this review is the acceptance of the plan;
+- the gate of private material read the added text, read the patch of each changed file and each commit, and found no
+  hit that a line `False failure: private` closes. Facts with no added text, a file whose patch the code host does not
+  give, a commit not read, and such a line give the merge to a person (version 0.3.61);
 - for the change request of a run: the factory cannot start the answer on the small points now. While it can,
   each other condition holds and the verdict still does not merge: its line says that the answer on the small
   points of the reviewers comes first, and no person is named. That answer gives a new commit, and the

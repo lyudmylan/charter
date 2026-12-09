@@ -25,6 +25,7 @@ from test_run import (AGENT_STEP, ANSWER_PUBLISH_STEP, BRANCH_STEP, DECIDE_STEP,
                       RECORD, RESULT_STEP, RUN_TOKEN, URL, WORKFLOW_TOKEN, Temp, calls, evaluate, fake, if_of, run_cli,
                       run_step)
 from test_workflows import run_block, step_text  # noqa: E402
+from test_charter_gate import NO_ADDED_TEXT  # noqa: E402
 
 WORKFLOWS = ROOT / ".github" / "workflows"
 TEMPLATES = ROOT / "charter" / "templates"
@@ -56,6 +57,7 @@ FACTS = {
     cg.FACT_HEAD_BRANCH: "run/7",
     cg.FACT_STATE: "open",
     cg.FACT_FROM_FORK: False,
+    cg.FACT_ADDED_TEXT: NO_ADDED_TEXT,
 }
 
 

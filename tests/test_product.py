@@ -21,6 +21,7 @@ import charter_check as cc  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_run as cr  # noqa: E402
 import charter_setup as cs  # noqa: E402
+from test_charter_gate import NO_ADDED_TEXT  # noqa: E402
 
 SAMPLES = ROOT / "tests" / "samples"
 ORG = SAMPLES / "organization.toml"
@@ -39,6 +40,7 @@ FACTS = {
     cg.FACT_REASON: None,
     cg.FACT_UNRESOLVED_THREADS: 0,
     cg.FACT_CHECKS: {"tests": cg.CHECK_PASS},
+    cg.FACT_ADDED_TEXT: NO_ADDED_TEXT,
 }
 MAIN = " (contract of the main branch)"
 SETUP_FLAGS = ["--repo", "sample", "--source", "https://example.com/org/rules", "--source-version", "v1",
