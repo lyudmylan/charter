@@ -123,6 +123,18 @@ note = "The instruction files of the repo that an agent reads, relative to the r
 kind = "set"
 note = "The hosts that the network of the container of a local run reaches, in the contract of a person: each a bare host name, with no scheme, port, path, wildcard, or space. Each other connection of the container is refused."
 
+[fields."request.title"]
+kind = "text"
+note = "The title of the change request of a local run, in the contract of a person. The places: {number}, the number of the issue; {title}, its title; {summary}, the summary of the agent. No other place in braces. Without a value: {title}."
+
+[fields."request.body"]
+kind = "text"
+note = "The text of the change request of a local run, with the places of request.title. Without a value: Closes #{number}, a blank line, and {summary}."
+
+[fields."request.commit"]
+kind = "text"
+note = "The message of the commit of a local run, with the places of request.title. Without a value: {title}."
+
 [fields."documents.code_paths"]
 kind = "set"
 note = "Path patterns. When a file under one of them changes, a necessary document must change too, or the change carries a recorded reason."

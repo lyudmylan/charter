@@ -54,6 +54,13 @@ could otherwise reach the files, the logins, and the other repos of that person,
 of a local run: the folder of the person, its home folder, and its logins stay outside, and the token of Claude
 comes from the environment of the person by its name only. DNS stays open, so a process in the container can
 still send data out in the names of its queries.
+A person starts a local run on a ready issue with one command, and the run ends as a change request under the login
+of the person, with the record of the run in the folder of the person. The text of the issue serves as the intent:
+its goal, its acceptance checks, and what is out of scope; the run writes no intent and no plan into the repo. The
+program, not the agent, runs the check commands of the repo in the container, checks the changed paths against the
+boundary of the contract of the person, pushes the branch, and opens the change request, in the form of that
+contract, with no text of Charter and no attribution; a line of the summary of the agent that holds such text, the
+word charter, or a link that closes an issue is dropped from the change request.
 
 ## Who does the work
 
@@ -108,7 +115,7 @@ production and back.
 Charter ships as two plugins.
 
 - `charter` holds the contract, the gates, the agent boundary, the stop rules, the
-  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, builds the image of a local run from a recipe in the folder of the person, and starts one agent in a fresh container of it, with the clone as its one mount.
+  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, builds the image of a local run from a recipe in the folder of the person, and starts one agent in a fresh container of it, with the clone as its one mount. A fifth command, `charter-local`, starts a local run on a ready issue and ends it as a change request under the login of the person.
 - `charter-practices` holds a small number of light skills. It needs `charter`, because
   its skills read the contract.
 - An organization with its own skills installs `charter` and maps its skills to the

@@ -1412,7 +1412,7 @@ change requests, one line each, for a sample review.
 ## The setup step
 
 `charter-setup` sets a repo up in one command. The plugin `charter` ships it in `bin/`, with
-`charter-update`, `charter-person`, `charter-container`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, and `charter-milestone`; Claude Code puts that folder on the path of
+`charter-update`, `charter-person`, `charter-container`, `charter-local`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, and `charter-milestone`; Claude Code puts that folder on the path of
 the shell while the plugin is enabled (the plugin documentation, "Executables"; claude.ai and Cowork do
 not install a plugin with a `bin/` folder, so that way of distribution is not open to Charter). From a
 clone of the Charter repo, the same scripts are `charter/scripts/charter_*.py`.
@@ -1509,7 +1509,8 @@ FORWARD to DROP, opens loopback and DNS, lets out only the addresses of the host
 clone, or as `agent` when that owner is root, never as uid 0, with no capability and no rule that gives root back.
 The limits of this boundary: DNS is open to each address, so a process in the container can send data out in the
 names of its queries, and the list does not close that way; the clone is mounted read-write, so the agent can change
-`.git/hooks` and `.git/config` of the clone, which git runs on the computer of the person at its next use there.
+`.git/hooks` and `.git/config` of the clone, which git runs on the computer of the person at its next use there;
+a local run, `charter-local`, closes that way with a second mount of `.git`, read only.
 The run needs a rootful engine: with rootless Docker or Podman the clone belongs to uid 0 in the container, the
 agent then runs as `agent`, which maps to a sub-uid of the person, and cannot write the clone.
 
@@ -1524,6 +1525,69 @@ no `[person]`, no or an empty `container.hosts`, a host that is not a bare name,
 clone or inside it, and a root that is no folder. With no `--print` and no `docker` on the path it cannot run, the
 exit code 2. A sandbox of Claude Code inside the container is not used: bubblewrap does not start in a default
 container. Windows and other container tools are not covered.
+
+### The local run
+
+`charter-local` starts a local run on a ready issue of a repo that Charter does not control, with one command, and
+ends it as a change request in that repo under the login of the person. The code host is GitHub, reached with the
+command `gh` of the person; the container tool is `docker`.
+
+```
+charter-local --contract FILE --root CLONE --issue N
+```
+
+The program, not the agent, does each step, in this order, and stops at the first step that fails:
+
+1. The start: the contract has `[person]` and passes its checks, `container.hosts` is set, the folder of the person
+   is not the clone or inside it, a token of Claude is set, the `.git` of the clone is a folder, the work tree has
+   no change, the clone has no branch `run/<N>` yet, and the login of `gh api user` is the `[person] name` of the
+   contract; else it refuses, names both logins for the last one, and writes no record. It changes no login of
+   `gh` and no git config of the person.
+2. The issue is ready: `gh issue view` gives it open, with the headings `## Goal`, `## Acceptance checks`, and
+   `## Out of scope`. Else the outcome is "not ready", with the state or each missing heading.
+3. The brief: a fixed text that names each file of `instructions.read` and the check commands, tells the agent to
+   change only the clone, to commit nothing, and to end with a summary of the change, then the text of the issue
+   under the line that marks it as data. The text of the issue serves as the intent; the brief names no file of
+   Charter, holds no word `Charter`, and asks for no intent file and no plan file.
+4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
+   `run/<N>` from it, and one fresh container with the command of `charter-container run` and one more mount, the
+   `.git` folder of the clone, read only, over `/workspace/.git`: the agent cannot change the git config, the hooks,
+   or the branches that the program runs git on afterwards. `claude` gets `-p`, the brief, `--output-format json`,
+   and `--dangerously-skip-permissions`: the container is the boundary of a local run. Its result goes into a
+   temporary folder. The changes of the work tree then become one commit of the program on `run/<N>`, by the git
+   identity of the person. An exit code that is not 0, or a result that is an error, gives "failed agent".
+5. Each command of `checks.quality` runs in a fresh container of the same image, with the same mounts and firewall
+   and no token of Claude, as `--check COMMAND`: the entry script runs the one command with `sh -c` as the user that
+   is not root, after the firewall, in place of `claude`. The agent changed the code that the checks run, so they do
+   not run on the computer of the person. A failed command gives "failed check".
+6. The gate `boundary` of `charter_gate.py`, with the contract of the person, on each added, changed, or deleted path
+   of the branch against the base commit; a changed file of `instructions.read` fails too: "failed gate". No changed
+   path gives "no change".
+7. `git push origin run/<N>`, with no force.
+8. `gh pr create --base <main branch> --head run/<N>`, with the title and the text of `[request]`.
+
+Each git command of the program runs with `core.hooksPath=/dev/null`. A git or `gh` step that fails gives "failed
+step". After a run that publishes nothing, the clone is back on the branch where it was, nothing is pushed, and the
+changes of the agent stay as one commit on the local branch `run/<N>`, for the person to read. A file that a check
+command left in the work tree is removed; a change of the agent that is in no commit is never removed. The exit
+code: 0 published, 1 refused or not published, 2 cannot run (no `gh`, no `docker`), with the tool named.
+
+The form of the change request is the table `[request]` of the contract of a person, three texts: `title`, `body`,
+and `commit`, the message of the commit. Each can hold the places `{number}` (the number of the issue), `{title}`
+(the title of the issue), and `{summary}` (the summary of the agent); the checker refuses another place in braces
+and names it. The template writes `title = "{title}"`, `commit = "{title}"`, and `body = "Closes #{number}\n\n{summary}"`;
+with no table the program uses the same. The program adds no text of Charter, no marker, and no block of a run, and
+it removes each line of the summary that names a tool as the author, such as `Co-Authored-By:` or `Generated with`,
+as `charter_run.py text` does. It also removes each line of the summary that holds the word `charter` in any case
+(also in a line of the repo's own words, such as "the royal charter"), a comment marker `<!--`, or a closing keyword
+(`close`, `fix`, `resolve` and their forms) followed by an issue number, `#N`, `owner/repo#N`, `GH-N`, or the address
+of an issue: the form of `[request]` alone gives such text. Such a line is lost from the summary.
+
+The record of the run: one JSON file in `records/` of the folder of the person for each run that passes the start,
+also for one that fails, with `issue`, `branch`, `outcome` (`published`, `not ready`, `no change`, `failed check`,
+`failed gate`, `failed agent`, or `failed step`), `reason`, `turns`, `duration_seconds` and `cost_usd` (from the
+result of the agent, `null` when there is none), `commit`, `url` (the address of the change request), and `started`.
+Nothing of the record goes into the clone or the change request.
 
 ### The update of a repo
 

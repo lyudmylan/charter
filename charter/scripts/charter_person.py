@@ -35,7 +35,7 @@ TEMPLATE = "person.toml"
 CONTRACT_FILE = cs.CONTRACT_FILE
 RECORDS_DIR = "records"
 DEFAULT_BRANCH = "main"
-GIT_TOP_LEVEL = [cc.GIT, "rev-parse", "--show-toplevel"]
+GIT_TOP_LEVEL = [cc.GIT, "-c", "core.hooksPath=/dev/null", "rev-parse", "--show-toplevel"]   # no hook of the clone
 
 # flag -> the question for the interactive mode. The order is the order of the questions.
 ASKED = {

@@ -25,5 +25,17 @@ fi
 chown -R "$AGENT_UID:$AGENT_GID" "$AGENT_HOME"
 
 export HOME="$AGENT_HOME" USER="$AGENT_USER" LOGNAME="$AGENT_USER"
+
+# The second form, for a check command of a local run: `--check COMMAND` runs the one command with sh -c in place of
+# claude, as the same user and after the same firewall.
+if [ "${1:-}" = "--check" ]; then
+  if [ "$#" -ne 2 ]; then
+    echo "entry: --check takes one command" >&2
+    exit 2
+  fi
+  exec setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
+    --inh-caps=-all --bounding-set=-all -- sh -c "$2"
+fi
+
 exec setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
   --inh-caps=-all --bounding-set=-all -- claude "$@"

@@ -21,6 +21,14 @@ read = [%{instructions}]
 [container]
 hosts = ["api.anthropic.com"]
 
+# The form of the change request of a local run, charter-local: its title, its text, and the message of its
+# commit. The places: {number}, the number of the issue; {title}, the title of the issue; {summary}, the summary
+# of the agent. No other place in braces.
+[request]
+title = "{title}"
+body = "Closes #{number}\n\n{summary}"
+commit = "{title}"
+
 # The check commands of the repo. They run in the clone.
 [checks]
 quality = [%{quality}]
