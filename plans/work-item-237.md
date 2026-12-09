@@ -6,7 +6,7 @@
    `--answer` with `--review` is refused by the parser.
    - The review of one head commit becomes one function, `review_head`, that `--review` and `--answer` both call: the
      review folder, the reviewer in its container, the report in `reviews/`. `--review` does as before.
-   - The review folder gets `answers.md` when the records of answers of the issue in `records/` hold a line
+   - The review folder gets `answers.md` when the records of the answers of the issue that ended in a push, in `records/`, hold a line
      `Dropped finding:`: each such line, oldest first, as `Dropped finding: by the agent of a run: <finding>: <reason>`.
      The brief of the reviewer then names `/review/answers.md` as the dropped findings of the agent, in the place of
      the text of the change request; with no such line, no file and the brief of before.

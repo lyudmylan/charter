@@ -1659,7 +1659,7 @@ written; 2 cannot run (no `gh`, no `docker`), with the tool named. A run of `cha
 as before. The workflow `review-code` does not call the new commands yet: that is a change of the workflows, for a
 person.
 
-When the records of the answers of the issue in `records/` hold a line `Dropped finding:`, the review folder holds
+When the records of the answers of the issue that ended in a push, in `records/`, hold a line `Dropped finding:`, the review folder holds
 `answers.md`: each such line, oldest first, in the form `Dropped finding: by the agent of a run: <finding>: <reason>`.
 The brief then names `/review/answers.md` as the dropped findings of the agent, in the place of the text of the
 change request, so the reviewer judges each reason with `judgments.md` and writes the line
