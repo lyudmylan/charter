@@ -8,6 +8,7 @@ to the repo.
 | `charter/schema/contract.toml` | Charter | This repo | The fields, their kinds, and their directions |
 | `organization.toml` | The organization | A source outside every repo, for example a private repo | The rules of the organization, and which of them are locked |
 | `charter.toml` | The repo | The root of the repo | A reference to the source, and the rules of the repo |
+| `charter.toml` of a person | A person | A folder of the person beside the clone of a repo that Charter does not control | The rules of the person for that repo, with no source |
 
 A repo holds no copy of the organization file. The checker reads the source from a cache outside the
 repo, or from a path that CI gives with `--source`. The cache is a git clone at
@@ -59,6 +60,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `documents.text_checked` | set | Files that must contain none of the text-checked patterns |
 | `documents.absent` | set | Path patterns that the repo must not hold: the contract checks fail when a file is under one of them. The setup step writes the folders of decision files. Needs the version 0.3.5 of the core |
 | `instructions.file` | text | The instruction file of the repo |
+| `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing, or a path that is absolute or leaves the root. Needs the version 0.3.62 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
 | `checks.quality` | set | Commands that must pass before a push. They run on the code of the change. |
@@ -80,6 +82,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `[locks] fields` | organization | The locked fields. Each must have a value in the file. |
 | `[repo] name` | repo | The name of the repo |
 | `[source] address, file, version` | repo | The organization source and its version |
+| `[person] name` | repo, the contract of a person | The login of the person. A contract with `[person]` has no `[source]`: it is its own effective contract, with no organization source, and a contract with both is refused. Needs the version 0.3.62 of the core |
 
 ## The terms of the product document
 
@@ -103,8 +106,8 @@ from one JSON file. A collecting step writes that file on the code host; the gat
 python3 charter/scripts/charter_gate.py link      --facts facts.json
 python3 charter/scripts/charter_gate.py documents --facts facts.json --contract charter.toml
 python3 charter/scripts/charter_gate.py private   --facts facts.json --contract charter.toml
-python3 charter/scripts/charter_gate.py quality   --contract charter.toml
-python3 charter/scripts/charter_gate.py product   --contract charter.toml
+python3 charter/scripts/charter_gate.py quality   --contract charter.toml [--root DIR]
+python3 charter/scripts/charter_gate.py product   --contract charter.toml [--root DIR]
 python3 charter/scripts/charter_gate.py verdict   --facts facts.json --contract charter.toml [--json]
 ```
 
@@ -1408,7 +1411,7 @@ change requests, one line each, for a sample review.
 ## The setup step
 
 `charter-setup` sets a repo up in one command. The plugin `charter` ships it in `bin/`, with
-`charter-update`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, and `charter-milestone`; Claude Code puts that folder on the path of
+`charter-update`, `charter-person`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, and `charter-milestone`; Claude Code puts that folder on the path of
 the shell while the plugin is enabled (the plugin documentation, "Executables"; claude.ai and Cowork do
 not install a plugin with a `bin/` folder, so that way of distribution is not open to Charter). From a
 clone of the Charter repo, the same scripts are `charter/scripts/charter_*.py`.
@@ -1450,6 +1453,30 @@ does not substitute their text. A file that holds a marker line is refused, and 
 Without the flag the block is empty. The steps run in the `tests` workflow, which holds no secret. Its job
 `product` has the same block with the same steps, and so has the workflow `run`, before the agent starts.
 An update of the repo keeps the block.
+
+### The folder of a person
+
+`charter-person` sets the factory up for a repo that Charter does not control, which another person leads. It
+writes into a folder of the person beside the local clone, and nowhere else: the contract `charter.toml`, from
+`charter/templates/person.toml`, and an empty folder `records/` for the records of the runs. The work tree and the
+index of the clone stay as they are.
+
+```
+charter-person --folder DIR --repo NAME --person LOGIN --quality CMD [--quality CMD]... \
+               [--target CLONE] [--branch NAME] [--instructions FILE]...
+```
+
+The contract names the repo and its main branch (`[repo] name, main_branch`, `main` by default), the person
+(`[person] name`), the check commands of the repo as `checks.quality`, and the instruction files of the repo,
+relative to the clone, as `instructions.read`. A missing value is named, as in the setup step. The command refuses,
+and writes nothing, a folder that is the work tree of the clone or is inside it (the top level that git gives, or
+the clone itself when it is no git work tree), an instruction file that is not a path relative to the clone, and a
+folder that holds the contract of another repo: it names that repo, because one folder serves one repo. A folder
+with the contract of the same repo gets no write, and the command says that it is set up already.
+
+The checks of a person run from the folder with the root of the code at the clone:
+`charter-check all <folder>/charter.toml --root <clone>` and
+`charter-gate quality --contract <folder>/charter.toml --root <clone>`.
 
 ### The update of a repo
 
@@ -1501,13 +1528,19 @@ python3 charter/scripts/charter_check.py check charter.toml [--source PATH] [--j
 python3 charter/scripts/charter_check.py instructions AGENTS.md --contract charter.toml
 python3 charter/scripts/charter_check.py text README.md --contract charter.toml
 python3 charter/scripts/charter_check.py source charter.toml
-python3 charter/scripts/charter_check.py all charter.toml
-python3 charter/scripts/charter_check.py boundary charter.toml [--source PATH]
+python3 charter/scripts/charter_check.py all charter.toml [--root DIR]
+python3 charter/scripts/charter_check.py boundary charter.toml [--source PATH] [--root DIR]
 ```
 
+`--root DIR` names the root of the code apart from the folder of the contract, for a contract of a person in a
+folder beside the clone. The files of the contract checks are read under it, and the paths of `boundary` are
+absolute under it. Without it the root is the folder of the contract, as before. `charter-gate quality` and
+`charter-gate product` take the same `--root`: their commands run there. `charter-gate boundary` has it already.
+
 `all` runs `check`, then `instructions` on `instructions.file`, then `text` on each file in
-`documents.text_checked`, relative to the contract. Then it looks in the folder of the contract for a file
-under a pattern of `documents.absent`, and each one is a failure that says where its content goes. It is
+`documents.text_checked`, relative to the root of the code. Then it looks in the root of the code for a file
+under a pattern of `documents.absent`, and each one is a failure that says where its content goes. Then each file
+of `instructions.read` must exist under the root of the code. It is
 the one command for the contract checks.
 
 Exit codes: 0 pass, 1 fail, 2 the check could not run. With exit code 2 the message names the cause:

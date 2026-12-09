@@ -1,0 +1,20 @@
+# The contract of a person, for a repo that Charter does not control. It lives in the folder of the person beside
+# the clone of the repo, with the records of the runs in records/; the repo holds no file of Charter.
+# The checks: charter-check all charter.toml --root CLONE, and charter-gate quality --contract charter.toml --root CLONE
+schema = 1
+
+[repo]
+name = %{repo}
+main_branch = %{branch}
+
+# The person whose contract this is. It has no organization source.
+[person]
+name = %{person}
+
+# The instruction files of the repo that an agent reads, relative to the clone.
+[instructions]
+read = [%{instructions}]
+
+# The check commands of the repo. They run in the clone.
+[checks]
+quality = [%{quality}]
