@@ -1843,6 +1843,8 @@ of the list looks for the file at the start of each step and each second while a
 ends the agent that works: `docker kill` of the running containers with the label of the list
 (`docker ps --quiet --filter label=charter-local-queue=<label>`), then SIGTERM to the process group of the step, and
 SIGKILL when it still runs after a few seconds. It starts no new step; the issue stays at its step in `queue.json`.
+A step that ends with a code other than 0 while `queue.stop` is there was ended by the stop: the issue stays at its
+step too.
 A Ctrl-C or a SIGTERM of the program does the same. A `queue.stop` that a later start of `--queue` finds is the stop
 of an earlier list: the program removes it and says so.
 

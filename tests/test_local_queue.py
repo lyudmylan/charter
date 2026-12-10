@@ -54,6 +54,11 @@ if case.get("wait"):
     with open(os.environ["FAKE_WAIT"], "w") as out:
         out.write(json.dumps({"step": os.getpid(), "child": child.pid}))
     time.sleep(120)
+if case.get("ends_at_stop"):
+    # A real step whose container the stop kills ends by itself, before the poll of the list sees the stop file.
+    while not os.path.exists(os.environ["FAKE_STOP"]):
+        time.sleep(0.005)
+    print("reason: the container ended", flush=True)
 sys.exit(case.get("code", 0))
 '''
 
@@ -125,7 +130,7 @@ class Temp(unittest.TestCase):
     def env(self, **extra: str) -> dict:
         return {"PATH": f"{self.fake}:{os.environ['PATH']}", "FAKE_PLAN": str(self.plan), "FAKE_WAIT": str(self.wait),
                 "FAKE_STEP_LOG": str(self.step_log), "FAKE_DOCKER_LOG": str(self.docker_log),
-                "FAKE_GH_LOG": str(self.gh_log), **extra}
+                "FAKE_GH_LOG": str(self.gh_log), "FAKE_STOP": str(self.stop_file), **extra}
 
     def set_plan(self, plan: dict) -> None:
         self.plan.write_text(json.dumps(plan))
@@ -357,6 +362,28 @@ class Stop(Temp):
         self.assertEqual(self.calls(), [*all_steps(7), (8, "run"), (8, "answer")])
         self.assertEqual(self.states(), {7: "merged", 8: "at answer", 9: "not started"})
         self.assertIsNone(json.loads(self.state.read_text())["pid"])
+
+    def test_a_step_that_the_stop_ends_by_itself_stays_at_its_step(self):
+        """work-item-239, check 4: a step whose container the stop killed ends with a code of its own before the poll
+        sees the stop file; the issue stays at its step and does not wait for a person."""
+        self.set_plan({"8:answer": {"ends_at_stop": True, "code": 1}})
+        stopper = threading.Thread(target=self.stop_at_answer_of_8)
+        stopper.start()
+        code, out = self.queue(7, 8, 9)
+        stopper.join()
+        self.assertEqual(code, 1, out)
+        self.assertIn(["kill", CONTAINER_ID], self.records(self.docker_log))
+        self.assertEqual(self.calls(), [*all_steps(7), (8, "run"), (8, "answer")])
+        self.assertEqual(self.states(), {7: "merged", 8: "at answer", 9: "not started"})
+        self.assertEqual(out.splitlines()[-4:], ["#7: merged", "#8: at answer", "#9: not started",
+                                                 f"queue: {self.state}"])
+
+    def stop_at_answer_of_8(self) -> None:
+        for _ in range(300):
+            if (8, "answer") in self.calls():
+                break
+            time.sleep(0.02)
+        self.stop_file.write_text("")
 
     def interrupt(self) -> None:
         for _ in range(300):

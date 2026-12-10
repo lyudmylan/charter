@@ -1681,7 +1681,8 @@ def end_step(queue: Queue, process: subprocess.Popen, step: str, number: int) ->
 def run_step(queue: Queue, number: int, step: str, contract: Path, root: Path, skill: Path | None
              ) -> tuple[int | None, list[str]]:
     """One step of an issue as a child process in a process group of its own, with the label of the list in its
-    environment and its output shown. Returns its exit code, or None when the stop ended it, and its lines."""
+    environment and its output shown. Returns its exit code, or None when the stop ended it (also a step that failed
+    while the stop file was there), and its lines."""
     command = [*STEP_PROGRAM, "--contract", str(contract), "--root", str(root), "--issue", str(number),
                *STEP_FLAGS[step]]
     if step == STEP_ANSWER and skill is not None:
@@ -1707,6 +1708,11 @@ def run_step(queue: Queue, number: int, step: str, contract: Path, root: Path, s
                     end_step(queue, process, step, number)
                     break
     except KeyboardInterrupt:
+        end_step(queue, process, step, number)
+        code = None
+    if code not in (None, cc.PASS) and queue.stop.exists():
+        # The stop killed the containers before the poll saw its file: the step ended by the stop, not by itself.
+        print(msg("queue_stopped", path=queue.stop), flush=True)
         end_step(queue, process, step, number)
         code = None
     reader.join(READ_SECONDS)
