@@ -37,8 +37,9 @@ NO_ANSWER = "of Charter gave no answer"
 PROBE_LINES = {
     TIER_STEP: "the command turns of Charter gave no answer, its error is above: the limit of the turns is 40",
     DIFF_STEP: "the command diffs of Charter gave no answer, its error is above: no diff files, and the reviewer reads the change with git",
-    FIRST_STEP: "the command code of Charter gave no answer, or it has no option --not-read: no second read",
-    POST_STEP: "the command code of Charter gave no answer, its error is above: the report is posted with no check of its line of the files",
+    # review-code-calls-the-script-commands, check 4: the two steps ask for the commands of the report.
+    FIRST_STEP: "the command second of Charter gave no answer, its error is above: no first report and no second read",
+    POST_STEP: "the command round of Charter gave no answer, its error is above: no report to post",
 }
 RUNNER_FILES = ("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STATE")
 BRIEFS = {PLANNER_STEP: ("planner-brief.md", "planner.json"), AGAIN_STEP: ("planner-again-brief.md", "planner-again.json"),
@@ -141,8 +142,8 @@ class Probes(Temp):
                     code, out, runner = self.step(folder, name, None, record)
                     self.assertEqual(code, 0, out)
                     self.assertNotIn(NO_ANSWER, out)
-        # What each step does after a probe that fails stays: 40 turns, no diff files, no second read, and the
-        # report is posted as the reviewer wrote it.
+        # What each step does after a probe that fails stays: 40 turns, no diff files, and no second read. Since
+        # review-code-calls-the-script-commands, check 4, no report is posted.
         code, out, runner = self.step(WORKFLOWS, TIER_STEP, FAILS, record)
         self.assertIn("turns=40", (self.dir / "output").read_text().splitlines())
         code, out, runner = self.step(WORKFLOWS, DIFF_STEP, FAILS, record)
@@ -151,7 +152,7 @@ class Probes(Temp):
         self.assertIn("second=false", (self.dir / "output").read_text().splitlines())
         (self.dir / "posted.md").unlink(missing_ok=True)
         code, out, runner = self.step(WORKFLOWS, POST_STEP, FAILS, record)
-        self.assertEqual((self.dir / "posted.md").read_text().rstrip("\n"), record["result"].rstrip("\n"))
+        self.assertFalse((self.dir / "posted.md").exists(), out)
 
     @unittest.skipUnless(shutil.which("jq"), "jq is not on this computer; the runner of the host has it")
     def test_the_denied_commands_of_the_first_read_are_printed(self):

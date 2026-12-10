@@ -313,7 +313,8 @@ class Workflow(Temp):
     def test_the_limit_of_the_turns_and_the_post_step(self):
         """files-not-read, check 5: a step counts the changed files with git and gives the limit of the turns, 40 for
         no file, 2 more for each file, at most 120; the step that posts the report runs the command of the fetched
-        Charter when it has it, and posts no report that is not complete. The template and this repo."""
+        Charter, and posts no report that is not complete. The template and this repo. review-code-calls-the-script-commands,
+        check 4: a Charter without the commands posts no report."""
         for name, text in FILES.items():
             with self.subTest(file=name):
                 self.assertIn("            --max-turns ${{ steps.tier.outputs.turns }}\n", text)
@@ -323,7 +324,7 @@ class Workflow(Temp):
                 self.assertIn('echo "turns=$TURNS" >> "$GITHUB_OUTPUT"', tier)
                 post = run_block(text, POST_STEP)
                 self.assertIn('code --report "$RUNNER_TEMP/review/report.md" --changed "$RUNNER_TEMP/changed"', post)
-                self.assertIn("code --help >/dev/null; then", post)
+                self.assertIn("round --help >/dev/null; then", post)
                 self.assertIn("Before the line of the highest open severity, the report holds the line `Files not read: none`, or "
                               "`Files not read: <path>, <path>` with each changed file whose diff you did not read.",
                               one_line(prompt_of(text)))
@@ -359,7 +360,7 @@ class Workflow(Temp):
                 # model-of-each-role, check 6: the step also writes the model of the reviewer.
                 self.assertEqual(output.read_text().splitlines(), ["tier=low", "depth=light", turns, "model=--model claude-sonnet-5-5"])
         # The step that posts: a report with no line is not posted; one with the line is, with a changed intent left
-        # out and a path that is no changed file kept; a script with no command posts the report as before.
+        # out and a path that is no changed file kept; a script with no command posts nothing.
         bin_dir = self.dir / "bin"
         bin_dir.mkdir()
         (bin_dir / "gh").write_text('#!/bin/sh\ncp "$5" "$POSTED"\n')
@@ -369,7 +370,7 @@ class Workflow(Temp):
                                        (None, report("Files not read: src/app.py, src/gone.py, intents/app.md"),
                                         report("Files not read: src/app.py, src/gone.py")),
                                        (None, report("Files not read: none"), report("Files not read: none")),
-                                       (old, report(None), report(None))):
+                                       (old, report(None), None)):
             with self.subTest(text=text[-60:], old=review is not None):
                 runner = self.runner(review)
                 (runner / "changed").write_bytes("\0".join(CHANGED).encode())

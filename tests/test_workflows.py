@@ -53,6 +53,17 @@ def run_block(workflow: str, step: str) -> str:
     return "\n".join(script) + "\n"
 
 
+def with_scripts(runner: Path, changed: list[str] = ()) -> Path:
+    """The folder of the runner with the scripts of this version, as the step that fetches Charter leaves them, and
+    the file of the changed paths. Since review-code-calls-the-script-commands (#240) the steps of the workflow
+    `review-code` that take the report out of the output of the reviewer call these scripts."""
+    scripts = runner / "charter" / "charter" / "scripts"
+    shutil.copytree(ROOT / "charter" / "scripts", scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "charter" / "schema", scripts.parent / "schema")
+    (runner / "changed").write_bytes("\0".join(changed).encode())
+    return runner
+
+
 def run_shell(script: str, folder: Path, env: dict[str, str]) -> tuple[int, str]:
     """Runs the script of a step with `bash -e`, as the host does, with a `gh` on the path that answers with
     the value of `GH_ANSWER`. Returns the exit code and the output."""
@@ -555,7 +566,9 @@ class ReviewerBoundary(unittest.TestCase):
         """reviewer-boundary, check 4: the step takes the text from the marker on and posts it; with no
         marker, or with no record of the run, it posts nothing. closed-list, check 8: a sentence that the
         reviewer wrote before the marker, on the same line, is left out, and the report is posted. The step is the same in the template and in this
-        repo, and it stands after the reviewer and before the last step."""
+        repo, and it stands after the reviewer and before the last step. review-code-calls-the-script-commands, check 4:
+        the step of the reviewer of the code runs with the scripts of this version, and its report holds the line of the
+        files not read."""
         for name, marker in (("review-intents.yml", MARKER), ("review-code.yml", CODE_MARKER)):
             text, template = (WORKFLOWS / name).read_text(), (TEMPLATES / name).read_text()
             step = run_block(text, POST_STEP)
@@ -565,7 +578,8 @@ class ReviewerBoundary(unittest.TestCase):
             self.assertLess(text.index("- name: " + EARLIER_STEP), text.index("uses: anthropics/claude-code-action"))
             self.assertIn(marker, run_block(text, EARLIER_STEP))
             self.assertIn('select(.user.login == "github-actions[bot]")', run_block(text, EARLIER_STEP))
-            report = f"{marker}\nCommit: {HEAD}\n\nA line with `code` and \"quotes\" and $HOME in it.\nHighest open severity: low"
+            files = "Files not read: none\n" if name == "review-code.yml" else ""
+            report = f"{marker}\nCommit: {HEAD}\n\nA line with `code` and \"quotes\" and $HOME in it.\n{files}Highest open severity: low"
             cases = ((json.dumps([{"type": "system"}, {"type": "result", "result": "Here is the report.\n" + report}]), report),
                      (json.dumps({"type": "result", "result": report}), report),
                      (json.dumps({"type": "result", "result": "I read the files; next I write the report." + report}), report),
@@ -580,6 +594,8 @@ class ReviewerBoundary(unittest.TestCase):
                         gh.write_text('#!/bin/sh\necho "$@" > "$CALLS"\ncp "$5" "$POSTED"\n')
                         gh.chmod(0o755)
                         execution = folder / "execution.json"
+                        if name == "review-code.yml":
+                            with_scripts(folder / "temp")
                         if record is not None:
                             execution.write_text(record)
                         # reviewer-reads-each-file: the step of the reviewer of the code reads the record of the

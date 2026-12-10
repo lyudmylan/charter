@@ -32,7 +32,7 @@ from test_done_line import FakeHost  # noqa: E402
 from test_merge_by_tier import CODE, MERGES, PERSON_MERGES, PLANNED, Temp as TierTemp, detail, issue  # noqa: E402
 from test_review import INTENT, INTENT_TEXT, Repo, answers, report  # noqa: E402
 from test_run import RECORD, calls, fake, run_step  # noqa: E402
-from test_workflows import GUARD_STEP, POST_STEP, TEMPLATES, WORKFLOWS, run_block  # noqa: E402
+from test_workflows import GUARD_STEP, POST_STEP, TEMPLATES, WORKFLOWS, run_block, with_scripts  # noqa: E402
 
 MARKERS = {"review-intents.yml": "<!-- charter-intent-review -->", "review-code.yml": "<!-- charter-code-review -->"}
 FIRST_STEP = "Read the files that the first report did not read"
@@ -80,7 +80,9 @@ class Reports(Temp):
         """points-of-the-reviews, check 1: the post step of each reviewer workflow, with a result that holds the marker,
         a sentence, the marker again, and a report, posts the report from the second marker on; with one marker, from
         that marker on. A marker that the report quotes in its text does not move the start. The reviewer of the code
-        cuts its first report and the report of its second read by the same rule."""
+        cuts its first report and the report of its second read by the same rule. review-code-calls-the-script-commands,
+        check 4: the steps of the reviewer of the code run with the scripts of this version, and its report holds the
+        line of the files not read."""
         for name, marker in MARKERS.items():
             report = f"{marker}\nCommit: {HEAD}\n\n| item | finding |\nA line that quotes {marker} in its text.\n\nHighest open severity: low"
             cases = {"two markers": (f"{marker}\nI write the report now, and it starts at {marker} below.\n{report}", report),
@@ -89,13 +91,18 @@ class Reports(Temp):
                      "one marker": (f"I read the files.{report}", report),
                      "no line Commit:": (f"Text.\n{marker}\nNo commit line.\n{marker}\nHighest open severity: low",
                                          f"{marker}\nNo commit line.\n{marker}\nHighest open severity: low")}
+            if name == "review-code.yml":
+                line = "Highest open severity: low"
+                cases = {case: (result.replace(line, "Files not read: none\n" + line), posted.replace(line, "Files not read: none\n" + line))
+                         for case, (result, posted) in cases.items()}
             for where, text in files(name).items():
                 step = run_block(text, POST_STEP)
+                code = name == "review-code.yml"
                 for case, (result, posted) in cases.items():
                     with self.subTest(file=name, where=where, case=case):
-                        self.assertEqual(self.post(step, result), posted)
-                        if name == "review-code.yml":
-                            self.assertEqual(self.post(step, result, second=True), posted)
+                        self.assertEqual(self.post(step, result, scripts=code), posted)
+                        if code:
+                            self.assertEqual(self.post(step, result, second=True, scripts=True), posted)
                             self.assertEqual(self.first(run_block(text, FIRST_STEP), result), posted)
 
     def record(self, folder: Path, result: str) -> Path:
@@ -103,9 +110,12 @@ class Reports(Temp):
         path.write_text(json.dumps([{"type": "system"}, {"type": "result", "result": result}]))
         return path
 
-    def post(self, step: str, result: str, second: bool = False) -> str | None:
-        """Runs the post step with a record of the reviewer; with `second`, the record is the one of the second read."""
+    def post(self, step: str, result: str, second: bool = False, scripts: bool = False) -> str | None:
+        """Runs the post step with a record of the reviewer; with `second`, the record is the one of the second read;
+        with `scripts`, the folder of the runner holds the scripts of this version."""
         folder = self.folder("post")
+        if scripts:
+            with_scripts(folder / "temp")
         fake(folder, "gh", 'cp "$5" "$POSTED"\n')
         record = self.record(folder, result)
         env = {"RUNNER_TEMP": str(folder / "temp"), "PR_NUMBER": "7", "EXECUTION_FILE": str(record), "POSTED": str(folder / "posted"),
@@ -117,6 +127,7 @@ class Reports(Temp):
     def first(self, step: str, result: str) -> str:
         """Runs the step of the first read of the reviewer of the code and gives the first report that it saved."""
         folder = self.folder("first")
+        with_scripts(folder / "temp")
         env = {"RUNNER_TEMP": str(folder / "temp"), "BASE_REF": "main", "EXECUTION_FILE": str(self.record(folder, result)),
                "GITHUB_OUTPUT": str(folder / "output")}
         code, out = run_step(step, folder, env, folder / "bin")
