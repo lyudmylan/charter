@@ -9,6 +9,8 @@ container starts and no network is used. Run: python3 -m unittest discover -s te
 Each test names the intent and the check that it implements, in its docstring.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -18,6 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
@@ -40,12 +43,34 @@ OTHER = "b" * 40
 DROPPED = "Dropped finding: the name is short: the issue names this name"
 PERSON_PREFIX = "merge: a person merges: "
 
+# The fake gh. `pr view` with the field `mergeable` answers the state of the change request for the wait before the
+# merge: the states of FAKE_MERGEABLE, separated by commas, one for each ask in order, the last one again after the
+# end; a state with the prefix `old:` names the head commit of before, else the head commit is `run/7` of the origin.
+# With no FAKE_MERGEABLE each answer is `MERGEABLE`. With FAKE_MERGEABLE set, `pr merge` is refused, as the code host
+# refuses it, until the last answer was `MERGEABLE` at `run/7` of the origin.
 FAKE_GH = r'''#!/usr/bin/env python3
-import json, os, sys
+import json, os, subprocess, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_GH_LOG"], "a") as log:
     log.write(json.dumps(args) + "\n")
-if args[:2] == ["api", "user"]:
+
+def asked():
+    with open(os.environ["FAKE_GH_LOG"]) as log:
+        return sum(1 for line in log if "mergeable" in line and json.loads(line)[:2] == ["pr", "view"])
+
+def state(n):
+    states = os.environ.get("FAKE_MERGEABLE", "MERGEABLE").split(",")
+    value = states[min(max(n - 1, 0), len(states) - 1)]
+    if value.startswith("old:"):
+        return os.environ["FAKE_PR_HEAD"], value[len("old:"):]
+    head = subprocess.run(["git", "-C", os.environ["FAKE_ORIGIN"], "rev-parse", "refs/heads/run/7"],
+                          capture_output=True, text=True).stdout.strip()
+    return head, value
+
+if args[:2] == ["pr", "view"] and "--json" in args and "mergeable" in args[args.index("--json") + 1]:
+    head, value = state(asked())
+    print(json.dumps({"headRefOid": head, "mergeable": value}))
+elif args[:2] == ["api", "user"]:
     print("bob")
 elif args[:2] == ["issue", "view"]:
     print(json.dumps({"number": 7, "title": os.environ["FAKE_TITLE"], "body": os.environ["FAKE_BODY"], "state": "OPEN"}))
@@ -56,6 +81,12 @@ elif args[:2] == ["pr", "merge"]:
     code = int(os.environ.get("FAKE_MERGE_CODE", "0"))
     if code:
         print("the head branch was modified", file=sys.stderr)
+    elif os.environ.get("FAKE_MERGEABLE"):
+        n = asked()
+        head, value = state(n)
+        if not n or value != "MERGEABLE" or head != args[args.index("--match-head-commit") + 1]:
+            print("GraphQL: Pull Request is not mergeable (mergePullRequest)", file=sys.stderr)
+            code = 1
     sys.exit(code)
 else:
     sys.exit(3)
@@ -142,7 +173,7 @@ class Temp(unittest.TestCase):
         return {**env, "HOME": str(self.home), "PATH": f"{self.fake}:{os.environ['PATH']}",
                 "CLAUDE_CODE_OAUTH_TOKEN": CLAUDE_VALUE, "FAKE_GH_LOG": str(self.gh_log),
                 "FAKE_DOCKER_LOG": str(self.docker_log), "FAKE_TITLE": TITLE, "FAKE_BODY": ISSUE_BODY,
-                "FAKE_PR_HEAD": self.head, "FAKE_URL": URL, **extra}
+                "FAKE_PR_HEAD": self.head, "FAKE_URL": URL, "FAKE_ORIGIN": str(self.origin), **extra}
 
     def agent_tier(self, blocks: bool = True) -> None:
         self.set_contract('approver = "leader"', 'approver = "agent"')
@@ -515,7 +546,119 @@ class Record(Temp):
         self.assert_back()
 
 
+class Wait(Temp):
+    """The wait before the merge, after the push of a merge commit. The verdict runs in this process, so the tests set
+    the seconds between two asks to 0 and no test sleeps."""
+
+    def verdict_here(self, tries: int | None = None, **extra: str) -> tuple[int, str]:
+        out = io.StringIO()
+        patches = [mock.patch.dict(os.environ, self.env(**extra), clear=True),
+                   mock.patch.object(cl, "MERGE_WAIT_SECONDS", 0)]
+        if tries is not None:
+            patches.append(mock.patch.object(cl, "MERGE_WAIT_TRIES", tries))
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            stack.enter_context(contextlib.redirect_stdout(out))
+            stack.enter_context(contextlib.redirect_stderr(out))
+            try:
+                code = cl.main(["--contract", str(self.contract), "--root", str(self.clone), "--issue", "7",
+                                "--verdict"])
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue()
+
+    def asks(self) -> list[list[str]]:
+        """The asks of the wait: `pr view` with the field `mergeable`."""
+        return [args for args in self.calls(self.gh_log) if args[:2] == ["pr", "view"] and "mergeable" in " ".join(args)]
+
+    def moved(self) -> None:
+        self.agent_tier()
+        self.write_report(self.head, "none")
+        self.move_main()
+
+    def test_the_merge_waits_until_the_code_host_can_merge_the_pushed_commit(self):
+        """local-run-on-a-real-computer, check 3."""
+        self.moved()
+        # The code host gives first the head commit of before, then no state for the pushed commit, then MERGEABLE.
+        code, out = self.verdict_here(FAKE_MERGEABLE="old:MERGEABLE,UNKNOWN,MERGEABLE")
+        self.assertEqual(code, 0, out)
+        new = self.origin_head()
+        self.assertNotEqual(new, self.head)
+        self.assertEqual(self.asks(), [["pr", "view", "12", "--json", "headRefOid,mergeable"]] * 3)
+        self.assertEqual(self.merges(), [["pr", "merge", "12", "--merge", "--match-head-commit", new]])
+        calls = self.calls(self.gh_log)
+        self.assertLess(max(i for i, a in enumerate(calls) if a in self.asks()), calls.index(self.merges()[0]))
+        waits = [line for line in out.splitlines() if line.startswith("verdict: the merge waits")]
+        self.assertEqual(waits, [f"verdict: the merge waits until the code host gives the state of {new}, up to 0 seconds"])
+        self.assertLess(out.index(f"is pushed to run/7 of origin"), out.index(waits[0]))
+        record = self.record()
+        self.assertEqual((record["merge_outcome"], record["update_commit"]), ("merged", new))
+        self.assertIn(f"merge: merged at {new}; change request: {URL}", out)
+        self.assert_back()
+
+    def test_a_conflict_that_the_code_host_reports_merges_nothing(self):
+        """local-run-on-a-real-computer, check 4."""
+        self.moved()
+        code, out = self.verdict_here(FAKE_MERGEABLE="UNKNOWN,CONFLICTING,MERGEABLE")
+        self.assertEqual(code, 1, out)
+        new = self.origin_head()
+        self.assertEqual(len(self.asks()), 2, "the wait ends at the conflict")
+        self.assertEqual(self.merges(), [])
+        record = self.record()
+        self.assertEqual((record["merge_outcome"], record["update_commit"]), ("merge refused", new))
+        lines = [line for line in out.splitlines() if line.startswith(PERSON_PREFIX)]
+        self.assertEqual(lines, [f"{PERSON_PREFIX}the code host reports a conflict at {new}; change request: {URL}; "
+                                 f"evidence record: {self.evidence()[0].resolve()}"])
+        self.assert_back()
+
+    def test_at_the_limit_the_merge_is_asked_one_time(self):
+        """local-run-on-a-real-computer, check 5."""
+        # The default wait is about one minute.
+        self.assertTrue(45 <= (cl.MERGE_WAIT_TRIES - 1) * cl.MERGE_WAIT_SECONDS <= 75,
+                        (cl.MERGE_WAIT_TRIES, cl.MERGE_WAIT_SECONDS))
+        self.moved()
+        code, out = self.verdict_here(tries=4, FAKE_MERGEABLE="UNKNOWN")
+        self.assertEqual(code, 1, out)
+        new = self.origin_head()
+        self.assertEqual(len(self.asks()), 4)
+        self.assertEqual(self.merges(), [["pr", "merge", "12", "--merge", "--match-head-commit", new]])
+        # The result of the merge is reported as before the wait: the code host refused it.
+        self.assertEqual(self.record()["merge_outcome"], "merge refused")
+        lines = [line for line in out.splitlines() if line.startswith(PERSON_PREFIX)]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn(f"the code host refused the merge at {new}: GraphQL: Pull Request is not mergeable", lines[0])
+        self.assert_back()
+
+    def test_with_a_main_branch_that_did_not_move_the_merge_does_not_wait(self):
+        """local-run-on-a-real-computer, check 6."""
+        self.agent_tier()
+        self.write_report(self.head, "none")
+        code, out = self.verdict_here()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.asks(), [])
+        self.assertNotIn("the merge waits", out)
+        self.assertEqual(self.merges(), [["pr", "merge", "12", "--merge", "--match-head-commit", self.head]])
+        self.assertEqual(self.record()["merge_outcome"], "merged")
+        self.assert_back()
+
+
 class Texts(unittest.TestCase):
+    def test_the_version_and_the_documents_of_the_wait(self):
+        """local-run-on-a-real-computer, check 7."""
+        core = json.loads((ROOT / "charter" / ".claude-plugin" / "plugin.json").read_text())["version"]
+        practices = json.loads((ROOT / "charter-practices" / ".claude-plugin" / "plugin.json").read_text())["version"]
+        self.assertEqual(core, practices)
+        self.assertGreater(tuple(int(part) for part in core.split(".")), (0, 3, 68))
+        contract = " ".join((ROOT / "docs" / "contract.md").read_text().split())
+        for words in ("`gh pr view <number> --json headRefOid,mergeable`", "the code host reports a conflict at",
+                      "the error stream"):
+            self.assertIn(words, contract)
+        decisions = " ".join((ROOT / "docs" / "decisions.md").read_text().split())
+        rows = [line for line in decisions.split("| B") if "waits" in line and "`MERGEABLE`" in line]
+        self.assertTrue(rows)
+        self.assertIn("a wait of up to one minute", cl.__doc__)
+
     def test_the_template_the_version_and_the_documents(self):
         """work-item-238, check 7."""
         template = (ROOT / "charter" / "templates" / "person.toml").read_text()

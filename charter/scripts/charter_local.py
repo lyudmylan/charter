@@ -79,8 +79,9 @@ no token of Claude. The program does each step, in this order, and stops at the 
   4. the decision: `gate_verdict` of `charter_gate.py`, and the record of `build_record`; the verdict and each reason
      are printed;
   5. when the record says that the verdict merges: the newest main branch merged into the head commit when it moved,
-     each check again on the merge commit, and its push to `run/<N>` with no force; then `gh pr merge --merge
-     --match-head-commit`. Else one line `merge: a person merges: <the reason>`;
+     each check again on the merge commit, its push to `run/<N>` with no force, and a wait of up to one minute until
+     the code host can merge the pushed commit; then `gh pr merge --merge --match-head-commit`. Else one line
+     `merge: a person merges: <the reason>`;
   6. the evidence record, one JSON file `evidence/<stamp>-issue-<N>.json` of the folder of the person, also when the
      verdict is not ready.
 
@@ -123,6 +124,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1245,6 +1247,13 @@ CHECK_FAIL = "fail"
 MERGE_PREFIX = "merge: "
 PERSON_LINE = cg.MSG["merge_person"]
 MERGE_MESSAGE = "Merge {base} into {branch}"
+# After the push of a merge commit, the code host computes whether the change request can merge at that commit, and
+# it refuses a merge until then. The program asks for that state up to MERGE_WAIT_TRIES times, MERGE_WAIT_SECONDS
+# apart, about one minute in all, before it asks for the merge.
+MERGE_WAIT_TRIES = 20
+MERGE_WAIT_SECONDS = 3.0
+MERGE_STATE_FIELDS = "headRefOid,mergeable"
+STATE_MERGEABLE, STATE_CONFLICTING = "MERGEABLE", "CONFLICTING"
 
 MSG.update({
     "verdict_step": "verdict: {text}",
@@ -1256,6 +1265,8 @@ MSG.update({
     "push_refused": "the push of the merge commit {commit} to {branch} was refused: {detail}",
     "merge_refused": "the code host refused the merge at {commit}: {detail}",
     "updated": "verdict: the main branch moved: the merge commit {commit} is pushed to {branch} of {remote}",
+    "merge_wait": "the merge waits until the code host gives the state of {commit}, up to {seconds} seconds",
+    "host_conflict": "the code host reports a conflict at {commit}",
 })
 
 
@@ -1364,10 +1375,34 @@ def person_line(reasons: list[str]) -> str:
     return PERSON_LINE.format(reason=line[len(MERGE_PREFIX):] if line else msg("no_report"))
 
 
+def wait_mergeable(root: Path, number: str, commit: str) -> str | None:
+    """The wait after the push of a merge commit: `gh pr view` every MERGE_WAIT_SECONDS, up to MERGE_WAIT_TRIES times,
+    until the code host gives the pushed commit as the head commit and the state `MERGEABLE`. Returns the cause of a
+    refusal when the code host reports a conflict at that commit; None when it can merge, and also at the limit, so
+    the merge is asked one time anyway."""
+    verdict_say(msg("merge_wait", commit=commit, seconds=round((MERGE_WAIT_TRIES - 1) * MERGE_WAIT_SECONDS)))
+    for attempt in range(MERGE_WAIT_TRIES):
+        if attempt:
+            time.sleep(MERGE_WAIT_SECONDS)
+        result = gh(root, "pr", "view", number, "--json", MERGE_STATE_FIELDS)
+        try:
+            state = json.loads(result.stdout) if result.returncode == 0 else None
+        except json.JSONDecodeError:
+            state = None
+        if not isinstance(state, dict) or state.get("headRefOid") != commit:
+            continue
+        if state.get("mergeable") == STATE_MERGEABLE:
+            return None
+        if state.get("mergeable") == STATE_CONFLICTING:
+            return msg("host_conflict", commit=commit)
+    return None
+
+
 def merge_change(start: Start, pr: dict, head: str, outcome: dict) -> None:
     """The merge by the verdict. The base branch fetched again; when it moved, its tip merged into the head commit,
     each check again on the merge commit, and the push of the merge commit with no force. Then `gh pr merge` at the
-    commit that the program pushed, or at the head commit. Each failure merges nothing; the values go into `outcome`."""
+    commit that the program pushed, or at the head commit; after a push, the merge waits until the code host gives the
+    state of the pushed commit. Each failure merges nothing; the values go into `outcome`."""
     root, base_ref = start.root, str(pr["baseRefName"])
     target = head
     try:
@@ -1400,6 +1435,11 @@ def merge_change(start: Start, pr: dict, head: str, outcome: dict) -> None:
     except Ended as e:
         outcome.update(outcome=UPDATE_FAILED, cause=e.reason)
         return
+    if target != head:
+        conflict = wait_mergeable(root, str(pr.get("number")), target)
+        if conflict:
+            outcome.update(outcome=MERGE_REFUSED, cause=conflict)
+            return
     result = gh(root, "pr", "merge", str(pr.get("number")), "--merge", "--match-head-commit", target)
     if result.returncode != 0:
         outcome.update(outcome=MERGE_REFUSED, cause=msg("merge_refused", commit=target, detail=detail_of(result)))
