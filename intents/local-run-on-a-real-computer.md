@@ -18,8 +18,8 @@ after it took a moved main branch in.
   2. After the verdict pushed a merge commit, it asked for the merge at once. The code host had not yet computed the
      state of the new commit and refused: "Pull Request is not mergeable". Seconds later the change request could
      merge.
-- The firewall writes that line on the error stream. The entry script and the firewall write nothing on the standard
-  output before `claude` starts.
+- The firewall writes that line on the error stream. Each other line of the firewall and of the entry script goes
+  to the error stream already, so the two write nothing on the standard output before `claude` starts.
 - The merge of the verdict, in `charter_local.merge_change`: only when the program pushed a merge commit in this
   verdict, it prints one line, `verdict: the merge waits until the code host gives the state of <commit>, up to
   <seconds> seconds`, and asks `gh pr view <number> --json headRefOid,mergeable` up to a limit of tries, a fixed
@@ -30,6 +30,8 @@ after it took a moved main branch in.
   - At the limit with no state, the program asks for the merge one time, and its result gives the outcome as today.
   - With no push, there is no wait and one `gh pr merge`, as today.
   - The number of tries and the seconds between them are constants of the module, so a test sets the seconds to 0.
+    The `<seconds>` of the printed line is the number of tries less one, times the seconds between them: the time
+    between the first ask and the last one.
 - `docs/contract.md`: the error stream of the firewall, and the wait before the merge. `docs/decisions.md`: a row for
   the wait.
 - Both manifests, `charter/.claude-plugin/plugin.json` and `charter-practices/.claude-plugin/plugin.json`, name the
@@ -75,7 +77,8 @@ other than GitHub. A change of any file under the closed paths, among them `char
 9. The quality checks and the contract checks of this repo pass.
    command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`
    command: `python3 charter/scripts/charter_check.py all charter.toml`
-10. The product test passes.
+10. The product test passes, among its scenarios "the verdict of a local run", where the merge goes at the head
+   commit with no wait. That scenario has no moved main branch, so it does not show the wait: checks 3 to 6 do.
    command: `python3 tests/product.py`
 
 ## Manual checks
