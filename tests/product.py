@@ -238,6 +238,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not review_of_a_local_run(work):
         return False
+    if not answers_of_a_local_run(work):
+        return False
     if not gate_of_private_material(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
@@ -828,23 +830,27 @@ elif args[:2] == ["pr", "view"]:
     print(json.dumps({"number": 1, "state": "OPEN", "headRefOid": os.environ.get("FAKE_HEAD", ""), "baseRefName": "main"}))
 '''
 # The fake docker: an agent changes the app; a check passes; the reviewer of a review, with the /review mount, prints
-# a report of the head commit as its final answer.
+# a report of the head commit of the clone as its final answer, at the severity FAKE_SEVERITY, `low` by default. An
+# agent of an answer, with FAKE_ANSWERS, ends with those lines.
 LOCAL_DOCKER = r'''#!/usr/bin/env python3
-import json, os, sys
+import json, os, subprocess, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(["docker", *args]) + "\n")
+mount = next(args[i + 1] for i, a in enumerate(args) if a == "--mount" and ",target=/workspace" in args[i + 1])
+source = mount.split(",")[1].split("=", 1)[1]
 if any(a.endswith(",target=/review,readonly") for a in args):
-    report = ("The review is done.\n<!-- charter-code-review -->\nCommit: " + os.environ.get("FAKE_HEAD", "") +
-              "\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | src/app.py:1 | The greeting has no test. | low |\n\n"
-              "Files not read: none\n\nHighest open severity: low")
+    head = subprocess.run(["git", "-C", source, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    severity = os.environ.get("FAKE_SEVERITY", "low")
+    report = ("The review is done.\n<!-- charter-code-review -->\nCommit: " + head +
+              "\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | src/app.py:1 | The greeting has no test. | "
+              + severity + " |\n\nFiles not read: none\n\nHighest open severity: " + severity)
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": report}))
 elif "--check" not in args:
-    mount = next(args[i + 1] for i, a in enumerate(args) if a == "--mount" and args[i + 1].endswith("target=/workspace"))
-    source = mount.split(",")[1].split("=", 1)[1]
     with open(os.path.join(source, "src", "app.py"), "w") as app:
         app.write('print("hello from the sample product")\n')
-    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "The app greets.",
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                      "result": "The app greets.\n" + os.environ.get("FAKE_ANSWERS", ""),
                       "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}))
 '''
 
@@ -930,6 +936,55 @@ def review_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the review of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "reviews", "HEAD (no branch)"))
+
+
+def answers_of_a_local_run(work: Path) -> bool:
+    """The scenario "the answers of a local run": with the clone, the bare origin, and the folder of the scenario "a
+    local run", a fake `gh` and a fake `docker` on the path, and a fake reviewer that stays open at `high`,
+    `charter-local --answer --issue` pushes the commits of the answers to the origin up to the limit of rounds of the
+    contract of the person, 3, writes a report in `reviews/` for each head commit and a record for each answer, prints
+    the line for the person, exits with code 3, and leaves the clone with no change."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    shutil.rmtree(folder / "reviews", ignore_errors=True)
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True, text=True).stdout.strip()
+    log = work / "answer.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_HEAD": head, "FAKE_SEVERITY": "high",
+           "FAKE_ANSWERS": "Corrected: the greeting has no test: a test"}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone),
+                          "--issue", "7", "--answer"], cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the answers of a local run, the line for the person", run, 3,
+                "decision: answer: round 1 of 3", "decision: answer: round 2 of 3",
+                "for the person: no answer: the reviewer of the code is at round 3 of 3: a person decides",
+                absent=("refused", "not written", "round 3 of 3, open")):
+        return False
+    commits = subprocess.run(["git", "-C", str(origin), "rev-list", f"{head}..run/7"], capture_output=True, text=True)
+    pushed = commits.stdout.split()
+    shown = subprocess.CompletedProcess([], 0 if len(pushed) == 2 else 1, commits.stdout, commits.stderr)
+    if not step("the answers of a local run, two commits pushed to the origin", shown, 0):
+        return False
+    reports = sorted((folder / "reviews").glob("*-issue-7-*.md"))
+    named = sorted(path.name.rsplit("-", 1)[1][:-3] for path in reports)
+    shown = subprocess.CompletedProcess([], 0 if named == sorted([head, *pushed]) else 1, "\n".join(named), "")
+    if not step("the answers of a local run, a report for each head commit", shown, 0):
+        return False
+    records = sorted((folder / "records").glob("*-issue-7-answer.json"))
+    texts = [path.read_text() for path in records]
+    shown = subprocess.CompletedProcess([], 0 if len(records) == 2 else 1, "\n".join(texts), "")
+    if not step("the answers of a local run, a record for each answer", shown, 0, '"kind": "answer"',
+                '"outcome": "answered"', "Corrected: the greeting has no test: a test"):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    written = [c for c in calls if c[:3] in (["gh", "pr", "comment"], ["gh", "pr", "edit"])
+               or (c[:2] == ["gh", "api"] and c[2:3] != ["user"])]
+    shown = subprocess.CompletedProcess([], 0 if not written else 1, json.dumps(written), "")
+    if not step("the answers of a local run, no write to the code host but the push", shown, 0):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("the answers of a local run, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "reviews", "records", "HEAD (no branch)"))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:

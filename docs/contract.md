@@ -1659,6 +1659,74 @@ written; 2 cannot run (no `gh`, no `docker`), with the tool named. A run of `cha
 as before. The workflow `review-code` does not call the new commands yet: that is a change of the workflows, for a
 person.
 
+When the records of the answers of the issue that ended in a push, in `records/`, hold a line `Dropped finding:`, the review folder holds
+`answers.md`: each such line, oldest first, in the form `Dropped finding: by the agent of a run: <finding>: <reason>`.
+The brief then names `/review/answers.md` as the dropped findings of the agent, in the place of the text of the
+change request, so the reviewer judges each reason with `judgments.md` and writes the line
+`Dropped findings of the agent: <n> accepted, <n> not accepted`. With no such line the review folder has no
+`answers.md`, and the brief is as before.
+
+### The answers of a local run
+
+`charter-local --answer` answers the findings of the reviewer of the code on the change request of a local run, up
+to the limit of rounds of the contract of the person, and at the limit a person decides (version 0.3.66).
+`--answer` and `--review` together are refused by the parser.
+
+```
+charter-local --contract FILE --root CLONE --issue N --answer [--skill DIR]
+```
+
+The program, not the agent, does each step, and stops at the first step that fails:
+
+1. The start of `--review`: the contract and its hosts, the folders, a token of Claude, a clone with no change, the
+   login of `gh`, the skill `change-review`, and the change request of `run/<N>` open, with its head commit fetched
+   from `origin`.
+2. The report of the head commit: when the newest report of the issue in `reviews/` does not name the head commit in
+   its line `Commit:`, the review of `--review` runs on that commit first.
+3. The decision: `answer_of` of `charter_gate.py`, as a start by the factory, with the effective values of the
+   contract of the person and with facts from the local state: the change request open, from no fork, its branch
+   `run/<N>`, the open issue linked, a run, the head commit, the changed files against the merge base, the severities
+   of the reports of the issue in `reviews/`, oldest first, the commit and the files not read of the newest report,
+   the commits that the answered records of the issue answered, the count of the lines `For a person:` of the newest
+   answered record, and whether an answer on the small points ran. The program prints the reason of each decision.
+   The decision of the code host does not change.
+4. A start: one answer of the developer in a fresh container, with the command line of the developer of a local run
+   (the clone at `/workspace`, its `.git` read only over `/workspace/.git`, the token of Claude by its name only,
+   `-p`, the brief, `--output-format json`, `--dangerously-skip-permissions`). The brief is a fixed text with the
+   instruction files, the threshold, and the check commands, then the newest report and the text of the issue under
+   the line that marks them as data; it asks for one line for each finding, `Corrected: <finding>: <what changed>`,
+   `Dropped finding: <finding>: <reason>`, or `For a person: <finding>: <reason>`. For the answer on the small points
+   (`small=true` of the decision), the brief of the small points: each finding below the threshold and each note
+   decided one time, `Corrected:` or `Dropped finding:`; no point moves to an issue.
+5. Each command of `checks.quality` in a fresh container with no token of Claude, the gate `boundary` on the changed
+   paths of the answer, and no changed file of `instructions.read`. Then one commit of the program by the git identity
+   of the person, with the form `commit` of `[request]`; an answer with no changed path gives an empty commit, so the
+   reviewer reads a new head commit. Then `git push` of the commit to `run/<N>` of `origin`, with no force and no
+   hook. The local branch `run/<N>` moves to the new commit when that is a fast forward; else it stays, and the
+   program says so.
+6. The review of the new head commit, as in step 2, and the next decision. The loop ends at the first decision that
+   starts no answer, with one line for the person: the reason, the address of the change request, and the path of
+   the newest report.
+
+A failed answer (failed agent, failed check, failed gate) pushes nothing: the changes of the agent stay as one commit
+on a new local branch `run/<N>-answer-<stamp>`, and `run/<N>` does not change. The clone goes back to the branch
+where it was at the end, also after a failure. The program changes no text of the change request, posts no comment,
+and calls no other command that writes to the code host.
+
+The record of each answer is one JSON file in `records/` of the folder of the person,
+`<stamp>-issue-<N>-answer.json`, also for a failed answer: `issue`, `branch`, `kind` (`answer` or `small points`),
+`round`, `answered` (the commit that it answered), `commit` (the new commit), `outcome` (`answered`, `failed agent`,
+`failed check`, `failed gate`, or `failed step`), `reason`, `answers` (the lines of the answers of the final text of
+the agent), for the small points `corrected` and `dropped` (the counts), `turns`, `duration_seconds`, `cost_usd`,
+`url`, and `started`. Nothing of the record goes into the clone or the change request.
+
+The exit code: 0 the loops closed (no open finding at the threshold or above, and no answer on the small points left
+to run); 1 refused or a failed step; 2 cannot run (no `gh`, no `docker`); 3 a person decides: the limit of rounds, a
+line `For a person:` of the newest answer, changed files that the report did not read, a contract with no limit of
+rounds, or a contract whose `run.answer_start` is not `factory`. The line for the person names the cause. The template
+of the contract of a person writes `[run] answer_start = "factory"`, `[limits] review_loop = 3`, and
+`[review] threshold = "medium"`.
+
 ### The update of a repo
 
 `charter-update` moves a repo that is set up to the version of the installed Charter. It runs in the root
