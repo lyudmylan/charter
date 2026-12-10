@@ -1523,7 +1523,9 @@ mounted; the container gets the capabilities `NET_ADMIN` and `NET_RAW` for the f
 capability, is not privileged, and runs with `no-new-privileges`; the hosts go in `CHARTER_HOSTS`. The entry script
 runs the firewall as root and ends the container when it fails; the firewall sets the policies of INPUT, OUTPUT, and
 FORWARD to DROP, opens loopback and DNS, lets out only the addresses of the hosts in one ipset, and checks that
-`example.com`, a host outside the list, is not reached. Then the entry script starts `claude` as the owner of the
+`example.com`, a host outside the list, is not reached. The firewall and the entry script write their lines on the
+error stream: the standard output of the container is the output of `claude` alone, which a local run reads as JSON
+(version 0.3.69). Then the entry script starts `claude` as the owner of the
 clone, or as `agent` when that owner is root, never as uid 0, with no capability and no rule that gives root back.
 The limits of this boundary: DNS is open to each address, so a process in the container can send data out in the
 names of its queries, and the list does not close that way; the clone is mounted read-write, so the agent can change
@@ -1764,10 +1766,18 @@ The program, not an agent, does each step, and stops at the first step that fail
    base branch again. When its tip is not an ancestor of the head commit, the main branch moved: the program merges
    that tip into the head commit in the clone with a merge commit by the git identity of the person and no hook, runs
    each command of `checks.quality` again in a fresh container on the merge commit, and pushes it to `run/<N>` of
-   `origin` with no force and no hook. Then `gh pr merge <number> --merge --match-head-commit <commit>`, at the commit
-   that the program pushed or at the head commit that the verdict read. A merge conflict, a failed check on the merge
-   commit, or a refused push gives the outcome `update failed`; a merge that the code host refuses gives
-   `merge refused`. Each merges nothing, and a conflict or a failed check leaves `run/<N>` of `origin` as it was.
+   `origin` with no force and no hook. After that push the code host computes whether the change request can merge
+   at the new commit, and it refuses a merge until then; so the program prints one line
+   `verdict: the merge waits until the code host gives the state of <commit>, up to <seconds> seconds` and asks
+   `gh pr view <number> --json headRefOid,mergeable` every 3 seconds, up to 20 times (about one minute), until the
+   head commit is the pushed commit and the state is `MERGEABLE` (version 0.3.69). Then
+   `gh pr merge <number> --merge --match-head-commit <commit>`, at the commit that the program pushed or at the head
+   commit that the verdict read; with no push there is no wait. A merge conflict, a failed check on the merge
+   commit, or a refused push gives the outcome `update failed`; a merge that the code host refuses, and the state
+   `CONFLICTING` at the pushed commit, with the cause `the code host reports a conflict at <commit>`, give
+   `merge refused`. At the limit of the wait with no state, the program asks for the merge one time, and its result
+   gives the outcome. `update failed` and `merge refused` merge nothing. A merge conflict in the clone or a failed check leaves `run/<N>` of
+   `origin` as it was; after the push, `run/<N>` of `origin` keeps the merge commit.
    When the record says that a person merges, the program merges nothing. On the merge commit only the quality
    checks run again: the reports and the tier from the changed paths are not read again, so a file that came in from
    the main branch merges on the verdict of the head commit.

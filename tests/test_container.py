@@ -21,6 +21,7 @@ BIN = ROOT / "charter" / "bin"
 RECIPE = ROOT / "charter" / "templates" / "container"
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
 import charter_check as cc  # noqa: E402
+import charter_run as cr  # noqa: E402
 
 GIT_USER = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
 START, END = "# charter:toolchain:start", "# charter:toolchain:end"
@@ -256,6 +257,64 @@ class Recipe(unittest.TestCase):
         result = firewall(MODEL_HOST, curl_code=0)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("example.com is reached", result.stderr)
+
+    @staticmethod
+    def firewall_tools(work: Path) -> Path:
+        """Fake tools of the firewall in a folder: each writes its call into the file of LOG, and nothing on the
+        standard output but the address that `dig` gives."""
+        fake = work / "bin"
+        fake.mkdir()
+        for tool in ("iptables", "ip6tables", "ipset"):
+            (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "$LOG"\n')
+        (fake / "dig").write_text('#!/bin/sh\necho "dig $*" >> "$LOG"\necho 192.0.2.7\n')
+        (fake / "curl").write_text('#!/bin/sh\necho "curl $*" >> "$LOG"\nexit 7\n')
+        for path in fake.iterdir():
+            path.chmod(0o755)
+        return fake
+
+    def test_the_firewall_writes_nothing_on_the_standard_output(self):
+        """local-run-on-a-real-computer, check 1."""
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        fake = self.firewall_tools(work)
+        env = {"PATH": f"{fake}:{os.environ['PATH']}", "LOG": str(work / "log"),
+               "CHARTER_HOSTS": f"{MODEL_HOST} registry.npmjs.org"}
+        result = subprocess.run(["bash", str(RECIPE / "init-firewall.sh")], env=env, capture_output=True, text=True,
+                                check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(f"firewall: set; the container reaches only: {MODEL_HOST} registry.npmjs.org\n", result.stderr)
+
+    def test_the_standard_output_of_the_container_is_the_output_of_claude_alone(self):
+        """local-run-on-a-real-computer, check 2."""
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        fake = self.firewall_tools(work)
+        (work / "workspace").mkdir()
+        (fake / "stat").write_text('#!/bin/sh\necho 1000\n')
+        (fake / "chown").write_text('#!/bin/sh\necho "chown $*" >> "$LOG"\n')
+        # setpriv runs the command after `--`; claude prints its result as JSON, as `--output-format json` does.
+        (fake / "setpriv").write_text('#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n')
+        answer = {"type": "result", "subtype": "success", "is_error": False, "result": "done"}
+        (fake / "claude").write_text(f"#!/bin/sh\necho '{json.dumps(answer)}'\n")
+        for path in fake.iterdir():
+            path.chmod(0o755)
+        # The entry script with the firewall script of the recipe, not a fake of it.
+        entry = (RECIPE / "entry.sh").read_text()
+        script = work / "entry.sh"
+        script.write_text(entry.replace("FIREWALL=/usr/local/lib/charter/init-firewall.sh",
+                                        f"FIREWALL={RECIPE / 'init-firewall.sh'}")
+                          .replace("WORKSPACE=/workspace", f"WORKSPACE={work / 'workspace'}"))
+        env = {"PATH": f"{fake}:{os.environ['PATH']}", "LOG": str(work / "log"), "CHARTER_HOSTS": MODEL_HOST}
+        result = subprocess.run(["bash", str(script), "-p", "hello", "--output-format", "json"], env=env,
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, json.dumps(answer) + "\n")
+        self.assertIn("firewall: set;", result.stderr)
+        # The program of a local run reads this output as the result of the agent.
+        out = work / "agent.json"
+        out.write_text(result.stdout)
+        self.assertEqual(cr.agent_result(out), answer)
 
 
 class Command(Temp):

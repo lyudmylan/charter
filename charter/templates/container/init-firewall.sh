@@ -67,4 +67,5 @@ iptables -A OUTPUT -j REJECT --reject-with icmp-admin-prohibited
 if curl --silent --output /dev/null --connect-timeout 5 --max-time 10 "https://$OUTSIDE_HOST"; then
   fail "failed: $OUTSIDE_HOST is reached, a host outside the list"
 fi
-echo "firewall: set; the container reaches only: ${HOSTS[*]}"
+# On the error stream: the standard output of the container belongs to claude, and a program reads it as JSON.
+echo "firewall: set; the container reaches only: ${HOSTS[*]}" >&2
