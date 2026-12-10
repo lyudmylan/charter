@@ -1727,6 +1727,72 @@ rounds, or a contract whose `run.answer_start` is not `factory`. The line for th
 of the contract of a person writes `[run] answer_start = "factory"`, `[limits] review_loop = 3`, and
 `[review] threshold = "medium"`.
 
+### The verdict of a local run
+
+`charter-local --verdict` gives the verdict of the change request of a local run on the computer of the person, with
+the decision of the code host, writes the evidence record as a file in the folder of the person, and merges the change
+request under the login of the person when the tier gives the merge to `agent` (version 0.3.67). `--verdict` with
+`--review` or with `--answer` is refused by the parser, and so is `--skill` with `--verdict`.
+
+```
+charter-local --contract FILE --root CLONE --issue N --verdict
+```
+
+The program, not an agent, does each step, and stops at the first step that fails:
+
+1. The start of `--review`: the contract and its hosts, the folders, a clone with no change, the login of `gh`, and
+   the change request of `run/<N>` open, with its head commit and its base branch fetched from `origin`. No token of
+   Claude is needed: the verdict starts no agent.
+2. The quality checks on the head commit: the clone detached at the head commit, each command of `checks.quality` in
+   a fresh container of the image of `charter-container` with no token of Claude. Each command gives one result,
+   `pass` or `fail`, in the fact `checks`, named by its command. A failed command does not stop the verdict: the
+   verdict is then not ready.
+3. The facts, from the local state, in the form of the facts of the code host: the change request, from no fork, its
+   branch `run/<N>`, the open issue `N` linked, the head commit, the changed paths against the merge base and their
+   details (the status, the count of the deleted lines; no rename is read), the results of step 2, no unresolved
+   thread, the severities of the reports of the issue in `reviews/`, oldest first, the commit and the files not read
+   of the newest report, its lines `Test change:` and its line `Dropped findings of the agent: <n> accepted, <n> not
+   accepted`, the dropped findings of the answered records of the issue in `records/`, each
+   `by the agent of a run: <finding>: <reason>`, the commits that an answer answered, the count of the lines
+   `For a person:` of the newest answer, whether an answer on the small points ran, and the run, from the newest
+   record of the local run of the issue in `records/` (a record with no `kind` and a commit). The facts hold no label
+   and no approval of an issue: the tier comes from the paths.
+4. The decision: `gate_verdict` of `charter_gate.py`, with the effective values of the contract of the person, and the
+   record of `build_record`. The decision of the code host does not change. The program prints the verdict and each
+   reason, as `charter-gate verdict` does, then the result of each check.
+5. The merge, only when the record says that the verdict merges (`merge_by_verdict` true). The program fetches the
+   base branch again. When its tip is not an ancestor of the head commit, the main branch moved: the program merges
+   that tip into the head commit in the clone with a merge commit by the git identity of the person and no hook, runs
+   each command of `checks.quality` again in a fresh container on the merge commit, and pushes it to `run/<N>` of
+   `origin` with no force and no hook. Then `gh pr merge <number> --merge --match-head-commit <commit>`, at the commit
+   that the program pushed or at the head commit that the verdict read. A merge conflict, a failed check on the merge
+   commit, or a refused push gives the outcome `update failed`; a merge that the code host refuses gives
+   `merge refused`. Each merges nothing, and a conflict or a failed check leaves `run/<N>` of `origin` as it was.
+   When the record says that a person merges, the program merges nothing. On the merge commit only the quality
+   checks run again: the reports and the tier from the changed paths are not read again, so a file that came in from
+   the main branch merges on the verdict of the head commit.
+6. The evidence record: one JSON file in the folder `evidence/` of the folder of the person,
+   `evidence/<stamp>-issue-<N>.json`, also when the verdict is not ready, in the form of the evidence record (see
+   "The evidence record"), with the head commit that the verdict read in `head_commit`, and the fields of the local run: `change_request_url`, the address of the
+   change request; `merge_outcome`, one of `merged`, `a person merges`, `update failed`, and `merge refused`;
+   `update_commit`, the merge commit when the main branch moved, also when it was not pushed, else null; and `update_checks`, the results of the
+   checks on it, else null. Nothing of it goes into the clone or the change request, and `records/` does not hold it.
+
+The first line names the verdict: `ready`, `not ready`, or `waits for: <names>`. When a person merges, one line
+`merge: a person merges: <the reason>; change request: <address>; evidence record: <path>`; after a merge, one line
+`merge: merged at <commit>; change request: <address>; evidence record: <path>`. The program posts no check, no
+status, no comment, and no review, changes no text of the change request, and calls no other command that writes to
+the code host. The clone goes back to the branch where it was at the end, also after a failure, with no change.
+
+The exit code: 0 the verdict merged; 1 not ready (also a verdict that waits: no later result comes on the computer of
+the person), refused, `update failed`, `merge refused`, or a failed step; 2 cannot run (no `gh`, no `docker`), with
+the tool named; 3 the verdict is ready and a person merges.
+
+The tier of the contract of a person: the template writes one tier for each path, `[tiers.all]` with
+`paths = ["**"]`, `review = "deep"`, `approver = "leader"`, and `approvals = 1`, and `[review] code_blocks = false`.
+So the verdict of a local run merges nothing until the person sets the approver `agent` and the flag `code_blocks` to
+true.
+
 ### The update of a repo
 
 `charter-update` moves a repo that is set up to the version of the installed Charter. It runs in the root

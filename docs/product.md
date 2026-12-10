@@ -76,6 +76,15 @@ has its reason in the record of the answer in the folder of the person, and the 
 small points get one answer after the loop closes: corrected, or dropped with a reason. At the limit, and when an
 answer gives a finding to a person, the program stops and prints one line for the person. The program writes
 nothing to the code host but the push.
+The verdict of a local run reads the results of the checks and the reports, with the decision of the code host, and
+writes the evidence record as a file in the folder of the person, also when the change request is not ready. The
+program runs the check commands of the repo on the head commit, each in a fresh container, and builds the facts of the
+verdict from the reports and the records of the folder of the person. The tier comes from the changed paths. When the
+tier gives the merge to `agent`, the program merges the change request under the login of the person, after it took
+the newest main branch in and ran the checks again; for each other tier, and for a change that is not ready, it
+prints that a person merges. The verdict posts no check and no comment: the program writes nothing to the code host
+but the push of that update and the merge. The template of the contract of a person gives each path to a person,
+until the person sets the approver `agent` and lets the findings of the reviewer of the code block.
 
 ## Who does the work
 
@@ -130,7 +139,7 @@ production and back.
 Charter ships as two plugins.
 
 - `charter` holds the contract, the gates, the agent boundary, the stop rules, the
-  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, builds the image of a local run from a recipe in the folder of the person, and starts one agent in a fresh container of it, with the clone as its one mount. A fifth command, `charter-local`, starts a local run on a ready issue and ends it as a change request under the login of the person; with `--review`, it reviews that change request with the reviewer of the code in a container of its own, and writes the report into the folder of the person; with `--answer`, it answers the findings of that reviewer up to the limit of rounds of the contract of the person.
+  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, builds the image of a local run from a recipe in the folder of the person, and starts one agent in a fresh container of it, with the clone as its one mount. A fifth command, `charter-local`, starts a local run on a ready issue and ends it as a change request under the login of the person; with `--review`, it reviews that change request with the reviewer of the code in a container of its own, and writes the report into the folder of the person; with `--answer`, it answers the findings of that reviewer up to the limit of rounds of the contract of the person; with `--verdict`, it gives the verdict of that change request, writes its evidence record into the folder of the person, and merges it under the login of the person when the tier gives the merge to `agent`.
 - `charter-practices` holds a small number of light skills. It needs `charter`, because
   its skills read the contract.
 - An organization with its own skills installs `charter` and maps its skills to the

@@ -66,6 +66,26 @@ The program does each step, in this order, and stops at the first step that fail
 A failed answer pushes nothing: its changes stay as a commit on a local branch `run/<N>-answer-<stamp>`. It writes
 nothing to the code host but the push. Exit codes: 0 the loops closed, 1 refused or a failed step, 2 the command
 could not run (no `gh`, no `docker`), 3 a person decides.
+
+  charter-local --contract FILE --root CLONE --issue N --verdict
+
+The verdict of the change request of a local run, with the decision of the code host. It starts no agent and needs
+no token of Claude. The program does each step, in this order, and stops at the first step that fails:
+
+  1. the start of --review, with no token of Claude and no skill;
+  2. each command of `checks.quality` on the head commit, in a fresh container with no token: `pass` or `fail`;
+  3. the facts from the local state: the change request, the issue, the changed paths, the results of the checks,
+     the reports of the issue in `reviews/`, the records of the answers and of the run in `records/`;
+  4. the decision: `gate_verdict` of `charter_gate.py`, and the record of `build_record`; the verdict and each reason
+     are printed;
+  5. when the record says that the verdict merges: the newest main branch merged into the head commit when it moved,
+     each check again on the merge commit, and its push to `run/<N>` with no force; then `gh pr merge --merge
+     --match-head-commit`. Else one line `merge: a person merges: <the reason>`;
+  6. the evidence record, one JSON file `evidence/<stamp>-issue-<N>.json` of the folder of the person, also when the
+     verdict is not ready.
+
+It posts no check, no status, no comment, and no review. Exit codes: 0 the verdict merged, 1 not ready, refused, or a
+failed step, 2 the command could not run (no `gh`, no `docker`), 3 the verdict is ready and a person merges.
 """
 
 from __future__ import annotations
@@ -315,9 +335,10 @@ class Start:
         self.branch = BRANCH_FORM.format(number=number)
 
 
-def check_start(contract: Path, root: Path, number: int, review: bool = False) -> Start:
+def check_start(contract: Path, root: Path, number: int, review: bool = False, token: bool = True) -> Start:
     """The checks before any container, each a refusal. The program changes no login and no git config. For a
-    review, the local branch of the run may exist."""
+    review, the local branch of the run may exist. Without `token`, for the verdict that starts no agent, no token
+    of Claude is needed."""
     start = Start(contract, root, number)
     data = cc.load_toml(contract)
     if not cc.is_person(data):
@@ -330,8 +351,8 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False) -
         ccont.check_folders(start.folder, root)
     except ccont.Refused as e:
         raise Refused(str(e))
-    tokens = [name for name in ccont.CLAUDE_TOKENS if os.environ.get(name)]
-    if not tokens:
+    tokens = [name for name in ccont.CLAUDE_TOKENS if os.environ.get(name)] if token else []
+    if token and not tokens:
         raise Refused(msg("no_token"))
     if (root / cc.GIT_DIR).is_symlink() or not (root / cc.GIT_DIR).is_dir():
         raise Refused(msg("no_git", path=root / cc.GIT_DIR))
@@ -347,6 +368,7 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False) -
     if login.stdout.strip() != person:
         raise Refused(msg("other_login", login=login.stdout.strip(), person=person))
     start.values = effective.values
+    start.effective = effective
     start.image = ccont.image_of(repo)
     start.hosts, start.tokens = hosts, tokens
     start.main = str(data[cc.TABLE_REPO].get(KEY_MAIN_BRANCH) or DEFAULT_MAIN_BRANCH)
@@ -1171,6 +1193,247 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None) -> int:
         shutil.rmtree(work, ignore_errors=True)
 
 
+# ---------------------------------------------------------------------------
+# The verdict of a local run
+# ---------------------------------------------------------------------------
+
+# The evidence record of a local run: one JSON file in `evidence/` of the folder of the person, in the form of the
+# record of `charter_gate.build_record`, with the fields of the local run.
+EVIDENCE_DIR = "evidence"
+EVIDENCE_NAME = "{stamp}-issue-{number}.json"
+RECORD_URL, RECORD_MERGE, RECORD_UPDATE, RECORD_UPDATE_CHECKS = (
+    "change_request_url", "merge_outcome", "update_commit", "update_checks")
+# The outcomes of the merge.
+MERGED, PERSON_MERGES, UPDATE_FAILED, MERGE_REFUSED = "merged", "a person merges", "update failed", "merge refused"
+CHECK_FAIL = "fail"
+MERGE_PREFIX = "merge: "
+PERSON_LINE = cg.MSG["merge_person"]
+MERGE_MESSAGE = "Merge {base} into {branch}"
+
+MSG.update({
+    "verdict_step": "verdict: {text}",
+    "merged": "merge: merged at {commit}; change request: {url}; evidence record: {path}",
+    "person_merges": "{line}; change request: {url}; evidence record: {path}",
+    "evidence": "evidence record: {path}",
+    "conflict": "the main branch {base} conflicts with the head commit {head}: {detail}",
+    "update_check": "a check failed on the merge commit {commit}: {command}",
+    "push_refused": "the push of the merge commit {commit} to {branch} was refused: {detail}",
+    "merge_refused": "the code host refused the merge at {commit}: {detail}",
+    "updated": "verdict: the main branch moved: the merge commit {commit} is pushed to {branch} of {remote}",
+})
+
+
+def verdict_say(text: str) -> None:
+    print(msg("verdict_step", text=text), flush=True)
+
+
+def check_results(start: Start) -> tuple[dict[str, str], str]:
+    """Each command of `checks.quality` in a fresh container with no token of Claude, on the commit of the clone:
+    `pass` or `fail` by its exit code, named by its command, and the output of the checks, one line for each command
+    and the output of each failed one. A failed command does not stop the others."""
+    results: dict[str, str] = {}
+    lines: list[str] = []
+    for command in start.checks:
+        result = subprocess.run(container(start, [CHECK_ARG, command], []), stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, check=False)
+        results[command] = cg.CHECK_PASS if result.returncode == 0 else CHECK_FAIL
+        lines.append(msg("verdict_step", text=f"check: {command}: {results[command]}"))
+        if result.returncode != 0:
+            lines += [f"    {line}" for line in (result.stdout + result.stderr).splitlines()[-cg.OUTPUT_TAIL_LINES:]]
+        tidy(start.root)
+    return results, "".join(f"{line}\n" for line in lines)
+
+
+def changed_details(root: Path, base: str) -> list[dict]:
+    """The fact `changed_details` of the head commit against the base commit, in the form of the code host: the path,
+    the status (`added`, `modified`, `removed`, or `changed`), no earlier path (no rename is read), and the count of
+    the deleted lines; null for a file whose lines git does not count, and for a modified file with no added and no
+    deleted line."""
+    names = [part for part in git(root, "diff", "--name-status", "--no-renames", "-z", base, "HEAD").stdout.split("\0")
+             if part]
+    counts: dict[str, tuple[int | None, int | None]] = {}
+    for entry in git(root, "diff", "--numstat", "--no-renames", "-z", base, "HEAD").stdout.split("\0"):
+        fields = entry.split("\t", 2)
+        if len(fields) == 3:
+            counts[fields[2]] = tuple(int(n) if n.isdigit() else None for n in fields[:2])
+    statuses = {"A": cg.STATUS_ADDED, "M": cg.STATUS_MODIFIED, "D": cg.STATUS_REMOVED}
+    out = []
+    for letter, path in zip(names[0::2], names[1::2]):
+        status = statuses.get(letter[:1], "changed")
+        added, deleted = counts.get(path, (None, None))
+        if status == cg.STATUS_MODIFIED and deleted == 0 and not added:
+            deleted = None
+        out.append({cg.DETAIL_PATH: path, cg.DETAIL_STATUS: status, cg.DETAIL_PREVIOUS: None, cg.DETAIL_DELETED: deleted})
+    return out
+
+
+def run_of(start: Start) -> dict | None:
+    """The fact `run`, from the newest record of the local run of the issue in `records/`: a record with no kind and a
+    commit. None when there is none."""
+    folder = start.folder / RECORDS_DIR
+    for path in reversed(sorted(folder.glob(RECORD_GLOB.format(number=start.number))) if folder.is_dir() else []):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if (isinstance(data, dict) and data.get("issue") == start.number and "kind" not in data
+                and isinstance(data.get("commit"), str) and data["commit"]):
+            numbers = {key: data.get(key) for key in cg.RUN_NUMBERS}
+            return {cg.RUN_COMMIT: data["commit"],
+                    **{key: value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+                       for key, value in numbers.items()}}
+    return None
+
+
+def verdict_facts(start: Start, pr: dict, issue: dict, base: str, head: str, results: dict[str, str]) -> dict:
+    """The facts of the verdict, from the local state, in the form of the facts of the code host: the facts of the
+    decision of an answer, with the results of the checks, the details of the changed paths, what the newest report
+    of the reviewer of the code says on the changed tests and on the dropped findings of the agent, the dropped
+    findings of the records of the answers, and the run of the newest record of the local run. No label and no
+    approval of an issue: the tier comes from the paths."""
+    facts = local_facts(start, pr, issue, changed_paths(start.root, base), head)
+    facts[cg.FACT_CHECKS] = results
+    facts[cg.FACT_CHANGED_DETAILS] = changed_details(start.root, base)
+    facts[cg.FACT_FALSE_FAILURES] = []
+    facts[cg.FACT_DROPPED_FINDINGS] = [line[len(DROPPED_PREFIX):].strip() for line in dropped_lines(start)]
+    facts[cg.FACT_FALSE_FINDINGS] = []
+    run = run_of(start)
+    if run is None:
+        facts.pop(cg.FACT_RUN, None)
+    else:
+        facts[cg.FACT_RUN] = run
+    reports = earlier_reports(start)
+    if reports:
+        newest = reports[-1].read_text()
+        facts[cg.FACT_CODE_REVIEW_TESTS] = cg.test_judgments(newest)
+        drops = cg.drop_judgment(newest)
+        if drops is not None:
+            facts[cg.FACT_CODE_REVIEW_DROPS] = drops
+    return facts
+
+
+def scripts_version() -> str:
+    try:
+        return cp.cs.charter_version()
+    except cc.CannotRun:
+        return ""
+
+
+def person_line(reasons: list[str]) -> str:
+    """The line of the merge of the verdict, in the form `merge: a person merges: <the reason>`."""
+    lines = [r for r in reasons if r.startswith(MERGE_PREFIX)]
+    line = lines[-1] if lines else ""
+    if line.startswith(PERSON_LINE.format(reason="")):
+        return line
+    return PERSON_LINE.format(reason=line[len(MERGE_PREFIX):] if line else msg("no_report"))
+
+
+def merge_change(start: Start, pr: dict, head: str, outcome: dict) -> None:
+    """The merge by the verdict. The base branch fetched again; when it moved, its tip merged into the head commit,
+    each check again on the merge commit, and the push of the merge commit with no force. Then `gh pr merge` at the
+    commit that the program pushed, or at the head commit. Each failure merges nothing; the values go into `outcome`."""
+    root, base_ref = start.root, str(pr["baseRefName"])
+    target = head
+    try:
+        tip = fetched(root, base_ref)
+        if git(root, "merge-base", "--is-ancestor", tip, head, check=False).returncode != 0:
+            verdict_say(f"the main branch {base_ref} moved to {tip}: it is merged into {head}")
+            merged = git(root, "merge", "--quiet", "--no-edit", "--no-verify", "--no-ff", "-m",
+                         MERGE_MESSAGE.format(base=base_ref, branch=start.branch), tip, check=False)
+            if merged.returncode != 0:
+                git(root, "merge", "--abort", check=False)
+                tidy(root)
+                outcome.update(outcome=UPDATE_FAILED, cause=msg("conflict", base=base_ref, head=head,
+                                                                 detail=detail_of(merged)))
+                return
+            target = git(root, "rev-parse", "HEAD").stdout.strip()
+            outcome[RECORD_UPDATE] = target
+            results, output = check_results(start)
+            sys.stdout.write(output)
+            outcome[RECORD_UPDATE_CHECKS] = results
+            failed = [command for command, state in results.items() if state != cg.CHECK_PASS]
+            if failed:
+                outcome.update(outcome=UPDATE_FAILED, cause=msg("update_check", commit=target, command=failed[0]))
+                return
+            pushed = git(root, "push", "--quiet", "--no-verify", REMOTE, f"{target}:refs/heads/{start.branch}", check=False)
+            if pushed.returncode != 0:
+                outcome.update(outcome=UPDATE_FAILED, cause=msg("push_refused", commit=target, branch=start.branch,
+                                                                 detail=detail_of(pushed)))
+                return
+            print(msg("updated", commit=target, branch=start.branch, remote=REMOTE))
+    except Ended as e:
+        outcome.update(outcome=UPDATE_FAILED, cause=e.reason)
+        return
+    result = gh(root, "pr", "merge", str(pr.get("number")), "--merge", "--match-head-commit", target)
+    if result.returncode != 0:
+        outcome.update(outcome=MERGE_REFUSED, cause=msg("merge_refused", commit=target, detail=detail_of(result)))
+        return
+    outcome.update(outcome=MERGED, commit=target)
+
+
+def write_evidence(start: Start, record: dict) -> Path:
+    folder = start.folder / EVIDENCE_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    path = folder / EVIDENCE_NAME.format(stamp=stamp, number=start.number)
+    path.write_text(json.dumps(record, indent=2) + "\n")
+    return path
+
+
+def verdict(contract: Path, root: Path, number: int) -> int:
+    """The verdict of the change request of a local run: the checks on the head commit, the decision of the code
+    host on facts from the local state, the evidence record in `evidence/` of the folder of the person, and the merge
+    under the login of the person when the record says that the verdict merges. Returns the exit code; a refusal
+    raises Refused."""
+    tools()
+    start = check_start(contract, root, number, review=True, token=False)
+    pr = change_request(start)
+    head = str(pr["headRefOid"])
+    url = str(pr.get("url") or f"#{pr.get('number')}")
+    original = None
+    try:
+        base_tip = fetched(root, str(pr["baseRefName"]))
+        tip = fetched(root, f"refs/heads/{start.branch}")
+        if tip != head:
+            raise Refused(msg("other_head", branch=start.branch, fetched=tip, head=head))
+        base = git(root, "merge-base", base_tip, head).stdout.strip()
+        original = current_ref(root)
+        git(root, "checkout", "--quiet", "--detach", head)
+        issue = issue_of(root, number)
+        results, output = check_results(start)
+        facts = verdict_facts(start, pr, issue, base, head, results)
+        e = start.effective
+        passed, reasons, detail = cg.gate_verdict(facts, e)
+        waits_for = detail.get(cg.RECORD_WAITS_FOR) or []
+        name = cg.VERDICT_READY if passed else cg.VERDICT_WAITS if waits_for else cg.VERDICT_NOT_READY
+        record = cg.build_record(facts, name, e.origin, reasons, detail, scripts_version(),
+                                 datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+        print(cg.msg("waits_for", names=", ".join(waits_for)) if waits_for else name)
+        for reason in reasons:
+            print(f"  {reason}")
+        sys.stdout.write(output)
+        outcome: dict = {"outcome": PERSON_MERGES, "cause": None, "commit": None,
+                         RECORD_UPDATE: None, RECORD_UPDATE_CHECKS: None}
+        if record[cg.RECORD_MERGE_BY_VERDICT]:
+            merge_change(start, pr, head, outcome)
+        record.update({RECORD_URL: url, RECORD_MERGE: outcome["outcome"], RECORD_UPDATE: outcome[RECORD_UPDATE],
+                       RECORD_UPDATE_CHECKS: outcome[RECORD_UPDATE_CHECKS]})
+        path = write_evidence(start, record)
+        if outcome["outcome"] == MERGED:
+            print(msg("merged", commit=outcome["commit"], url=url, path=path))
+            return cc.PASS
+        line = PERSON_LINE.format(reason=outcome["cause"]) if outcome["cause"] else person_line(reasons)
+        print(msg("person_merges", line=line, url=url, path=path))
+        return PERSON_DECIDES if passed and outcome["outcome"] == PERSON_MERGES else cc.FAIL
+    except Ended as e:
+        print(msg("reason", reason=e.reason))
+        return cc.FAIL
+    finally:
+        if original is not None:
+            tidy(root)
+        go_back(root, original)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="charter_local", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1184,15 +1447,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--answer", action="store_true",
                         help="answer the findings of the reviewer of the code on the change request of run/<N>, up to "
                              "the limit of rounds of the contract")
+    parser.add_argument("--verdict", action="store_true",
+                        help="the verdict of the change request of run/<N>: the checks on its head commit, the evidence "
+                             "record in evidence/ of the folder of the person, and the merge when the tier gives it to "
+                             "agent")
     parser.add_argument("--skill", type=Path, metavar="DIR",
                         help="with --review or --answer: the folder of the skill change-review; default: the one "
                              "beside the plugin")
     args = parser.parse_args(argv)
     if args.answer and args.review:
         parser.error("--answer and --review are refused together: --answer reviews each head commit itself")
+    if args.verdict and (args.review or args.answer):
+        parser.error("--verdict is refused with --review or --answer: the verdict reads the reports that they wrote")
     if args.skill and not (args.review or args.answer):
         parser.error("--skill needs --review or --answer")
     try:
+        if args.verdict:
+            return verdict(args.contract, args.root, args.issue)
         if args.answer:
             return answer(args.contract, args.root, args.issue, args.skill)
         if args.review:
