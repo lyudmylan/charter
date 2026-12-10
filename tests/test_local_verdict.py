@@ -338,6 +338,9 @@ class Decision(Temp):
                 facts = self.local_facts(fail)
                 self.assertNotIn("labels", json.dumps(facts[cg.FACT_LINKED_ISSUES]))
                 self.assertNotIn("approved", json.dumps(facts[cg.FACT_LINKED_ISSUES]))
+                # The dropped findings come from the records of the answers, in the form of the dropped finding of an agent.
+                self.assertEqual(facts.get(cg.FACT_DROPPED_FINDINGS) or [],
+                                 [cg.AGENT_DROP + line[len("Dropped finding:"):].strip() for line in answers or []])
                 e = cc.effective_contract(self.contract, cc.DEFAULT_SCHEMA, None, cc.DEFAULT_CACHE_DIR)
                 passed, reasons, detail = cg.gate_verdict(facts, e)
                 self.assertEqual(record["reasons"], reasons)

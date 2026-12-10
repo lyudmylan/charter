@@ -59,5 +59,7 @@ a temporary folder; the reports of `reviews/` and the records of `records/` are 
 The fake `docker` runs a check command by its text and fails a command that names the word of the test; it records
 each call. The fake `gh` records each call and answers `api user`, `issue view`, `pr view`, and `pr merge` (with a code
 that the test sets). The `Decision` test compares `gate_verdict` on the facts of the program with the output and the
-record of `charter_gate.py verdict` on the same facts as a file. The product test gets the scenario "the verdict of a
+record of `charter_gate.py verdict` on the same facts as a file, and checks that the dropped findings of the facts
+come from the records of the answers. The clone back on its branch with no change is checked after a success (`Merge`)
+and after each failure (`Tier`: not ready; `Update`: a conflict and a failed check on the merge commit). The product test gets the scenario "the verdict of a
 local run". The existing tests run as they are.

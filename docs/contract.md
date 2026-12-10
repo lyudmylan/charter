@@ -1768,12 +1768,14 @@ The program, not an agent, does each step, and stops at the first step that fail
    that the program pushed or at the head commit that the verdict read. A merge conflict, a failed check on the merge
    commit, or a refused push gives the outcome `update failed`; a merge that the code host refuses gives
    `merge refused`. Each merges nothing, and a conflict or a failed check leaves `run/<N>` of `origin` as it was.
-   When the record says that a person merges, the program merges nothing.
+   When the record says that a person merges, the program merges nothing. On the merge commit only the quality
+   checks run again: the reports and the tier from the changed paths are not read again, so a file that came in from
+   the main branch merges on the verdict of the head commit.
 6. The evidence record: one JSON file in the folder `evidence/` of the folder of the person,
    `evidence/<stamp>-issue-<N>.json`, also when the verdict is not ready, in the form of the evidence record (see
    "The evidence record"), with the head commit that the verdict read in `head_commit`, and the fields of the local run: `change_request_url`, the address of the
    change request; `merge_outcome`, one of `merged`, `a person merges`, `update failed`, and `merge refused`;
-   `update_commit`, the merge commit when the main branch moved, else null; and `update_checks`, the results of the
+   `update_commit`, the merge commit when the main branch moved, also when it was not pushed, else null; and `update_checks`, the results of the
    checks on it, else null. Nothing of it goes into the clone or the change request, and `records/` does not hold it.
 
 The first line names the verdict: `ready`, `not ready`, or `waits for: <names>`. When a person merges, one line
