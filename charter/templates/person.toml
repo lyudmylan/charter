@@ -38,9 +38,19 @@ answer_start = "factory"
 [limits]
 review_loop = 3
 
+# The tier of each path, for the verdict of a local run, charter-local --verdict. A person merges until the person
+# sets the approver "agent" here and code_blocks to true below: then the verdict merges a ready change request.
+[tiers.all]
+paths = ["**"]
+review = "deep"
+approver = "leader"
+approvals = 1
+
 # The review loop: a finding at this severity or above keeps the loop open.
 [review]
 threshold = "medium"
+# The findings of the reviewer of the code block nothing, and a person merges, until the person sets this to true.
+code_blocks = false
 
 # The check commands of the repo. They run in the clone.
 [checks]

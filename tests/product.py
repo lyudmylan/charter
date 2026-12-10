@@ -240,6 +240,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not answers_of_a_local_run(work):
         return False
+    if not verdict_of_a_local_run(work):
+        return False
     if not gate_of_private_material(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
@@ -985,6 +987,63 @@ def answers_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the answers of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "reviews", "records", "HEAD (no branch)"))
+
+
+def verdict_of_a_local_run(work: Path) -> bool:
+    """The scenario "the verdict of a local run": with the clone, the bare origin, and the folder of the scenario "a
+    local run", a fake `gh` and a fake `docker` on the path, a closed report of the reviewer of the code on the head
+    commit, and a contract of the person whose tier has the approver `agent` and `review.code_blocks` true,
+    `charter-local --verdict --issue` writes the evidence record of the head commit in `evidence/`, calls `gh pr merge`
+    at the head commit, posts no comment, exits with code 0, and leaves the clone with no change; with the contract
+    that `charter-person` wrote, it merges nothing and exits with code 3."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True, text=True).stdout.strip()
+    shutil.rmtree(folder / "reviews", ignore_errors=True)
+    (folder / "reviews").mkdir()
+    (folder / "reviews" / f"20261210T000000000000Z-issue-7-{head}.md").write_text(
+        f"<!-- charter-code-review -->\nCommit: {head}\n\nNo finding.\n\nFiles not read: none\n\nHighest open severity: none\n")
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    log = work / "verdict.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN",
+                                                                "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "FAKE_LOG": str(log), "FAKE_HEAD": head}
+    verdict = [str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--issue", "7", "--verdict"]
+    run = subprocess.run(verdict, cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the verdict of a local run, a person merges with the contract of the template", run, 3, "ready\n",
+                "merge: a person merges: the approver of the tier is leader", f"evidence record: {folder / 'evidence'}"):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    shown = subprocess.CompletedProcess([], 0 if not [c for c in calls if c[:3] == ["gh", "pr", "merge"]] else 1,
+                                        json.dumps(calls), "")
+    if not step("the verdict of a local run, no merge for a tier of a person", shown, 0):
+        return False
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true"))
+    log.unlink()
+    shutil.rmtree(folder / "evidence")
+    run = subprocess.run(verdict, cwd=work, capture_output=True, text=True, check=False, env=env)
+    contract.write_text(written)
+    if not step("the verdict of a local run, the merge in an agent tier", run, 0, "ready\n", f"merge: merged at {head}",
+                absent=("a person merges",)):
+        return False
+    records = sorted((folder / "evidence").glob("*-issue-7.json"))
+    record = subprocess.CompletedProcess([], 0 if len(records) == 1 else 1, records[0].read_text() if records else "", "")
+    if not step("the verdict of a local run, the evidence record", record, 0, f'"head_commit": "{head}"',
+                '"merge_by_verdict": true', '"merge_outcome": "merged"'):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    merged = [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
+    written_calls = [c for c in calls if c[:3] in (["gh", "pr", "comment"], ["gh", "pr", "edit"], ["gh", "pr", "review"])
+                     or (c[:2] == ["gh", "api"] and c[2:3] != ["user"])]
+    shown = subprocess.CompletedProcess([], 0 if len(merged) == 1 and not written_calls else 1, json.dumps(calls), "")
+    if not step("the verdict of a local run, gh pr merge at the head commit and no comment", shown, 0,
+                f'"--match-head-commit", "{head}"'):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("the verdict of a local run, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "evidence", "HEAD (no branch)"))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
