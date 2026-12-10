@@ -86,6 +86,27 @@ no token of Claude. The program does each step, in this order, and stops at the 
 
 It posts no check, no status, no comment, and no review. Exit codes: 0 the verdict merged, 1 not ready, refused, or a
 failed step, 2 the command could not run (no `gh`, no `docker`), 3 the verdict is ready and a person merges.
+
+  charter-local --contract FILE --root CLONE --queue N [N ...] [--skill DIR]
+
+A list of issues, run one at a time in the given order. The program, not an agent, takes each issue through the steps
+above, each a child process of `charter-local` in a process group of its own: the run (`published` goes on), the
+answers (0 goes on), and the verdict (0 is `merged`); each other end of a step stops the issue for a person, with the
+step and the last line of the step that starts with `reason: `, `merge: `, or `for the person: `, and the next issue
+starts. An exit code 2 of a step stops the list; a run that its start refused stops the list, and the issue stays
+`not started`. The state
+is `queue.json` in the folder of the person, written to a temporary file and renamed after each change; the same
+command continues the list after a stop or a restart. Each container of a step carries the label
+`charter-local-queue=<the label of the list>`. At the end, one line for each issue: `#N: merged`, `#N: waits for a
+person: <reason>`, `#N: at <step>`, or `#N: not started`. It writes nothing to the code host but what the steps write.
+Exit codes: 0 each issue merged, 1 a stop or a refused start, 2 the command could not run, 3 an issue waits for a
+person.
+
+  charter-local --contract FILE --stop
+
+The stop of a list: the file `queue.stop` in the folder of the person, and `docker kill` of the containers of the
+label of the list. The program of the list looks for that file at the start of each step and each second while a step
+runs; it ends the containers and the process group of the step, and starts no new step.
 """
 
 from __future__ import annotations
@@ -97,9 +118,11 @@ import os
 import posixpath
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -131,6 +154,9 @@ CHECK_ARG = "--check"
 CLAUDE_ARGS = ("--output-format", "json", "--dangerously-skip-permissions")
 STATE_OPEN = "open"
 READY_HEADINGS = ("## Goal", "## Acceptance checks", "## Out of scope")
+# The label of the containers of a list: the program of the list gives it to each step in this variable.
+QUEUE_VARIABLE = "CHARTER_LOCAL_QUEUE"
+QUEUE_LABEL = "charter-local-queue"
 ISSUE_FIELDS = "number,title,body,state"
 
 # The form of the change request: the table [request] of the contract of a person, each field a text with places.
@@ -452,9 +478,19 @@ def texts(start: Start, issue: dict, summary: str) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
+def labelled(command: list[str]) -> list[str]:
+    """The command of a container with the label of a list, when the program of a list started this step; else the
+    command as it is."""
+    label = os.environ.get(QUEUE_VARIABLE)
+    if not label:
+        return command
+    return [*command[:2], "--label", f"{QUEUE_LABEL}={label}", *command[2:]]
+
+
 def container(start: Start, args: list[str], tokens: list[str]) -> list[str]:
     """The command of `charter-container run`, with the `.git` folder of the clone read only."""
-    return ccont.run_command(DOCKER, start.image, start.root, start.hosts, tokens, args, tty=False, git_read_only=True)
+    return labelled(ccont.run_command(DOCKER, start.image, start.root, start.hosts, tokens, args, tty=False,
+                                      git_read_only=True))
 
 
 def agent(start: Start, text: str, out: Path) -> tuple[dict | None, str | None]:
@@ -739,8 +775,8 @@ def reviewer_command(start: Start, folder: Path, text: str, model: str, turns: i
     at /review, and the closed list of tools of the workflow."""
     args = ["-p", text, *REVIEW_ARGS, "--model", model, "--max-turns", str(turns), *REVIEW_PERMISSION,
             "--allowedTools", REVIEW_TOOLS, "--disallowedTools", REVIEW_DENIED]
-    return ccont.run_command(DOCKER, start.image, start.root, start.hosts, start.tokens, args, tty=False,
-                             clone_read_only=True, mounts=((folder, REVIEW_MOUNT),))
+    return labelled(ccont.run_command(DOCKER, start.image, start.root, start.hosts, start.tokens, args, tty=False,
+                                      clone_read_only=True, mounts=((folder, REVIEW_MOUNT),)))
 
 
 def reviewer(command: list[str], out: Path) -> None:
@@ -1434,13 +1470,376 @@ def verdict(contract: Path, root: Path, number: int) -> int:
         go_back(root, original)
 
 
+# ---------------------------------------------------------------------------
+# A list of issues, one at a time, and its stop
+# ---------------------------------------------------------------------------
+
+# The state of a list and its stop: two files of the folder of the person.
+QUEUE_FILE, STOP_FILE = "queue.json", "queue.stop"
+# The steps of an issue, in their order, and the options of `charter-local` for each.
+STEP_RUN, STEP_ANSWER, STEP_VERDICT = "run", "answer", "verdict"
+STEP_FLAGS = {STEP_RUN: (), STEP_ANSWER: ("--answer",), STEP_VERDICT: ("--verdict",)}
+# The states of an issue of a list.
+NOT_STARTED, IS_MERGED, WAITS = "not started", "merged", "waits for a person"
+AT_PREFIX = "at "
+STATES = (NOT_STARTED, IS_MERGED, WAITS, *(AT_PREFIX + step for step in STEP_FLAGS))
+ENDED_STATES = (IS_MERGED, WAITS)
+# The lines of a step that give the reason of an issue that waits for a person, and the line of the outcome of a run.
+REASON_PREFIXES = ("reason: ", "merge: ", "for the person: ")
+OUTCOME_PREFIX = "outcome: "
+# The program of a step: this file, with the Python that runs it. The tests put a fake step in its place.
+STEP_PROGRAM = [sys.executable, str(Path(__file__).resolve())]
+POLL_SECONDS = 1.0          # how often the program looks for the stop while a step runs
+END_SECONDS = 5.0           # how long the process group of a step has after SIGTERM, before SIGKILL
+READ_SECONDS = 5.0          # how long the program waits for the rest of the output of an ended step
+PR_STATE_FIELDS = "state"
+
+MSG.update({
+    "queue_step": "queue: {text}",
+    "queue_bad": "refused: {path} holds no state of a list: {detail}",
+    "queue_busy": "refused: the program {pid} holds the list of {path}: two lists do not run at one time",
+    "queue_other": ("refused: the list of {path} is not finished, and its numbers are {numbers}: continue it with "
+                    "these numbers in this order"),
+    "queue_old_stop": "queue: {path} is the stop of an earlier list: removed",
+    "queue_stopped": "queue: {path} is there: the list stops, and no new step starts",
+    "queue_ended": "queue: the step {step} of #{number} is ended: containers killed: {ids}",
+    "queue_cannot": "queue: the step {step} of #{number} could not run: the list stops",
+    "queue_refused": "queue: the start of #{number} was refused: the list stops; continue it when the cause is gone",
+    "queue_no_contract": "refused: the contract is no file: {path}",
+    "queue_line_merged": "#{number}: merged",
+    "queue_line_waits": "#{number}: waits for a person: {reason}",
+    "queue_line_other": "#{number}: {state}",
+    "queue_path": "queue: {path}",
+    "stopped_before_pr": "the run was stopped before its change request",
+    "exit_code": "exit code {code}",
+    "stop_written": "stop: written: {path}",
+    "stop_killed": "stop: docker kill: {ids}",
+    "stop_none": "stop: no container of a list is running",
+})
+
+
+def queue_say(text: str) -> None:
+    print(msg("queue_step", text=text), flush=True)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """The text into a temporary file of the same folder, on the disk, then renamed over the path: a stop or a
+    restart of the computer leaves either the old file or the new one."""
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+    try:
+        folder = os.open(path.parent, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(folder)
+    except OSError:
+        pass
+    finally:
+        os.close(folder)
+
+
+def read_state(path: Path) -> dict | None:
+    """The state of a list in `queue.json`, or None when there is no such file. A file that is no state is refused."""
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        raise Refused(msg("queue_bad", path=path, detail=e))
+    issues = data.get("issues") if isinstance(data, dict) else None
+    if not isinstance(issues, list) or not all(
+            isinstance(each, dict) and type(each.get("number")) is int and each.get("state") in STATES
+            for each in issues):
+        raise Refused(msg("queue_bad", path=path, detail="no list of issues with a number and a state"))
+    return data
+
+
+def alive(pid: object) -> bool:
+    """Whether a process with this id lives, other than this program."""
+    if type(pid) is not int or pid <= 0 or pid == os.getpid():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def kill_containers(label: object) -> list[str]:
+    """`docker kill` of each running container with the label of the list. Returns their ids."""
+    if not isinstance(label, str) or not label or shutil.which(DOCKER) is None:
+        return []
+    found = subprocess.run([DOCKER, "ps", "--quiet", "--filter", f"label={QUEUE_LABEL}={label}"], capture_output=True,
+                           text=True, check=False, stdin=subprocess.DEVNULL)
+    ids = found.stdout.split() if found.returncode == 0 else []
+    if ids:
+        subprocess.run([DOCKER, "kill", *ids], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    return ids
+
+
+class Queue:
+    """A list of issues and the state of each, as `queue.json` holds them."""
+
+    def __init__(self, folder: Path, numbers: list[int]):
+        self.folder, self.numbers = folder, list(numbers)
+        self.path, self.stop = folder / QUEUE_FILE, folder / STOP_FILE
+        self.states = {number: {"state": NOT_STARTED, "reason": None} for number in self.numbers}
+        self.pid: int | None = None
+        self.label: str | None = None
+
+    @classmethod
+    def open(cls, folder: Path, numbers: list[int]) -> "Queue":
+        """The list of these numbers: a new one, or the one of `queue.json` with the same numbers in the same order. A
+        list that another living program holds, and a list with other numbers that is not finished, are refused; a
+        finished one is replaced by other numbers, and continued, with nothing to run, by the same. A stop file of an
+        earlier list is removed."""
+        queue = cls(folder, numbers)
+        data = read_state(queue.path)
+        if data is not None:
+            if alive(data.get("pid")):
+                raise Refused(msg("queue_busy", pid=data.get("pid"), path=queue.path))
+            old = [each["number"] for each in data["issues"]]
+            if old == queue.numbers:
+                for each in data["issues"]:
+                    queue.states[each["number"]] = {"state": each["state"], "reason": each.get("reason")}
+                label = data.get("label")
+                queue.label = label if isinstance(label, str) and label else None
+            elif not all(each["state"] in ENDED_STATES for each in data["issues"]):
+                raise Refused(msg("queue_other", path=queue.path, numbers=" ".join(str(n) for n in old)))
+        if queue.stop.exists():
+            queue.stop.unlink()
+            print(msg("queue_old_stop", path=queue.stop), flush=True)
+        if queue.label is None:
+            stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            queue.label = f"{stamp}-{os.getpid()}"
+        return queue
+
+    def set(self, number: int, state: str, reason: str | None = None) -> None:
+        self.states[number] = {"state": state, "reason": reason}
+        self.write()
+
+    def write(self) -> None:
+        data = {"numbers": self.numbers,
+                "issues": [{"number": n, **self.states[n]} for n in self.numbers],
+                "pid": self.pid, "label": self.label}
+        write_atomic(self.path, json.dumps(data, indent=2) + "\n")
+
+    def summary(self) -> None:
+        for number in self.numbers:
+            state, reason = self.states[number]["state"], self.states[number]["reason"]
+            if state == IS_MERGED:
+                print(msg("queue_line_merged", number=number))
+            elif state == WAITS:
+                print(msg("queue_line_waits", number=number, reason=reason))
+            else:
+                print(msg("queue_line_other", number=number, state=state))
+        print(msg("queue_path", path=self.path), flush=True)
+
+
+def echo(stream, lines: list[str]) -> None:
+    """Each line of the output of a step, shown to the person and kept."""
+    for line in stream:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        lines.append(line.rstrip("\n"))
+
+
+def end_step(queue: Queue, process: subprocess.Popen, step: str, number: int) -> None:
+    """The end of the agent that works: `docker kill` of the containers of the list, then the end of the process group
+    of the step."""
+    ids = kill_containers(queue.label)
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            process.wait(timeout=END_SECONDS)
+        except subprocess.TimeoutExpired:
+            continue
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    process.wait()
+    print(msg("queue_ended", step=step, number=number, ids=" ".join(ids) or "none"), flush=True)
+
+
+def run_step(queue: Queue, number: int, step: str, contract: Path, root: Path, skill: Path | None
+             ) -> tuple[int | None, list[str]]:
+    """One step of an issue as a child process in a process group of its own, with the label of the list in its
+    environment and its output shown. Returns its exit code, or None when the stop ended it (also a step that failed
+    while the stop file was there), and its lines."""
+    command = [*STEP_PROGRAM, "--contract", str(contract), "--root", str(root), "--issue", str(number),
+               *STEP_FLAGS[step]]
+    if step == STEP_ANSWER and skill is not None:
+        command += ["--skill", str(skill)]
+    queue_say(f"#{number}: the step {step} starts")
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, errors="replace", env={**os.environ, QUEUE_VARIABLE: queue.label},
+                                   start_new_session=True)
+    except OSError as e:
+        raise cc.CannotRun(msg("no_tool", tool=f"{command[0]}: {e}"))
+    lines: list[str] = []
+    reader = threading.Thread(target=echo, args=(process.stdout, lines), daemon=True)
+    reader.start()
+    code: int | None = None
+    try:
+        while code is None:
+            try:
+                code = process.wait(timeout=POLL_SECONDS)
+            except subprocess.TimeoutExpired:
+                if queue.stop.exists():
+                    print(msg("queue_stopped", path=queue.stop), flush=True)
+                    end_step(queue, process, step, number)
+                    break
+    except KeyboardInterrupt:
+        end_step(queue, process, step, number)
+        code = None
+    if code not in (None, cc.PASS) and queue.stop.exists():
+        # The stop killed the containers before the poll saw its file: the step ended by the stop, not by itself.
+        print(msg("queue_stopped", path=queue.stop), flush=True)
+        end_step(queue, process, step, number)
+        code = None
+    reader.join(READ_SECONDS)
+    if not reader.is_alive():
+        process.stdout.close()
+    return code, list(lines)
+
+
+def reason_of(step: str, code: int, lines: list[str]) -> str:
+    """The step and its last line that starts with `reason: `, `merge: `, or `for the person: `, or else its exit code."""
+    found = [line.strip() for line in lines if line.strip().startswith(REASON_PREFIXES)]
+    return f"{step}: {found[-1] if found else msg('exit_code', code=code)}"
+
+
+def pr_open(root: Path, number: int) -> bool:
+    """Whether the change request of `run/<N>` is open; `gh pr view` only reads."""
+    result = gh(root, "pr", "view", BRANCH_FORM.format(number=number), "--json", PR_STATE_FIELDS)
+    try:
+        data = json.loads(result.stdout) if result.returncode == 0 else None
+    except json.JSONDecodeError:
+        data = None
+    return isinstance(data, dict) and str(data.get("state") or "").lower() == STATE_OPEN
+
+
+def work_list(queue: Queue, contract: Path, root: Path, skill: Path | None) -> int:
+    """Each issue in order, each step in order, one at a time. Returns the exit code of the list."""
+    for number in queue.numbers:
+        while queue.states[number]["state"] not in ENDED_STATES:
+            state = queue.states[number]["state"]
+            if queue.stop.exists():
+                print(msg("queue_stopped", path=queue.stop), flush=True)
+                return cc.FAIL
+            if state == AT_PREFIX + STEP_RUN:
+                # A run that an earlier program started and did not end: its change request tells how far it came.
+                if pr_open(root, number):
+                    queue.set(number, AT_PREFIX + STEP_ANSWER)
+                else:
+                    queue.set(number, WAITS, f"{STEP_RUN}: {msg('stopped_before_pr')}")
+                continue
+            step = STEP_RUN if state == NOT_STARTED else state[len(AT_PREFIX):]
+            queue.set(number, AT_PREFIX + step)
+            code, lines = run_step(queue, number, step, contract, root, skill)
+            if code is None:
+                return cc.FAIL
+            if code == cc.CANNOT_RUN:
+                print(msg("queue_cannot", step=step, number=number), flush=True)
+                return cc.CANNOT_RUN
+            if step == STEP_RUN:
+                outcomes = [line.strip()[len(OUTCOME_PREFIX):] for line in lines if line.strip().startswith(OUTCOME_PREFIX)]
+                if code == cc.FAIL and not outcomes:
+                    queue.set(number, NOT_STARTED)
+                    print(msg("queue_refused", number=number), flush=True)
+                    return cc.FAIL
+                if code == cc.PASS and outcomes and outcomes[-1] == PUBLISHED:
+                    queue.set(number, AT_PREFIX + STEP_ANSWER)
+                else:
+                    queue.set(number, WAITS, reason_of(step, code, lines))
+            elif code == cc.PASS:
+                queue.set(number, IS_MERGED if step == STEP_VERDICT else AT_PREFIX + STEP_VERDICT)
+            else:
+                queue.set(number, WAITS, reason_of(step, code, lines))
+    merged = all(queue.states[number]["state"] == IS_MERGED for number in queue.numbers)
+    return cc.PASS if merged else PERSON_DECIDES
+
+
+def interrupted(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None) -> int:
+    """The list of issues: its state in `queue.json`, each issue through its steps, and the summary. Returns the exit
+    code; a refusal of the list raises Refused."""
+    tools()
+    if not contract.is_file():
+        raise Refused(msg("queue_no_contract", path=contract))
+    queue = Queue.open(contract.resolve().parent, numbers)
+    queue.pid = os.getpid()
+    queue.write()
+    previous = None
+    if threading.current_thread() is threading.main_thread():
+        # A SIGTERM of the program ends the step as a Ctrl-C does, so no agent works on after the program.
+        previous = signal.signal(signal.SIGTERM, interrupted)
+    try:
+        code = work_list(queue, contract, root, skill)
+    except KeyboardInterrupt:
+        code = cc.FAIL
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
+        queue.pid = None
+        queue.write()
+    queue.summary()
+    return code
+
+
+def stop_list(contract: Path) -> int:
+    """The stop: the file `queue.stop` in the folder of the person, and `docker kill` of the containers of the label
+    of the list."""
+    if not contract.is_file():
+        raise Refused(msg("queue_no_contract", path=contract))
+    folder = contract.resolve().parent
+    stop = folder / STOP_FILE
+    write_atomic(stop, "stop\n")
+    print(msg("stop_written", path=stop), flush=True)
+    try:
+        data = read_state(folder / QUEUE_FILE) or {}
+    except Refused:
+        data = {}
+    ids = kill_containers(data.get("label"))
+    print(msg("stop_killed", ids=" ".join(ids)) if ids else msg("stop_none"))
+    return cc.PASS
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="charter_local", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--contract", type=Path, default=Path(CONTRACT_FILE),
                         help="the contract of the person; default: charter.toml")
-    parser.add_argument("--root", type=Path, required=True, help="the local clone of the repo")
-    parser.add_argument("--issue", type=int, required=True, help="the number of a ready issue of the repo")
+    parser.add_argument("--root", type=Path, help="the local clone of the repo; required but with --stop")
+    parser.add_argument("--issue", type=int, help="the number of a ready issue of the repo; required but with --queue "
+                                                  "and --stop")
+    parser.add_argument("--queue", type=int, nargs="+", metavar="N",
+                        help="a list of ready issues, run one at a time in this order through the run, the answers, and "
+                             "the verdict; the state is queue.json of the folder of the person")
+    parser.add_argument("--stop", action="store_true",
+                        help="stop the list of the folder of the person: write queue.stop and kill the containers of "
+                             "the list")
     parser.add_argument("--review", action="store_true",
                         help="review the open change request of the branch run/<N> in a container; the report goes "
                              "into reviews/ of the folder of the person")
@@ -1455,13 +1854,36 @@ def main(argv: list[str] | None = None) -> int:
                         help="with --review or --answer: the folder of the skill change-review; default: the one "
                              "beside the plugin")
     args = parser.parse_args(argv)
+    steps_given = [name for name in ("review", "answer", "verdict") if getattr(args, name)]
+    if args.stop:
+        given = [f"--{name}" for name in ("issue", "queue", "review", "answer", "verdict", "skill")
+                 if getattr(args, name) not in (None, False)]
+        if given:
+            parser.error(f"--stop is refused with {', '.join(given)}: it stops the list of the folder of the person")
+    elif args.queue is not None:
+        if args.issue is not None:
+            parser.error("--queue is refused with --issue: the list names its issues")
+        if steps_given:
+            parser.error(f"--queue is refused with --{', --'.join(steps_given)}: the list runs each step itself")
+        twice = sorted({n for n in args.queue if args.queue.count(n) > 1})
+        if twice:
+            parser.error(f"--queue holds a number twice: {', '.join(str(n) for n in twice)}")
+        if args.root is None:
+            parser.error("--queue needs --root")
+    else:
+        if args.issue is None or args.root is None:
+            parser.error("--root and --issue are required, but with --queue or --stop")
     if args.answer and args.review:
         parser.error("--answer and --review are refused together: --answer reviews each head commit itself")
     if args.verdict and (args.review or args.answer):
         parser.error("--verdict is refused with --review or --answer: the verdict reads the reports that they wrote")
-    if args.skill and not (args.review or args.answer):
-        parser.error("--skill needs --review or --answer")
+    if args.skill and not (args.review or args.answer or args.queue):
+        parser.error("--skill needs --review, --answer, or --queue")
     try:
+        if args.stop:
+            return stop_list(args.contract)
+        if args.queue is not None:
+            return run_list(args.contract, args.root, args.queue, args.skill)
         if args.verdict:
             return verdict(args.contract, args.root, args.issue)
         if args.answer:

@@ -242,6 +242,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not verdict_of_a_local_run(work):
         return False
+    if not list_of_a_local_run(work):
+        return False
     if not gate_of_private_material(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
@@ -1044,6 +1046,91 @@ def verdict_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the verdict of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "evidence", "HEAD (no branch)"))
+
+
+# The fake gh of a list: each issue by its number, the change request of `run/<N>` with the tip of that branch in the
+# origin, and a merge that, for the number of FAKE_STOP_AT, writes the stop file of the list.
+QUEUE_GH = r'''#!/usr/bin/env python3
+import json, os, subprocess, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(["gh", *args]) + "\n")
+if args[:2] == ["api", "user"]:
+    print("bob")
+elif args[:2] == ["issue", "view"]:
+    print(json.dumps({"number": int(args[2]), "title": "The app greets " + args[2], "state": "OPEN",
+                      "body": "## Goal\n\nA greeting.\n\n## Acceptance checks\n\n1. It greets.\n\n## Out of scope\n\nNone.\n"}))
+elif args[:2] == ["pr", "create"]:
+    print("https://github.com/bob/sample-app/pull/" + args[args.index("--head") + 1].split("/")[1])
+elif args[:2] == ["pr", "view"]:
+    number = int(args[2].split("/")[1])
+    head = subprocess.run(["git", "-C", os.environ["FAKE_ORIGIN"], "rev-parse", args[2]], capture_output=True,
+                          text=True).stdout.strip()
+    print(json.dumps({"number": number, "state": "OPEN", "headRefOid": head, "baseRefName": "main",
+                      "url": f"https://github.com/bob/sample-app/pull/{number}"}))
+elif args[:2] == ["pr", "merge"]:
+    if args[2] == os.environ.get("FAKE_STOP_AT"):
+        open(os.environ["FAKE_STOP_FILE"], "w").write("")
+else:
+    sys.exit(3)
+'''
+
+
+def list_of_a_local_run(work: Path) -> bool:
+    """The scenario "a list of issues of a local run": with the clone, the bare origin, and the folder of the scenario "a
+    local run", a fake `gh` and a fake `docker` on the path, and a contract of the person whose tier has the approver
+    `agent` and `review.code_blocks` true, `charter-local --queue` with two issues runs them in order, prints one line
+    for each, writes `queue.json` in the folder of the person, and leaves the clone with no change; with a `queue.stop`
+    in the folder before the second issue, it prints `not started` for the second, and the same command continues it."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    queue_fake = work / "queue-fake"
+    queue_fake.mkdir()
+    (queue_fake / "gh").write_text(QUEUE_GH)
+    (queue_fake / "gh").chmod(0o755)
+    shutil.copy(fake / "docker", queue_fake / "docker")
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true"))
+    log = work / "queue.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{queue_fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_ORIGIN": str(origin), "FAKE_STOP_AT": "8",
+           "FAKE_STOP_FILE": str(folder / "queue.stop")}
+    queue = [str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--queue", "8", "9"]
+    try:
+        run = subprocess.run(queue, cwd=work, capture_output=True, text=True, check=False, env=env)
+        if not step("a list of issues of a local run, a stop before the second issue", run, 1,
+                    "#8: merged\n#9: not started\n", f"queue: {folder / 'queue.json'}\n", "the list stops",
+                    absent=("#9: the step",)):
+            return False
+        state = file(folder / "queue.json")
+        if not step("a list of issues of a local run, queue.json in the folder of the person", state, 0,
+                    '"numbers": [\n    8,\n    9\n  ]', '"state": "merged"', '"state": "not started"'):
+            return False
+        env.pop("FAKE_STOP_AT")
+        run = subprocess.run(queue, cwd=work, capture_output=True, text=True, check=False, env=env)
+        if not step("a list of issues of a local run, the same command continues it", run, 0,
+                    "is the stop of an earlier list: removed", "#8: merged\n#9: merged\n",
+                    f"queue: {folder / 'queue.json'}\n", absent=("#8: the step",)):
+            return False
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        merged = [c[3] for c in calls if c[:3] == ["gh", "pr", "merge"]]
+        labelled = [c for c in calls if c[:2] == ["docker", "run"] and c[2:3] == ["--label"]]
+        containers = [c for c in calls if c[:1] == ["docker"]]
+        written_calls = [c for c in calls if c[1:3] in (["issue", "edit"], ["issue", "comment"], ["pr", "comment"],
+                                                       ["pr", "edit"]) or (c[1:2] == ["api"] and c[2:3] != ["user"])]
+        shown = subprocess.CompletedProcess([], 0 if merged == ["8", "9"] and containers and len(labelled) == len(containers)
+                                            and not written_calls else 1, json.dumps(calls), "")
+        if not step("a list of issues of a local run, in order, each container labelled, no write to the tracker",
+                    shown, 0):
+            return False
+    finally:
+        contract.write_text(written)
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("a list of issues of a local run, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "queue", "HEAD (no branch)"))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
