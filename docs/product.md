@@ -85,6 +85,12 @@ the newest main branch in and ran the checks again; for each other tier, and for
 prints that a person merges. The verdict posts no check and no comment: the program writes nothing to the code host
 but the push of that update and the merge. The template of the contract of a person gives each path to a person,
 until the person sets the approver `agent` and lets the findings of the reviewer of the code block.
+A person gives the local factory a list of issues with one command. The program runs them one at a time, in the given
+order, each through the run, the answers, and the verdict, to the merge or to a person, and starts the next one only
+then. It keeps the state of the list in a file of the folder of the person, so the same command continues the list
+after a stop or a restart of the computer. One command, or one file in the folder of the person, stops it: the agent
+that works ends, and no new step starts. At the end, one line for each issue says merged, waits for a person and why,
+or not started.
 
 ## Who does the work
 
@@ -139,7 +145,7 @@ production and back.
 Charter ships as two plugins.
 
 - `charter` holds the contract, the gates, the agent boundary, the stop rules, the
-  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, builds the image of a local run from a recipe in the folder of the person, and starts one agent in a fresh container of it, with the clone as its one mount. A fifth command, `charter-local`, starts a local run on a ready issue and ends it as a change request under the login of the person; with `--review`, it reviews that change request with the reviewer of the code in a container of its own, and writes the report into the folder of the person; with `--answer`, it answers the findings of that reviewer up to the limit of rounds of the contract of the person; with `--verdict`, it gives the verdict of that change request, writes its evidence record into the folder of the person, and merges it under the login of the person when the tier gives the merge to `agent`.
+  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, builds the image of a local run from a recipe in the folder of the person, and starts one agent in a fresh container of it, with the clone as its one mount. A fifth command, `charter-local`, starts a local run on a ready issue and ends it as a change request under the login of the person; with `--review`, it reviews that change request with the reviewer of the code in a container of its own, and writes the report into the folder of the person; with `--answer`, it answers the findings of that reviewer up to the limit of rounds of the contract of the person; with `--verdict`, it gives the verdict of that change request, writes its evidence record into the folder of the person, and merges it under the login of the person when the tier gives the merge to `agent`; with `--queue`, it takes a list of issues through these steps one at a time, and `--stop` stops that list.
 - `charter-practices` holds a small number of light skills. It needs `charter`, because
   its skills read the contract.
 - An organization with its own skills installs `charter` and maps its skills to the

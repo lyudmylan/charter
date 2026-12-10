@@ -1793,6 +1793,68 @@ The tier of the contract of a person: the template writes one tier for each path
 So the verdict of a local run merges nothing until the person sets the approver `agent` and the flag `code_blocks` to
 true.
 
+### The list of a local run
+
+`charter-local --queue` takes a list of issues, one at a time in the given order, through the run, the answers, and
+the verdict of a local run; `charter-local --stop` stops it (version 0.3.68). `--queue` goes with `--contract`,
+`--root`, and the optional `--skill` of `--answer`. The parser refuses `--queue` with `--issue`, `--review`, `--answer`,
+`--verdict`, or `--stop`, and a number that the list holds twice; it refuses `--stop` with `--issue`, `--queue`, and
+each step. Each other form needs `--issue` and `--root`.
+
+```
+charter-local --contract FILE --root CLONE --queue N [N ...] [--skill DIR]
+charter-local --contract FILE --stop
+```
+
+The program, not an agent, runs each step of an issue as a child process of `charter-local`, in a process group of
+its own, with the output of the step shown to the person:
+
+1. The run, `charter-local --issue N`. The line `outcome: published` and the exit code 0 go on. A run that ends with
+   exit code 1 and prints no line `outcome: ` was refused by its start, for example a clone with a change after a
+   stop: the list stops with exit code 1, and the issue stays `not started`. Each other end waits for a person.
+2. The answers, `charter-local --issue N --answer`, which review each head commit. Exit code 0 goes on; 3 or 1 waits
+   for a person.
+3. The verdict, `charter-local --issue N --verdict`. Exit code 0 is `merged`; 3 or 1 waits for a person.
+
+An exit code 2 of a step (cannot run) stops the list with exit code 2, and the issue stays at its step. The next issue
+starts only when the one before is `merged` or `waits for a person`. The reason of an issue that waits for a person is
+the step and the last line of the step that starts with `reason: ` or `merge: `, or else its exit code, as
+`<step>: <line>`.
+
+The state of the list: `queue.json` in the folder of the person, written after each change to a temporary file of
+the same folder, flushed to the disk, and renamed, so a stop or a restart of the computer leaves either the old state
+or the new one. It holds `numbers`, the numbers in their order; `issues`, each with its `number`, its `state` (`not
+started`, `at run`, `at answer`, `at verdict`, `merged`, or `waits for a person`), and its `reason`; `pid`, the
+process id of the program that holds the list, null after its end; and `label`, the label of its containers.
+
+The continue: the same command with the same numbers in the same order reads `queue.json` and continues the list. An
+issue `merged` or `waits for a person` is not run again; an issue `at answer` or `at verdict` starts again at that
+step; an issue `at run` goes on with the answers when `gh pr view run/<N>` gives its change request open, and
+otherwise waits for a person: the run was stopped before its change request. A list that is not finished and a
+command with other numbers is refused with exit code 1, and the message names the path of `queue.json` and its
+numbers; a finished list is replaced by the new one. A second program on the same folder while the process of
+`queue.json` lives is refused with exit code 1.
+
+The stop: `charter-local --contract FILE --stop`, or a file `queue.stop` that the person writes in the folder of the
+person. `--stop` writes that file, kills the containers of the label of the list, and exits with code 0. The program
+of the list looks for the file at the start of each step and each second while a step runs; when it finds it, it
+ends the agent that works: `docker kill` of the running containers with the label of the list
+(`docker ps --quiet --filter label=charter-local-queue=<label>`), then SIGTERM to the process group of the step, and
+SIGKILL when it still runs after a few seconds. It starts no new step; the issue stays at its step in `queue.json`.
+A Ctrl-C or a SIGTERM of the program does the same. A `queue.stop` that a later start of `--queue` finds is the stop
+of an earlier list: the program removes it and says so.
+
+The label: the program gives each step the label of the list in the environment variable `CHARTER_LOCAL_QUEUE`, and
+each container that the step starts carries `--label charter-local-queue=<label>` after `docker run`. A container
+outside a list gets no label, and its command stays as it is.
+
+The summary, at the end of the list, at a stop, and at a refused start: one line for each issue, in the order of the
+list, `#N: merged`, `#N: waits for a person: <reason>`, `#N: at <step>`, or `#N: not started`, then
+`queue: <the path of queue.json>`. The exit code: 0 each issue merged; 3 the list ended and at least one issue waits
+for a person; 1 a stop, a refused start, or a refused list; 2 cannot run (no `gh`, no `docker`). The program writes
+nothing to the code host but what the steps write: no label, no milestone, no comment, and no change of an issue;
+its one command of `gh` is `gh pr view`.
+
 ### The update of a repo
 
 `charter-update` moves a repo that is set up to the version of the installed Charter. It runs in the root
