@@ -1604,7 +1604,8 @@ class Queue:
     def open(cls, folder: Path, numbers: list[int]) -> "Queue":
         """The list of these numbers: a new one, or the one of `queue.json` with the same numbers in the same order. A
         list that another living program holds, and a list with other numbers that is not finished, are refused; a
-        finished one is replaced. A stop file of an earlier list is removed."""
+        finished one is replaced by other numbers, and continued, with nothing to run, by the same. A stop file of an
+        earlier list is removed."""
         queue = cls(folder, numbers)
         data = read_state(queue.path)
         if data is not None:

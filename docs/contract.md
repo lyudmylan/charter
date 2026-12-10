@@ -1832,7 +1832,9 @@ issue `merged` or `waits for a person` is not run again; an issue `at answer` or
 step; an issue `at run` goes on with the answers when `gh pr view run/<N>` gives its change request open, and
 otherwise waits for a person: the run was stopped before its change request. A list that is not finished and a
 command with other numbers is refused with exit code 1, and the message names the path of `queue.json` and its
-numbers; a finished list is replaced by the new one. A second program on the same folder while the process of
+numbers; a finished list is replaced by a new one with other numbers. A finished list with the same numbers is
+continued too: it runs no issue again and prints its summary; an issue that waits for a person goes into a list
+with other numbers to run again. A second program on the same folder while the process of
 `queue.json` lives is refused with exit code 1.
 
 The stop: `charter-local --contract FILE --stop`, or a file `queue.stop` that the person writes in the folder of the

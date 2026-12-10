@@ -14,6 +14,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -339,6 +340,30 @@ class Stop(Temp):
         self.assertEqual(code, 0, out)
         self.assertIn(f"queue: {self.stop_file} is the stop of an earlier list: removed", out)
         self.assertFalse(self.stop_file.exists())
+
+    def test_a_ctrl_c_of_the_program_ends_the_step_as_the_stop_does(self):
+        """work-item-239, plan step 1: a Ctrl-C of the program does what the stop does."""
+        previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, previous)
+        self.set_plan({"8:answer": {"wait": True}})
+        stopper = threading.Thread(target=self.interrupt)
+        stopper.start()
+        code, out = self.queue(7, 8, 9)
+        stopper.join()
+        self.assertEqual(code, 1, out)
+        pids = json.loads(self.wait.read_text())
+        self.assertTrue(dead(pids["step"]) and dead(pids["child"]), pids)
+        self.assertIn(["kill", CONTAINER_ID], self.records(self.docker_log))
+        self.assertEqual(self.calls(), [*all_steps(7), (8, "run"), (8, "answer")])
+        self.assertEqual(self.states(), {7: "merged", 8: "at answer", 9: "not started"})
+        self.assertIsNone(json.loads(self.state.read_text())["pid"])
+
+    def interrupt(self) -> None:
+        for _ in range(300):
+            if self.wait.exists():
+                break
+            time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGINT)
 
     def stop(self, by_command: bool) -> None:
         for _ in range(300):

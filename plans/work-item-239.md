@@ -48,7 +48,8 @@
 ## Tests
 
 `tests/test_local_queue.py`, with the classes `Order`, `Person`, `Continue`, `Stop`, `Label`, `Refusal`, and `Texts`:
-the seven named tests of the intent. The list runs in the process of the test, with `charter_local.STEP_PROGRAM`
+the seven named tests of the intent, and in `Stop` one more test, a Ctrl-C of the program, that ends the step as
+the stop does. The list runs in the process of the test, with `charter_local.STEP_PROGRAM`
 replaced by a fake step, a Python script that reads a plan of the test (a JSON file: for each issue and step, the lines
 to print, the exit code, and whether it waits), records each call with its arguments and the label of its environment,
 and, when it waits, starts a grandchild in its group and sleeps. A fake `docker` and a fake `gh` on the path record each
