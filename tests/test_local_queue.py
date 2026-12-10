@@ -202,6 +202,14 @@ class Person(Temp):
         code, out = self.queue(5)
         self.assertEqual(code, 3, out)
         self.assertIn("#5: waits for a person: answer: exit code 1", out)
+        # The real answers end with the line `for the person: ...` and no line `reason: `.
+        self.reset_logs()
+        self.set_plan({"6:answer": {"lines": ["decision: no answer: round 3 of 3",
+                                              "for the person: no answer: round 3 of 3; change request: u; report: r"],
+                                    "code": 3}})
+        code, out = self.queue(6)
+        self.assertEqual(code, 3, out)
+        self.assertIn("#6: waits for a person: answer: for the person: no answer: round 3 of 3; change request: u", out)
 
 
 class Continue(Temp):
@@ -212,6 +220,7 @@ class Continue(Temp):
         stopper.start()
         code, out = self.queue(7, 8, 9)
         stopper.join()
+        self.assertTrue(self.stopped, "the step did not wait")
         self.assertEqual(code, 1, out)
         self.assertEqual(self.states(), {7: "merged", 8: "at answer", 9: "not started"})
         # Other numbers on a list that is not finished are refused, and the list does not change.
@@ -280,8 +289,10 @@ class Continue(Temp):
         for _ in range(300):
             if self.wait.exists():
                 self.stop_file.write_text("")
+                self.stopped = True
                 return
             time.sleep(0.05)
+        self.stopped = False
 
     def write_state(self, issues: list, pid: int | None = None) -> None:
         self.state.write_text(json.dumps({"numbers": [n for n, _ in issues],
@@ -297,6 +308,7 @@ class Stop(Temp):
                 self.state.unlink(missing_ok=True)
                 self.stop_file.unlink(missing_ok=True)
                 self.wait.unlink(missing_ok=True)
+                self.stop_output = None
                 self.reset_logs()
                 self.set_plan({"8:answer": {"wait": True}})
                 stopper = threading.Thread(target=self.stop, args=(by_command,))
@@ -304,6 +316,12 @@ class Stop(Temp):
                 code, out = self.queue(7, 8, 9)
                 stopper.join()
                 self.assertEqual(code, 1, out)
+                if by_command:
+                    done = self.stop_output
+                    self.assertIsNotNone(done, "charter-local --stop did not run")
+                    self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                    self.assertIn(f"stop: written: {self.stop_file}", done.stdout)
+                    self.assertIn(f"stop: docker kill: {CONTAINER_ID}", done.stdout)
                 pids = json.loads(self.wait.read_text())
                 self.assertTrue(dead(pids["step"]) and dead(pids["child"]), pids)
                 self.assertEqual(self.calls(), [*all_steps(7), (8, "run"), (8, "answer")])
@@ -331,9 +349,6 @@ class Stop(Temp):
             done = subprocess.run([str(BIN / "charter-local"), "--contract", str(self.contract), "--stop"],
                                   capture_output=True, text=True, check=False, env=dict(os.environ))
             self.stop_output = done
-            assert done.returncode == 0, done.stdout + done.stderr
-            assert f"stop: written: {self.stop_file}" in done.stdout, done.stdout
-            assert f"stop: docker kill: {CONTAINER_ID}" in done.stdout, done.stdout
         else:
             self.stop_file.write_text("")
 

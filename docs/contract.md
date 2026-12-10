@@ -1818,8 +1818,8 @@ its own, with the output of the step shown to the person:
 
 An exit code 2 of a step (cannot run) stops the list with exit code 2, and the issue stays at its step. The next issue
 starts only when the one before is `merged` or `waits for a person`. The reason of an issue that waits for a person is
-the step and the last line of the step that starts with `reason: ` or `merge: `, or else its exit code, as
-`<step>: <line>`.
+the step and the last line of the step that starts with `reason: `, `merge: `, or `for the person: ` (the last line of
+the answers that stop for a person), or else its exit code, as `<step>: <line>`.
 
 The state of the list: `queue.json` in the folder of the person, written after each change to a temporary file of
 the same folder, flushed to the disk, and renamed, so a stop or a restart of the computer leaves either the old state

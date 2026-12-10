@@ -92,8 +92,9 @@ failed step, 2 the command could not run (no `gh`, no `docker`), 3 the verdict i
 A list of issues, run one at a time in the given order. The program, not an agent, takes each issue through the steps
 above, each a child process of `charter-local` in a process group of its own: the run (`published` goes on), the
 answers (0 goes on), and the verdict (0 is `merged`); each other end of a step stops the issue for a person, with the
-step and the last line of the step that starts with `reason: ` or `merge: `, and the next issue starts. An exit code 2
-of a step stops the list; a run that its start refused stops the list, and the issue stays `not started`. The state
+step and the last line of the step that starts with `reason: `, `merge: `, or `for the person: `, and the next issue
+starts. An exit code 2 of a step stops the list; a run that its start refused stops the list, and the issue stays
+`not started`. The state
 is `queue.json` in the folder of the person, written to a temporary file and renamed after each change; the same
 command continues the list after a stop or a restart. Each container of a step carries the label
 `charter-local-queue=<the label of the list>`. At the end, one line for each issue: `#N: merged`, `#N: waits for a
@@ -1484,7 +1485,7 @@ AT_PREFIX = "at "
 STATES = (NOT_STARTED, IS_MERGED, WAITS, *(AT_PREFIX + step for step in STEP_FLAGS))
 ENDED_STATES = (IS_MERGED, WAITS)
 # The lines of a step that give the reason of an issue that waits for a person, and the line of the outcome of a run.
-REASON_PREFIXES = ("reason: ", "merge: ")
+REASON_PREFIXES = ("reason: ", "merge: ", "for the person: ")
 OUTCOME_PREFIX = "outcome: "
 # The program of a step: this file, with the Python that runs it. The tests put a fake step in its place.
 STEP_PROGRAM = [sys.executable, str(Path(__file__).resolve())]
@@ -1714,7 +1715,7 @@ def run_step(queue: Queue, number: int, step: str, contract: Path, root: Path, s
 
 
 def reason_of(step: str, code: int, lines: list[str]) -> str:
-    """The step and its last line that starts with `reason: ` or `merge: `, or else its exit code."""
+    """The step and its last line that starts with `reason: `, `merge: `, or `for the person: `, or else its exit code."""
     found = [line.strip() for line in lines if line.strip().startswith(REASON_PREFIXES)]
     return f"{step}: {found[-1] if found else msg('exit_code', code=code)}"
 
