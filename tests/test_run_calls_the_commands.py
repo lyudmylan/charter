@@ -202,9 +202,12 @@ SHARED = {
         cg, {"effective": "{e}", "model_of": REACHED}, ("review-code.yml", "review-intents.yml", "run.yml"),
         ["model", "--role", "code_reviewer", "--contract", "{k}"], ("FIELD_MODEL", "DEFAULT_MODELS")),
     # a-run-on-the-code-host-checks-private-material: the workflow `run` calls the command since that work item.
+    # the-workflows-call-the-last-commands: with the options of the folder of the result and of the issue, as the two
+    # steps of the workflow call it.
     "the check of private material": (
         cr, {"local_added_text": {}, "private_check": REACHED}, ("run.yml",),
-        ["private", "--contract", str(REPO), "--source", str(ORG), "--root", ".", "--base", "main"],
+        ["private", "--contract", str(REPO), "--source", str(ORG), "--root", ".", "--base", "main", "--result", "{d}",
+         "--issue", "{i}"],
         ("PRIVATE_HIT", "private_lines")),
 }
 # The literals of the rules of the shared steps: the local run holds none of them as a text of its own.
@@ -305,8 +308,9 @@ class LocalRun(Temp):
     def command_reaches(self, module, functions: dict, argv: list[str]) -> dict:
         """Run the command of the module with each function of the step replaced; returns the stand-ins."""
         files = {"f": self.dir / "file.md", "o": self.dir / "out.md", "c": self.dir / "changed", "d": self.dir / "diff",
-                 "k": self.dir / "charter.toml"}
+                 "k": self.dir / "charter.toml", "i": self.dir / "issue.json"}
         files["f"].write_text("report\n")
+        files["i"].write_text(json.dumps({"number": 7, "title": "The title", "body": "", "state": "OPEN"}))
         files["c"].write_bytes(b"app.py\0")
         effective = cc.Effective({}, {}, [], "", {})
         stand_ins = {}

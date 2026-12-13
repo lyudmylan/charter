@@ -76,7 +76,7 @@ class Temp(unittest.TestCase):
         done = subprocess.run(["bash", "-e", "-c", run_block(FILES["this workflow"], step)], cwd=self.dir,
                               capture_output=True, text=True,
                               env={**os.environ, "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}", "RUNNER_TEMP": str(runner),
-                                   "GITHUB_OUTPUT": str(output), "BASE_REF": "main", "PR_NUMBER": "7",
+                                   "GITHUB_OUTPUT": str(output), "BASE_REF": "main", "PR_NUMBER": "7", "HEAD_SHA": HEAD,
                                    "POSTED": str(self.dir / "posted.md"), **env})
         outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
         return done.returncode, done.stdout + done.stderr, outputs

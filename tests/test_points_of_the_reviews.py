@@ -84,7 +84,9 @@ class Reports(Temp):
         check 4: the steps of the reviewer of the code run with the scripts of this version, and its report holds the
         line of the files not read. review-intents-calls-the-script-commands, check 4: the step of the intent reviewer
         runs with the scripts of this version too, with a command `close` that passes, because the report holds no
-        answers."""
+        answers. the-workflows-call-the-last-commands: the step that posts of the reviewer of the code passes the head
+        commit to the command `code`, so it posts no report with no line `Commit:` of the head commit under its marker;
+        the step of its first read still saves that report."""
         for name, marker in MARKERS.items():
             report = f"{marker}\nCommit: {HEAD}\n\n| item | finding |\nA line that quotes {marker} in its text.\n\nHighest open severity: low"
             cases = {"two markers": (f"{marker}\nI write the report now, and it starts at {marker} below.\n{report}", report),
@@ -102,9 +104,10 @@ class Reports(Temp):
                 code = name == "review-code.yml"
                 for case, (result, posted) in cases.items():
                     with self.subTest(file=name, where=where, case=case):
-                        self.assertEqual(self.post(step, result, close_passes=not code), posted)
+                        sent = None if code and case == "no line Commit:" else posted
+                        self.assertEqual(self.post(step, result, close_passes=not code), sent)
                         if code:
-                            self.assertEqual(self.post(step, result, second=True), posted)
+                            self.assertEqual(self.post(step, result, second=True), sent)
                             self.assertEqual(self.first(run_block(text, FIRST_STEP), result), posted)
 
     def record(self, folder: Path, result: str) -> Path:
@@ -120,7 +123,7 @@ class Reports(Temp):
         fake(folder, "gh", 'cp "$5" "$POSTED"\n')
         record = self.record(folder, result)
         env = {"RUNNER_TEMP": str(folder / "temp"), "PR_NUMBER": "7", "EXECUTION_FILE": str(record), "POSTED": str(folder / "posted"),
-               "FIRST_FILE": "" if second else str(record), "SECOND_FILE": str(record) if second else ""}
+               "FIRST_FILE": "" if second else str(record), "SECOND_FILE": str(record) if second else "", "HEAD_SHA": HEAD}
         code, out = run_step(step, folder, env, folder / "bin")
         self.assertEqual(code, 0, out)
         return (folder / "posted").read_text().rstrip("\n") if (folder / "posted").exists() else None
@@ -307,20 +310,23 @@ class Workflows(Temp):
     def test_a_comment_of_another_account_is_no_report(self):
         """points-of-the-reviews, check 10: the last step of each reviewer workflow, run with a stand-in for `gh` whose
         only comment with the marker is the comment of another account, ends with a failure. The same comment of the
-        account of the workflow passes."""
+        account of the workflow passes. the-workflows-call-the-last-commands: the step runs with the scripts of this
+        version, whose command `commit` it calls."""
         for name, marker in MARKERS.items():
             for where, text in files(name).items():
                 step = run_block(text, GUARD_STEP)
                 for author, passes in (("alice", False), (BOT, True)):
                     with self.subTest(file=name, where=where, author=author):
                         folder = self.folder("guard")
+                        with_scripts(folder / "temp")
                         fake(folder, "gh", GH_COMMENTS)
                         comments = folder / "comments.json"
                         comments.write_text(json.dumps([
                             {"user": {"login": BOT}, "body": "A comment of the workflow with no marker."},
                             {"user": {"login": author}, "body": f"{marker}\nCommit: {HEAD}\n\nHighest open severity: low\n"}]))
                         code, out = run_step(step, folder, {"BEFORE": "0", "PR_NUMBER": "7", "GITHUB_REPOSITORY": "o/r",
-                                                            "HEAD_SHA": HEAD, "EXECUTION_FILE": "", "COMMENTS": str(comments)},
+                                                            "HEAD_SHA": HEAD, "EXECUTION_FILE": "", "COMMENTS": str(comments),
+                                                            "RUNNER_TEMP": str(folder / "temp")},
                                              folder / "bin")
                         self.assertEqual(code == 0, passes, out)
                         self.assertEqual("the reviewer posted no report" in out, not passes, out)

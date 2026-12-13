@@ -196,7 +196,12 @@ class CommitLine(Folder):
         """one-function-for-each-shared-rule, check 4."""
         for case, (report, commit, _) in REPORTS.items():
             with self.subTest(case=case):
-                self.assertEqual(self.host(report), commit)
+                # the-workflows-call-the-last-commands: on the code host a comment is a report only when its body
+                # starts with the marker (`is_report`), so a comment with text before the marker gives no commit. The
+                # report itself names its commit, as `commit_of_report` reads it; a posted report and a report file
+                # of the local run start with the marker.
+                self.assertEqual(self.host(report), commit if report.startswith(CODE) else None)
+                self.assertEqual(self.host(report[report.index(CODE):]), commit)
                 self.assertEqual(self.local(report), commit)
                 written = cf.commit_of_report(report)
                 self.assertEqual(rv.has_commit(report, written or HEAD), commit is not None)
@@ -483,7 +488,9 @@ class Texts(unittest.TestCase):
         for part in ("`agent_failed`", "`names_a_tool`", "`commit_of_report`", "`answer_lines_in`", "`has_severity`",
                      "`dropped_by_agent`", "`commit`", "`--result`", "| 2026-12-13 |"):
             self.assertIn(part, row[0])
-        self.assertTrue(rows[[i for i, r in enumerate(rows) if r.startswith("| ")][-1]].startswith("| E39 |"))
+        # The row E39 came last in its group; the-workflows-call-the-last-commands adds the row E40 after it.
+        table = [r for r in rows if r.startswith("| E")]
+        self.assertEqual([r.split(" | ")[0] for r in table[table.index(row[0]) + 1:]], ["| E40"])
 
 
 if __name__ == "__main__":

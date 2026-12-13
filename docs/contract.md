@@ -277,9 +277,8 @@ agent, and no title; else the file `change-request.md` of that folder and the ti
 `--issue`, the issue as JSON that the run keeps, so the command reads no code host. A file of the folder that is missing
 or a link adds no text, as the step passes no such file. `--answer` with no `--result`, and a first run with no
 `--issue`, cannot run. A file of `--issue` that is missing or no JSON cannot run, also with `--answer`, whose check
-takes no title. The options `--request` and `--title` keep their meaning. The change request of the workflow
-`run` after this one calls the command with `--result`; the workflow of this repo takes the scripts of its base
-branch, so the options are on the main branch first.
+takes no title. The options `--request` and `--title` keep their meaning. The two steps of the workflow `run` that
+check private material call the command with `--result`, `--issue`, and `--answer` (version 0.3.79).
 
 The option `--private FILE` of `charter_run.py brief` takes the output of the command `private` and writes the brief
 of a correction for the developer: each hit by its place and field; that the patterns of the organization are not on
@@ -296,16 +295,23 @@ for an answer:
   contract that was copied before the agent and the source that the step of the gate fetched. A first run checks
   `out/agent/change-request.md` and the title of the issue; an answer checks `out/agent/answers.md`, whose lines go
   into the text of the change request and into the comment of the outcome, and no title. A file that is missing or a
-  link is not passed. The step removes the clone of the source when it ends, on each path, so the agent of a
-  correction never reads a pattern. On a hit it writes the brief of `brief --private`, moves the branch of the run
-  back to its base with `git reset --soft`, so the changes of the first turn stay in the folder and no commit holds
-  them, copies `.git` for the next `result`, and copies `out/agent` back to `.charter-run/`, so the agent finds its
-  text of the change request and its answers.
+  link adds no text. The command chooses the text, with `--result out/agent`, `--issue issue.json`, and `--answer` for
+  an answer (version 0.3.79): the title is the one of the issue that the step "Read the issue and decide whether it is
+  ready" saved at the start of the run, so the step reads nothing from the code host and holds no token of it. Before
+  that version the step chose the file in shell and read the title with `gh issue view`, and a title that could not be
+  read stopped the run; that path no longer exists. A fetched Charter whose command `private` has no option
+  `--result`, the version 0.3.77, stops the run with the line `the command private of Charter has no option --result,
+  a version before 0.3.78: the run stops`, with no fallback in shell. The step removes the clone of the source when
+  it ends, on each path, so the agent of a correction never reads a pattern. On a hit it writes the brief of
+  `brief --private`, moves the branch of the run back to its base with `git reset --soft`, so the changes of the
+  first turn stay in the folder and no commit holds them, copies `.git` for the next `result`, and copies
+  `out/agent` back to `.charter-run/`, so the agent finds its text of the change request and its answers.
 - "Run the agent for the correction" is the step "Run the agent" with the brief of the correction: the same
   sandbox, settings, limit of turns, and model of the developer, and a time limit of 30 minutes.
 - "Take and check the result of the correction" runs `result` again: the one commit of the run on its base, with the
   title of the issue or the round of the answer as its message. The commit of the first turn is on no branch and is
-  never pushed. Then the gate of the boundary runs again with the source fetched again, and `private` runs again.
+  never pushed. Then the gate of the boundary runs again with the source fetched again, and `private` runs again,
+  with the same options as in the step of the check.
 
 A hit that stays publishes, the step says so in one line, and the verdict gives the merge to a person. A hit in the
 answers can stay: the brief of a correction names the text of the change request, not the answers. A check that
@@ -1024,7 +1030,10 @@ Its report is its final answer: a step after it takes the text and posts it as a
 starts at the last marker line that a line `Commit:` follows directly, so that a marker in a sentence
 before the report is left out; with no such line, it starts at the first line with a marker. A report is a comment
 that the account of the workflow wrote and that begins with the marker: the account of the default token
-of a workflow, `github-actions[bot]`. Each step that reads the reports reads the account too. A second
+of a workflow, `github-actions[bot]`. Each step that reads the reports reads the account too. The collector of
+the facts of the verdict takes a report by the same two conditions, with the function `is_report` of
+`charter_facts_github.py` (version 0.3.79); before that version it took a comment of that account that held the
+marker anywhere in its text, so a comment that only quoted a marker counted as a report. A second
 list refuses the output file of `git diff` and `git log` and the form of `git diff` with no index, from
 the first letters that git can take for the flag. The checkout has `persist-credentials: false`, so the
 token of the workflow is in no file of the folder. The action takes the settings and the instruction
@@ -1177,7 +1186,13 @@ open severity is below the threshold; a report without a severity line counts as
 on the change request as its own comment: the reviewer posts a new comment at each run and changes no
 earlier one. Each report names the head commit that it covers, in a line `Commit: <identifier>`. A run
 that ends without a new report that names the head commit fails, is no round, and prints the denied
-commands of the agent in its log. The collecting step reads the severity line of each report, and the verdict
+commands of the agent in its log. The last step of both workflows of the reviewers asks
+`charter-review commit --report - --commit <head commit>`, with `--reviewer intent` or `--reviewer code`, whether
+the newest report names the head commit in the line directly under its marker line (version 0.3.79), the line that the
+verdict reads. Before that version a `grep` took the line anywhere in the report. A fetched Charter without the command,
+a version before 0.3.78, fails the last step with the line `the command commit of Charter gave no answer, its error is
+above: no check of the line Commit: of the newest report, so the run fails and is no round`, with no fallback in
+shell. The collecting step reads the severity line of each report, and the verdict
 prints `review loop: round <n> of <limit>, highest open severity <level>: ...`. Each report of the reviewer
 on the change request counts for the total, also a report of an earlier loop; when the total is more than the
 round, the line names it: `round <n> of <limit>, <total> reports in all`. In shadow mode, this line
@@ -1226,9 +1241,12 @@ with each changed file outside `intents/` and `plans/` whose diff the reviewer d
 report, the reviewer reads each file that the line of its newest earlier report names, or names it again: a
 later round starts from the diff of the round, and such a file would stay unread. The line is what
 the reviewer says; code checks its form and its paths. After the reviewer, the step that posts the report runs
-`charter-review code --report <file> --changed <file>`, where the second file holds the changed paths as
-`git diff --name-only -z` writes them. A report with no such line is not complete: the step posts nothing, and
-the run fails and is no round. A report with no line `Highest open severity:` is not complete either (version
+`charter-review code --report <file> --changed <file>` with `--commit <head commit>`, where the second file holds
+the changed paths as `git diff --name-only -z` writes them. A report with no such line is not complete: the step posts
+nothing, and the run fails and is no round. With `--commit` (version 0.3.79), as in the review of a local run, a
+report with no line `Commit:` of the head commit directly under its marker line is not complete too, and it is not
+posted; before that version such a report was posted, counted as a report of the loop, and the last step failed the
+run. A report with no line `Highest open severity:` is not complete either (version
 0.3.78): the function `has_severity` of `charter_review.py`, which the review of a local run calls too. A changed file under `intents/` or `plans/` leaves the line, and the log
 names it; a line with no path left says `none`. A path that is no changed file stays in the line, and the log
 names it: code cannot say which file the reviewer meant, so the review stays open. The command changes no
@@ -1326,7 +1344,7 @@ line that a person changed apart reach this case. The commands (version 0.3.65):
   commit in the line `Commit: <sha>` directly under its first line with the marker of the reviewer, the function
   `commit_of_report` that the facts read; the exit code 0, else 1, with one line that names the commit. `--report -`
   reads the report from the standard input, as the last step of the workflows of the reviewers holds the body of the
-  newest comment. The change request of the workflows after this one calls it in place of the `grep` of that step.
+  newest comment. That step calls it in place of its `grep` (version 0.3.79).
 
 A step of this workflow asks the fetched Charter whether it has a command, with `--help`, before it uses the
 command. The error of the script stays in the log, and the step prints one line when the command gives no

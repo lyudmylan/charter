@@ -167,11 +167,10 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/test_run_checks_private_material.py::Run.test_a_failed_correction_stops_the_run`
 7. When the command `private` cannot run, as with a base that is no commit, the step `private` fails with the exit
    code 2, the file of the reason holds the line of the command, no brief is written, the clone is gone, and the
-   condition of the publish step does not hold. When `gh` cannot read the title of the issue, the step `private` and
-   the step `corrected` each end with the exit code 2, the file of the reason holds the line of the title, the clone
-   is gone, and the condition of the publish step does not hold.
+   condition of the publish step does not hold. The case of a title that `gh` cannot read no longer exists since the
+   intent `the-workflows-call-the-last-commands` (version 0.3.79): the two steps take the title from the issue that
+   the run saved, and read nothing from the code host, so its test went.
    test: `tests/test_run_checks_private_material.py::Run.test_a_check_that_cannot_run_stops_the_run`
-   test: `tests/test_run_checks_private_material.py::Run.test_a_title_that_cannot_be_read_stops_the_run`
 8. An answer whose answers file holds a sample value, on the branch of the first run fetched with a depth of one: the
    step `private` checks the answers file, reads no title, and calls no `gh`; after the correction the branch holds
    one new commit after the head that the answer started from, with the message of the round, and

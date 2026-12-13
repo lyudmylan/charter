@@ -411,13 +411,22 @@ def intent_paths(issues: dict[int, dict | None]) -> list[str]:
     return seen
 
 
+def is_report(comment: dict, author: str, marker: str) -> bool:
+    """Whether the comment is a report of the reviewer of the marker: a comment of the account of the workflow whose
+    body starts with the marker. The `--jq` filters of the workflows of the reviewers select the comments with the
+    same two conditions, so a comment that only quotes a marker in its text is no report on either side. A posted
+    report starts with its marker, because the step that posts cuts the final answer of the reviewer at its marker."""
+    body = comment.get(COMMENT_BODY) or ""
+    return (comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and body.startswith(marker)
+
+
 def highest_severity(comments: list[dict], author: str) -> str | None:
     """The severity line of the newest report of the reviewer; None before the first report or when the
     newest report has no such line. The API lists the comments oldest first; a reviewer that posts a new
     comment instead of an update must not leave an old severity in force."""
     for comment in reversed(comments):
         body = comment.get(COMMENT_BODY) or ""
-        if (comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and REVIEW_MARKER in body:
+        if is_report(comment, author, REVIEW_MARKER):
             match = SEVERITY_LINE.search(body)
             return match.group(1).lower() if match else None
     return None
@@ -425,11 +434,12 @@ def highest_severity(comments: list[dict], author: str) -> str | None:
 
 def review_reports(comments: list[dict], author: str, marker: str = REVIEW_MARKER) -> list[str | None]:
     """The severity line of each report with the marker, oldest first, as the API lists the comments. A report
-    without the line gives None for its place. A comment of another author is no report."""
+    without the line gives None for its place. A comment of another author, and one that does not start with the
+    marker, is no report (`is_report`)."""
     out: list[str | None] = []
     for comment in comments:
         body = comment.get(COMMENT_BODY) or ""
-        if (comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and marker in body:
+        if is_report(comment, author, marker):
             match = SEVERITY_LINE.search(body)
             out.append(match.group(1).lower() if match else None)
     return out
@@ -472,10 +482,11 @@ def person_points(comments: list[dict], author: str) -> int | None:
 
 
 def newest_report(comments: list[dict], author: str, marker: str) -> str | None:
-    """The text of the newest report with the marker, or None before the first report."""
+    """The text of the newest report with the marker, or None before the first report. A report starts with the
+    marker (`is_report`)."""
     for comment in reversed(comments):
         body = comment.get(COMMENT_BODY) or ""
-        if (comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and marker in body:
+        if is_report(comment, author, marker):
             return body
     return None
 
@@ -493,10 +504,10 @@ def commit_of_report(report: str, marker: str = CODE_REVIEW_MARKER) -> str | Non
 
 def report_commit(comments: list[dict], author: str, marker: str) -> str | None:
     """The line `Commit:` of the newest report with the marker, in small letters; None before the first report, or
-    when the newest report has no such line."""
+    when the newest report has no such line. A report starts with the marker (`is_report`)."""
     for comment in reversed(comments):
         body = comment.get(COMMENT_BODY) or ""
-        if (comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and marker in body:
+        if is_report(comment, author, marker):
             found = commit_of_report(body, marker)
             return found.lower() if found else None
     return None
