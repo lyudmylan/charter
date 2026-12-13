@@ -53,14 +53,22 @@ def run_block(workflow: str, step: str) -> str:
     return "\n".join(script) + "\n"
 
 
-def with_scripts(runner: Path, changed: list[str] = ()) -> Path:
+def with_scripts(runner: Path, changed: list[str] = (), close_passes: bool = False) -> Path:
     """The folder of the runner with the scripts of this version, as the step that fetches Charter leaves them, and
     the file of the changed paths. Since review-code-calls-the-script-commands (#240) the steps of the workflow
-    `review-code` that take the report out of the output of the reviewer call these scripts."""
+    `review-code` that take the report out of the output of the reviewer call these scripts, and since
+    review-intents-calls-the-script-commands the steps of the workflow `review-intents` do too. With `close_passes`,
+    the command `close` of the review script passes and changes nothing, and each other command is the one of this
+    version: a test of the rule of the marker gives a report with no answers, which `close` does not pass."""
     scripts = runner / "charter" / "charter" / "scripts"
     shutil.copytree(ROOT / "charter" / "scripts", scripts, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(ROOT / "charter" / "schema", scripts.parent / "schema")
     (runner / "changed").write_bytes("\0".join(changed).encode())
+    if close_passes:
+        (scripts / "charter_review.py").rename(scripts / "charter_review_of_this_version.py")
+        (scripts / "charter_review.py").write_text(
+            "import runpy\nimport sys\nfrom pathlib import Path\n\nif sys.argv[1:2] == ['close']:\n    sys.exit(0)\n"
+            "runpy.run_path(str(Path(__file__).with_name('charter_review_of_this_version.py')), run_name='__main__')\n")
     return runner
 
 
@@ -568,7 +576,8 @@ class ReviewerBoundary(unittest.TestCase):
         reviewer wrote before the marker, on the same line, is left out, and the report is posted. The step is the same in the template and in this
         repo, and it stands after the reviewer and before the last step. review-code-calls-the-script-commands, check 4:
         the step of the reviewer of the code runs with the scripts of this version, and its report holds the line of the
-        files not read."""
+        files not read. review-intents-calls-the-script-commands, check 4: the step of the intent reviewer runs with the
+        scripts of this version too, with a command `close` that passes, because the report holds no answers."""
         for name, marker in (("review-intents.yml", MARKER), ("review-code.yml", CODE_MARKER)):
             text, template = (WORKFLOWS / name).read_text(), (TEMPLATES / name).read_text()
             step = run_block(text, POST_STEP)
@@ -594,8 +603,7 @@ class ReviewerBoundary(unittest.TestCase):
                         gh.write_text('#!/bin/sh\necho "$@" > "$CALLS"\ncp "$5" "$POSTED"\n')
                         gh.chmod(0o755)
                         execution = folder / "execution.json"
-                        if name == "review-code.yml":
-                            with_scripts(folder / "temp")
+                        with_scripts(folder / "temp", close_passes=name == "review-intents.yml")
                         if record is not None:
                             execution.write_text(record)
                         # reviewer-reads-each-file: the step of the reviewer of the code reads the record of the

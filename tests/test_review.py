@@ -319,8 +319,9 @@ class TheWorkflow(Repo):
 
     def test_the_step_posts_a_report_with_the_severity_of_code(self):
         """closed-list, check 8: the step that posts the report closes it first. The severity line is the one of
-        code; a report that is not complete is not posted; with a version of Charter that has no such script,
-        the report is posted as the reviewer wrote it. The step is the same in the template and in this repo."""
+        code; a report that is not complete is not posted. The step is the same in the template and in this repo.
+        review-intents-calls-the-script-commands, check 4: with a version of Charter that has no such script, the
+        step posts nothing and says so; before that change it posted the report as the reviewer wrote it."""
         self.write(INTENT, INTENT_TEXT)
         self.commit("the change")
         step = run_block(self.files["this workflow"], POST_STEP)
@@ -336,7 +337,8 @@ class TheWorkflow(Repo):
         self.assertIn("intents/part.md: no answer to Q6", out)
         self.assertIn("no report to post", out)
         code, out, posted = self.run_step(step, text, with_script=False)
-        self.assertEqual((code, posted.rstrip("\n")), (0, text.rstrip("\n")), out)
+        self.assertEqual((code, posted), (0, None), out)
+        self.assertIn("the command round of Charter gave no answer, or it has no option --reviewer: no report to post", out.splitlines())
 
     def test_code_answers_before_the_reviewer_and_runs_no_code_of_the_change(self):
         """closed-list, check 8: the step before the reviewer writes the answers of code into the folder that the
