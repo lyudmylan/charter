@@ -113,7 +113,7 @@ class Temp(unittest.TestCase):
     the fake tools."""
 
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
+        self.dir = Path(tempfile.mkdtemp()).resolve()  # the program prints resolved paths; on macOS TMPDIR is a link
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         self.clone, self.folder, self.home = self.dir / "clone", self.dir / "person", self.dir / "home"
         self.origin, self.fake, self.state = self.dir / "origin.git", self.dir / "fake", self.dir / "state"
@@ -351,11 +351,10 @@ class Dropped(Temp):
         records = self.records()
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["answers"], [DROPPED])
-        # An answer with no changed path: an empty commit, and the reviewer reads that new head commit.
-        new = self.origin_head()
-        self.assertNotEqual(new, self.head)
-        self.assertEqual(self.git("diff", "--name-only", self.head, new, cwd=self.origin), "")
-        self.assertIn(f"-issue-7-{new}.md", self.reports()[1].name)
+        # An answer with no changed path makes no commit (work-item-246): the reviewer reads the same head commit again.
+        self.assertEqual(self.origin_head(), self.head)
+        self.assertIsNone(records[0]["commit"])
+        self.assertIn(f"-issue-7-{self.head}.md", self.reports()[1].name)
         first, second = self.state / "review-0", self.state / "review-1"
         self.assertFalse((first / "answers.md").exists())
         self.assertEqual((second / "answers.md").read_text(),
@@ -434,7 +433,7 @@ class Container(Temp):
         self.assertIn(ISSUE_BODY, data)
         self.assertIn(f"Issue #7: {TITLE}", data)
         message = self.git("log", "-1", "--format=%B", self.origin_head(), cwd=self.origin)
-        self.assertEqual(message.strip(), TITLE)
+        self.assertEqual(message.strip(), f"Answer round 1 of the review: {TITLE}")
         self.assertNotIn("charter", message.lower())
         self.assertNotIn("Generated with", message)
         self.assertNotIn("Co-Authored-By", message)

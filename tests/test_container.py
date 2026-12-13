@@ -38,7 +38,7 @@ class Temp(unittest.TestCase):
     """A git clone with one commit, the folder of a person beside it, and a home folder of its own."""
 
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
+        self.dir = Path(tempfile.mkdtemp()).resolve()  # the program prints resolved paths; on macOS TMPDIR is a link
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         self.clone, self.folder, self.home = self.dir / "clone", self.dir / "person", self.dir / "home"
         self.clone.mkdir()

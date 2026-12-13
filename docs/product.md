@@ -53,7 +53,8 @@ reaches only the hosts of the contract of the person. On the computer of a perso
 could otherwise reach the files, the logins, and the other repos of that person, so the container is the boundary
 of a local run: the folder of the person, its home folder, and its logins stay outside, and the token of Claude
 comes from the environment of the person by its name only. DNS stays open, so a process in the container can
-still send data out in the names of its queries.
+still send data out in the names of its queries. The local run works on a Linux computer with a rootful Docker
+Engine and on macOS with Docker Desktop; rootless Docker and Podman are not covered.
 A person starts a local run on a ready issue with one command, and the run ends as a change request under the login
 of the person, with the record of the run in the folder of the person. The text of the issue serves as the intent:
 its goal, its acceptance checks, and what is out of scope; the run writes no intent and no plan into the repo. The
@@ -63,7 +64,8 @@ acceptance checks of the agent and of the reviewer of the code. The
 program, not the agent, runs the check commands of the repo in the container, checks the changed paths against the
 boundary of the contract of the person, pushes the branch, and opens the change request, in the form of that
 contract, with no text of Charter and no attribution; a line of the summary of the agent that holds such text, the
-word charter, or a link that closes an issue is dropped from the change request.
+word charter, or a link that closes an issue is dropped from the change request. The summary says what the change
+does and why; a line on the work of the agent, such as "Nothing is committed.", is dropped too.
 Also, a run checks its own change for private material before it publishes it, with the patterns of the verdict:
 the added lines, the commit messages, the title, and the text of the change request. The check runs outside the
 agent and tells the agent only the place and the field of each hit, never the pattern or the value, and
@@ -75,11 +77,15 @@ the code host the account of the workflow posts each report, and the verdict cou
 in a local run the login of the person does each write, so the author of a comment proves nothing. The reviewer
 reads the clone and the diff files read only and writes no file: the program takes its report out of its final
 answer and writes it outside each container of a developer, so the agent of a run cannot reach it, and the author
-of a change still does not write its review. The text of the issue serves as the intent of the review.
+of a change still does not write its review. The text of the issue serves as the intent of the review. Each review
+writes a record of its own in the folder of the person, with the head commit and the cost of the reviewer; the
+record of the run holds the cost of the agent that wrote the code.
 A local run answers the findings of the reviewer of the code up to the limit of rounds of the contract of the person,
 with the decision of the code host, and at the limit a person decides. After each report, the program decides
 whether an answer starts: a finding at the threshold or above starts one, in a fresh container, with the report as
-data; the program checks the answer, pushes its commit, and the reviewer reads the new head commit. A dropped finding
+data; the program checks the answer, pushes its commit, and the reviewer reads the new head commit. The commit of an
+answer has a message of its own, with its round and the title of the issue. An answer with no change makes no
+commit: the reviewer reads the same head commit again, with the reasons of the dropped findings. A dropped finding
 has its reason in the record of the answer in the folder of the person, and the reviewer judges that reason. The
 small points get one answer after the loop closes: corrected, or dropped with a reason. At the limit, and when an
 answer gives a finding to a person, the program stops and prints one line for the person. The program writes

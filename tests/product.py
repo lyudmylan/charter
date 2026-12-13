@@ -853,10 +853,14 @@ if any(a.endswith(",target=/review,readonly") for a in args):
     report = ("The review is done.\n<!-- charter-code-review -->\nCommit: " + head +
               "\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | src/app.py:1 | The greeting has no test. | "
               + severity + " |\n\nFiles not read: none\n\nHighest open severity: " + severity)
-    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": report}))
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": report,
+                      "num_turns": 5, "duration_ms": 20000, "total_cost_usd": 0.08}))
 elif "--check" not in args:
     with open(os.path.join(source, "src", "app.py"), "w") as app:
         app.write('print("hello from the sample product")\n')
+        if os.environ.get("FAKE_ANSWERS"):
+            # Each answer changes a path: an answer with no change makes no commit.
+            app.write("# answer %d\n" % len(open(os.environ["FAKE_LOG"]).read().splitlines()))
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
                       "result": "The app greets.\n" + os.environ.get("FAKE_ANSWERS", ""),
                       "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}))
@@ -915,7 +919,8 @@ def local_run(work: Path) -> bool:
 def review_of_a_local_run(work: Path) -> bool:
     """The scenario "the review of a local run": with the clone, the bare origin, and the folder of the scenario "a local
     run", a fake `gh` and a fake `docker` on the path, `charter-local --review --issue` writes a report in `reviews/` of
-    the folder that names the head commit, calls no `gh pr comment`, and leaves the clone with no change."""
+    the folder that names the head commit and a record of the kind `review` in `records/` with the cost of the reviewer,
+    calls no `gh pr comment`, and leaves the clone with no change."""
     clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
     head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True, text=True).stdout.strip()
     log = work / "review.log"
@@ -933,6 +938,12 @@ def review_of_a_local_run(work: Path) -> bool:
     if not step("the review of a local run, the report names the head commit", report, 0,
                 f"<!-- charter-code-review -->\nCommit: {head}\n", "Files not read: none"):
         return False
+    records = sorted((folder / "records").glob("*-issue-7-review.json"))
+    record = subprocess.CompletedProcess([], 0 if len(records) == 1 else 1,
+                                         records[0].read_text() if records else "", "")
+    if not step("the review of a local run, the record", record, 0, '"kind": "review"', f'"commit": "{head}"',
+                '"cost_usd": 0.08', '"outcome": "reviewed"'):
+        return False
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     written = [c for c in calls if c[:3] == ["gh", "pr", "comment"] or (c[:2] == ["gh", "api"] and c[2:3] != ["user"])]
     containers = [c for c in calls if c[:1] == ["docker"]]
@@ -949,7 +960,8 @@ def review_of_a_local_run(work: Path) -> bool:
 def answers_of_a_local_run(work: Path) -> bool:
     """The scenario "the answers of a local run": with the clone, the bare origin, and the folder of the scenario "a
     local run", a fake `gh` and a fake `docker` on the path, and a fake reviewer that stays open at `high`,
-    `charter-local --answer --issue` pushes the commits of the answers to the origin up to the limit of rounds of the
+    `charter-local --answer --issue` pushes the commits of the answers, each with a message of its own and not the
+    message of the first commit, to the origin up to the limit of rounds of the
     contract of the person, 3, writes a report in `reviews/` for each head commit and a record for each answer, prints
     the line for the person, exits with code 3, and leaves the clone with no change."""
     clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
@@ -971,6 +983,14 @@ def answers_of_a_local_run(work: Path) -> bool:
     pushed = commits.stdout.split()
     shown = subprocess.CompletedProcess([], 0 if len(pushed) == 2 else 1, commits.stdout, commits.stderr)
     if not step("the answers of a local run, two commits pushed to the origin", shown, 0):
+        return False
+    first = subprocess.run(["git", "-C", str(origin), "log", "-1", "--format=%s", head], capture_output=True,
+                           text=True).stdout.strip()
+    messages = [subprocess.run(["git", "-C", str(origin), "log", "-1", "--format=%s", commit], capture_output=True,
+                               text=True).stdout.strip() for commit in pushed]
+    shown = subprocess.CompletedProcess([], 0 if first and first not in messages else 1, "\n".join(messages), "")
+    if not step("the answers of a local run, the message of each answer", shown, 0, "Answer round 1 of the review: ",
+                "Answer round 2 of the review: "):
         return False
     reports = sorted((folder / "reviews").glob("*-issue-7-*.md"))
     named = sorted(path.name.rsplit("-", 1)[1][:-3] for path in reports)

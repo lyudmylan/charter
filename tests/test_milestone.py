@@ -505,9 +505,9 @@ class Texts(unittest.TestCase):
             # model-of-each-role the row E30, person-points-stop-the-factory the row E31, and
             # move-of-charter-needs-no-intent the row E32, private-material-in-each-change the row E33,
             # review-code-calls-the-script-commands the row E34, review-intents-calls-the-script-commands the row E35,
-            # and work-item-253 the row E36.
+            # work-item-253 the row E36, and work-item-246 the row E37.
             later = [row for row in rows if row.startswith("| ")]
-            self.assertIn(found[0], later[-22:], "the new row is the last of its group, or before E16 to E36")
+            self.assertIn(found[0], later[-23:], "the new row is the last of its group, or before E16 to E37")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())

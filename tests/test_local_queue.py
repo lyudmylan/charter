@@ -104,7 +104,7 @@ class Temp(unittest.TestCase):
     """The folder of a person with a contract file, a clone folder, the fake step, and the fake tools on the path."""
 
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
+        self.dir = Path(tempfile.mkdtemp()).resolve()  # the program prints resolved paths; on macOS TMPDIR is a link
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         self.folder, self.clone, self.fake = self.dir / "person", self.dir / "clone", self.dir / "fake"
         for path in (self.folder, self.clone, self.fake):

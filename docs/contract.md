@@ -1606,7 +1606,10 @@ names of its queries, and the list does not close that way; the clone is mounted
 `.git/hooks` and `.git/config` of the clone, which git runs on the computer of the person at its next use there;
 a local run, `charter-local`, closes that way with a second mount of `.git`, read only.
 The run needs a rootful engine: with rootless Docker or Podman the clone belongs to uid 0 in the container, the
-agent then runs as `agent`, which maps to a sub-uid of the person, and cannot write the clone.
+agent then runs as `agent`, which maps to a sub-uid of the person, and cannot write the clone. The local run works on
+a Linux computer with a rootful Docker Engine and on macOS with Docker Desktop, where the manual checks of 2026-12-10
+ran (version 0.3.75); the manual checks of the intents of the local run say "on a Linux computer", and an intent stays
+as it was approved.
 
 The token of Claude comes from the environment of the person: each of `ANTHROPIC_API_KEY` and
 `CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`), so its value is in no argument, no
@@ -1646,7 +1649,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
 3. The brief: a fixed text that names each file of `instructions.read`, the check commands, and the three headings
    of the contract, and says that the acceptance checks are the part of the issue under the heading of the checks,
    to the next heading line of the same or a higher level, or to the end of the text; it tells the agent to
-   change only the clone, to commit nothing, and to end with a summary of the change, then the text of the issue
+   change only the clone, to commit nothing, and to end with a summary of only what the change does and why, with
+   no sentence on the work of the agent: its steps, the rules of the brief, or what it did not commit, push, or
+   open (version 0.3.75); then the text of the issue
    and its part under the heading of the checks, as the program reads it, under the line that marks them as data. The text of the issue serves as the intent; the brief names no file of
    Charter, holds no word `Charter`, and asks for no intent file and no plan file.
 4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
@@ -1692,7 +1697,13 @@ it removes each line of the summary that names a tool as the author, such as `Co
 as `charter_run.py text` does. It also removes each line of the summary that holds the word `charter` in any case
 (also in a line of the repo's own words, such as "the royal charter"), a comment marker `<!--`, or a closing keyword
 (`close`, `fix`, `resolve` and their forms) followed by an issue number, `#N`, `owner/repo#N`, `GH-N`, or the address
-of an issue: the form of `[request]` alone gives such text. Such a line is lost from the summary.
+of an issue: the form of `[request]` alone gives such text. It also removes each line in which a word `nothing`,
+`not`, or `never` stands at most three words before a word `committed` or `pushed`, in any case, such as "Nothing is
+committed." or "The change is not pushed.": a sentence on the work of the agent, not on the change, since the program
+commits and pushes (version 0.3.75); a line such as "The hook no longer runs on push." stays. The brief of a
+correction of private material asks for the same summary. Such a line is lost from the summary, also a line on the
+change itself, such as "The cache is not committed to the repo.", with no notice: the pattern reads the words, not
+whose work the line is about.
 
 The record of the run: one JSON file in `records/` of the folder of the person for each run that passes the start,
 also for one that fails, with `issue`, `branch`, `outcome` (`published`, `not ready`, `no change`, `failed check`,
@@ -1752,10 +1763,19 @@ The program, not the agent, does each step, in this order, and stops at the firs
    severity is not complete.
 7. The report of the round is one file in `reviews/` of the folder of the person, `<stamp>-issue-<N>-<commit>.md`,
    with the line `Commit: <head commit>`. The program prints its path and its line of the highest open severity.
+8. The record of the review (version 0.3.75): one JSON file in `records/` of the folder of the person,
+   `<stamp>-issue-<N>-review.json`, for each review, also the review that `--answer` runs and a review that ends
+   with no complete report: `issue`, `branch`, `kind` (`review`), `commit` (the head commit that it reviewed),
+   `outcome` (`reviewed`, or `failed agent` for a review with no complete report; `failed step` when a git step of
+   the review folder fails), `reason`, `turns`, `duration_seconds`, and `cost_usd` (the sums over the first and the
+   second read, from the results of `claude`; `null` when no read reports it), `report` (the path of the report, or
+   `null`), and `started`. The record of the run holds the cost of the agent that wrote the code; this record holds
+   the cost of the reviewer. The fact `run` of the verdict reads only a record with no kind, and the records of the
+   answers only the kinds of an answer, so neither reads it. Nothing of it goes into the clone or the change request.
 
 It calls no `gh pr comment` and no other command that writes to the code host, and it writes nothing into the clone.
-The exit code: 0 a complete report is written; 1 refused, or no complete report, with the cause named and no file
-written; 2 cannot run (no `gh`, no `docker`), with the tool named. A run of `charter-local` without `--review` does
+The exit code: 0 a complete report is written; 1 refused, or no complete report, with the cause named and no report
+written (the record of step 8 is written); 2 cannot run (no `gh`, no `docker`), with the tool named. A run of `charter-local` without `--review` does
 as before. The workflow `review-code` calls the same commands since the version 0.3.70.
 
 When the records of the answers of the issue that ended in a push, in `records/`, hold a line `Dropped finding:`, the review folder holds
@@ -1800,13 +1820,17 @@ The program, not the agent, does each step, and stops at the first step that fai
    decided one time, `Corrected:` or `Dropped finding:`; no point moves to an issue.
 5. Each command of `checks.quality` in a fresh container with no token of Claude, the gate `boundary` on the changed
    paths of the answer, and no changed file of `instructions.read`. Then one commit of the program by the git identity
-   of the person, with the form `commit` of `[request]`; an answer with no changed path gives an empty commit, so the
-   reviewer reads a new head commit. Then `git push` of the commit to `run/<N>` of `origin`, with no force and no
-   hook. The local branch `run/<N>` moves to the new commit when that is a fast forward; else it stays, and the
-   program says so.
-6. The review of the new head commit, as in step 2, and the next decision. The loop ends at the first decision that
-   starts no answer, with one line for the person: the reason, the address of the change request, and the path of
-   the newest report.
+   of the person, with a message of its own (version 0.3.75): `Answer round <round> of the review: <title of the
+   issue>`, or `Answer the small points of the review: <title of the issue>`, with the title on one line; the form
+   `commit` of `[request]` gives the message of the first commit only. Then `git push` of the commit to `run/<N>` of
+   `origin`, with no force and no hook. The local branch `run/<N>` moves to the new commit when that is a fast
+   forward; else it stays, and the program says so. An answer with no changed path makes no commit and pushes
+   nothing: its record has `outcome: answered` and `commit: null`, and the head commit stays.
+6. The review of the new head commit, as in step 2, and the next decision; after an answer with no changed path, the
+   review of the same head commit once more, so the reviewer reads the dropped findings of the answer in
+   `answers.md`. The loop ends at the first decision that starts no answer, with one line for the person: the
+   reason, the address of the change request, and the path of the newest report. When that decision is that an
+   answer handled the head commit already (`answer_done` of `charter_gate.py`), a person decides: the exit code 3.
 
 A failed answer (failed agent, failed check, failed gate) pushes nothing: the changes of the agent stay as one commit
 on a new local branch `run/<N>-answer-<stamp>`, and `run/<N>` does not change. The clone goes back to the branch
@@ -1815,7 +1839,8 @@ and calls no other command that writes to the code host.
 
 The record of each answer is one JSON file in `records/` of the folder of the person,
 `<stamp>-issue-<N>-answer.json`, also for a failed answer: `issue`, `branch`, `kind` (`answer` or `small points`),
-`round`, `answered` (the commit that it answered), `commit` (the new commit), `outcome` (`answered`, `failed agent`,
+`round`, `answered` (the commit that it answered), `commit` (the new commit, or `null` for an answer with no changed
+path), `outcome` (`answered`, `failed agent`,
 `failed check`, `failed gate`, or `failed step`), `reason`, `answers` (the lines of the answers of the final text of
 the agent), for the small points `corrected` and `dropped` (the counts), `turns`, `duration_seconds`, `cost_usd`,
 `url`, and `started`. Nothing of the record goes into the clone or the change request.
@@ -1823,7 +1848,8 @@ the agent), for the small points `corrected` and `dropped` (the counts), `turns`
 The exit code: 0 the loops closed (no open finding at the threshold or above, and no answer on the small points left
 to run); 1 refused or a failed step; 2 cannot run (no `gh`, no `docker`); 3 a person decides: the limit of rounds, a
 line `For a person:` of the newest answer, changed files that the report did not read, a contract with no limit of
-rounds, or a contract whose `run.answer_start` is not `factory`. The line for the person names the cause. The template
+rounds, a contract whose `run.answer_start` is not `factory`, or an open report of a head commit that an answer with
+no changed path handled already. The line for the person names the cause. The template
 of the contract of a person writes `[run] answer_start = "factory"`, `[limits] review_loop = 3`, and
 `[review] threshold = "medium"`.
 
