@@ -242,6 +242,48 @@ none of this text: its field `gates` holds the lines of the gate, which name pla
 The verdict of a repo runs with the scripts of the version that the contract of its main branch names. So the gate
 takes effect in a repo with the first change request after its move to 0.3.61.
 
+### Private material before a run publishes
+
+A run checks its own change with the same rules before it publishes it (version 0.3.74), so the agent can still
+correct a hit:
+
+```
+python3 charter/scripts/charter_run.py private --contract FILE --root DIR --base COMMIT [--request FILE] [--title TEXT]
+                                              [--source PATH] [--cache-dir DIR]
+```
+
+The command `charter_run.py private` reads the effective contract with its organization source, as the command
+`boundary` of `charter_check.py` does, and builds the fact `added_text` from the local state, in the form that the
+collector writes: each added line of each changed file of `<base>..HEAD` with its line number in the new file (a
+renamed file is found as the code host finds it; a deleted file, a binary file, and an empty file add no line), the
+message of each commit of `<base>..HEAD`, the oldest first, the title of `--title`, and the text of the change
+request in the file of `--request`. It gives the fact to the function of the gate `private`, so the patterns, the
+fields, the signs of a search, and the name of the repo that is left out are the same as in the verdict. It prints
+one line for each hit, with the place and the field and never the value, and one line with the count:
+
+```
+hit: src/app.py:12: matches a pattern of text.private_material_patterns
+hit: the message of the commit 1a2b3c4: matches a pattern of text.session_link_patterns
+2 hits of private material: remove or replace the text at each place
+```
+
+Exit codes: 0 no hit, or a contract with no text pattern, with one line that says that it checked nothing; 1 at
+least one hit; 2 cannot run, such as a contract that fails its checks or a base that is no commit.
+
+The option `--private FILE` of `charter_run.py brief` takes the output of the command `private` and writes the brief
+of a correction for the developer: each hit by its place and field; that the patterns of the organization are not on
+this machine; that the agent removes or replaces the named text and changes nothing else; and that the title of the
+change request and the message of the commit come from the title of the issue, so the agent cannot change them. The
+text of the issue stays data under the line that marks it. `--private` takes no `--reports` and no `--role planner`,
+and a file with no hit line cannot run.
+
+The local run does the check before its push, see "The local run". The run on the code host needs a step of the
+workflow `run`, which a run of an agent does not change; a person adds it in a work item of its own: after the step
+"Check the result against the boundary", with the source of the organization fetched, run `charter_run.py private`
+on the commit of the result with `out/agent/change-request.md` and the title of the issue; on the exit code 1, run
+the agent once more with the brief of `brief --private`, take its result as a new commit, and check again. A hit that
+stays publishes as today, and the verdict gives the merge to a person.
+
 Three rules of the gates:
 
 - **Path patterns.** `*` and `?` stay inside one path segment. `**` crosses segments. `src/*` matches
@@ -1619,7 +1661,17 @@ The program, not the agent, does each step, in this order, and stops at the firs
    not run on the computer of the person. A failed command gives "failed check".
 6. The gate `boundary` of `charter_gate.py`, with the contract of the person, on each added, changed, or deleted path
    of the branch against the base commit; a changed file of `instructions.read` fails too: "failed gate". No changed
-   path gives "no change".
+   path gives "no change". Then the check of private material (version 0.3.74), with the function of the gate
+   `private` and the contract of the person, as `charter_run.py private` does it: the commits of `run/<N>` against
+   the base commit, the filled title, the filled text, and the commit message of the form. A contract with no text
+   pattern checks nothing. On a hit the program prints one line for each hit, `local run: private material: <place>:
+   matches a pattern of <field>`, and the agent works once more in a fresh container of the same form, on the same
+   branch, with a brief that names each hit by its place and field and never the value: remove or replace the named
+   text, change nothing else, and end with the whole summary again. Its change becomes one more commit, the texts
+   are filled again from the result of that turn, steps 5 and 6 run again, and the change is checked again. A
+   failed second turn gives "failed agent". A hit that stays does not stop the run: the program prints it, `local
+   run: private material stays, ...`, publishes as today, and the verdict gives the merge to a person. The first
+   commit stays in the history of the branch: the correction is one more commit.
 7. `git push origin run/<N>`, with no force.
 8. `gh pr create --base <main branch> --head run/<N>`, with the title and the text of `[request]`.
 
@@ -1644,7 +1696,11 @@ The record of the run: one JSON file in `records/` of the folder of the person f
 also for one that fails, with `issue`, `branch`, `outcome` (`published`, `not ready`, `no change`, `failed check`,
 `failed gate`, `failed agent`, or `failed step`), `reason`, `turns`, `duration_seconds` and `cost_usd` (from the
 result of the agent, `null` when there is none), `commit`, `url` (the address of the change request), and `started`.
-Nothing of the record goes into the clone or the change request.
+With a turn of a correction, `turns`, `duration_seconds`, and `cost_usd` are the sums over both turns. When the
+contract of the person holds a text pattern and the check of private material ran, the record also holds
+`private_hits_before`, the count of the hits of the first check, and `private_hits_after`, the count after the
+correction, or `null` when no correction ran; it holds no value. Nothing of the record goes into the clone or the
+change request.
 
 ### The review of a local run
 
