@@ -1212,6 +1212,9 @@ line that a person changed apart reach this case. The commands (version 0.3.65):
   empty file for `none` and for a report that is not complete; it prints whether a second read starts.
 - `round --first <file> --second <file> --out <file>`: the file of the second read when its text holds the marker,
   else the one of the first read; with neither, no file and the exit code 1.
+- `extract` and `round` take `--reviewer intent` (version 0.3.71): the marker is then the one of the intent reviewer,
+  `<!-- charter-intent-review -->`, and the messages of `round` name a try in place of a read. With no option, or
+  with `--reviewer code`, they do as before; the review of a local run calls them with no option.
 - `code --commit <sha>`: a report with no line `Commit: <sha>` directly under its first marker line is not complete,
   the exit code 1, and the message names the commit. Without `--commit`, `code` does as before.
 
