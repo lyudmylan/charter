@@ -92,7 +92,10 @@ rule.
     `tests/test_run_checks_private_material.py::Run.test_a_title_that_cannot_be_read_stops_the_run` (check 7 of the
     intent of the work item #263), goes, and its constant of the line goes with it. Check 7 of that intent loses the
     test line and the sentence of the case, and gets one sentence that says that the case no longer exists, because
-    the test of the intents asks that each named test exists. Its other half, a check that
+    the test of the intents asks that each named test exists. The same intent corrects each other sentence that this
+    change makes false: the probe of step 1, the title in step 3, the text that the check reads, the case of a failed
+    read of the title, the out of scope line on the choice of the text, the secrets in check 1, the read of the title
+    in check 3, and a Charter with no option `--result` in check 9, which names the test of this file. Its other half, a check that
     cannot run, stays in `Run.test_a_check_that_cannot_run_stops_the_run`. The new tests run the two steps with a
     `gh` that fails on each call and show that the steps pass and call it never.
   - Case 7, the steps of `run`. A fetched Charter of the version 0.3.77: it checked with the options of that version;
