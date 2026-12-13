@@ -263,6 +263,14 @@ def steps(repo: Path, work: Path) -> bool:
     if not step("the model of the developer, the workflow of a new repo", file(repo / ".github/workflows/run.yml"), 0,
                 'claude -p ${MODEL:+--model "$MODEL"} --settings', "--role developer --contract charter.toml"):
         return False
+    # Private material before a run on the code host publishes: the workflow `run` that the setup step wrote checks
+    # the result after the gate, and on a hit runs the agent of a correction and checks its result again.
+    if not step("private material before a run on the code host publishes, the workflow of a new repo",
+                file(repo / ".github/workflows/run.yml"), 0,
+                "      - name: Check the result for private material\n", '/charter_run.py" private --contract',
+                "      - name: Run the agent for the correction\n",
+                "      - name: Take and check the result of the correction\n"):
+        return False
     # The second try of the reviewer of intents: the workflow that the setup step wrote holds the step that reads
     # the first report, and the second run of the reviewer that starts only when that step says so.
     if not step("second try of the reviewer of intents, the workflow of a new repo", file(repo / ".github/workflows/review-intents.yml"), 0,

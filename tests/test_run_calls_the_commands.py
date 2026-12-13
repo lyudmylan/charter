@@ -27,10 +27,11 @@ import charter_check as cc  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_review as rv  # noqa: E402
 import charter_run as cr  # noqa: E402
-from test_run import (AGENT_STEP, AGAIN_STEP, ANSWER_PUBLISH_STEP, BRANCH_STEP, BRIEF_STEP, DECIDE_STEP,  # noqa: E402
-                      FETCH_STEP, FIND_STEP, FORM_STEP, GATE_STEP, INSTALL_STEP, MOVE_STEP, NO_NUMBER_STEP,
-                      OUTCOME_STEP, OWN_STEP, PLANNED_STEP, PLANNER_BRIEF_STEP, PLANNER_STEP, PUBLISH_STEP, READY_STEP,
-                      RECORD, RESULT_STEP, SETTINGS_STEP, TEMPLATES, WORKFLOWS, calls, fake, run_step, steps_of)
+from test_run import (AGENT_STEP, AGAIN_STEP, ANSWER_PUBLISH_STEP, BRANCH_STEP, BRIEF_STEP, CORRECTED_STEP,  # noqa: E402
+                      CORRECTION_STEP, DECIDE_STEP, FETCH_STEP, FIND_STEP, FORM_STEP, GATE_STEP, INSTALL_STEP, MOVE_STEP,
+                      NO_NUMBER_STEP, ORG, OUTCOME_STEP, OWN_STEP, PLANNED_STEP, PLANNER_BRIEF_STEP, PLANNER_STEP,
+                      PRIVATE_STEP, PUBLISH_STEP, READY_STEP, RECORD, REPO, RESULT_STEP, SETTINGS_STEP, TEMPLATES,
+                      WORKFLOWS, calls, fake, run_step, steps_of)
 from test_workflows import run_block, step_text  # noqa: E402
 
 FILES = {"this workflow": (WORKFLOWS / "run.yml").read_text(),
@@ -47,6 +48,10 @@ COMMANDS = {
     BRIEF_STEP: {("charter_run.py", "brief")},
     RESULT_STEP: {("charter_run.py", "result"), ("charter_run.py", "join")},
     GATE_STEP: {("charter_check.py", "source"), ("charter_gate.py", "boundary")},
+    # a-run-on-the-code-host-checks-private-material: the check of private material and the result of a correction.
+    PRIVATE_STEP: {("charter_check.py", "source"), ("charter_run.py", "private"), ("charter_run.py", "brief")},
+    CORRECTED_STEP: {("charter_run.py", "result"), ("charter_check.py", "source"), ("charter_gate.py", "boundary"),
+                     ("charter_run.py", "private")},
     PUBLISH_STEP: {("charter_run.py", "text"), ("charter_run.py", "record")},
     ANSWER_PUBLISH_STEP: {("charter_run.py", "body"), ("charter_run.py", "record")},
     MOVE_STEP: {("charter_run.py", "moved"), ("charter_milestone.py", "small")},
@@ -57,7 +62,7 @@ COMMANDS = {
 # The steps whose shell holds no logic of the factory: the fetch of Charter, the sandbox, the copy of .git, the
 # start of an agent, and the job that says that a start names no number.
 NO_COMMAND = {OWN_STEP, FETCH_STEP, OWN_STEP + FOR_THE_DECISION, FETCH_STEP + FOR_THE_DECISION, INSTALL_STEP,
-              BRANCH_STEP, PLANNER_STEP, AGAIN_STEP, AGENT_STEP, NO_NUMBER_STEP}
+              BRANCH_STEP, PLANNER_STEP, AGAIN_STEP, AGENT_STEP, CORRECTION_STEP, NO_NUMBER_STEP}
 CALL = re.compile(r'python3 "\$CHARTER_SCRIPTS/(charter_\w+\.py)" (\w+)')
 # The forms that the scripts write. No step writes them itself, apart from the copy of the outcome.
 FORMS = ("<!-- charter", "Run:", "Closes #", "Done:", "Dropped finding:", "Small points:", "Intent:", "Models:")
@@ -195,6 +200,11 @@ SHARED = {
     "the model of an agent role": (
         cg, {"effective": "{e}", "model_of": REACHED}, ("review-code.yml", "review-intents.yml", "run.yml"),
         ["model", "--role", "code_reviewer", "--contract", "{k}"], ("FIELD_MODEL", "DEFAULT_MODELS")),
+    # a-run-on-the-code-host-checks-private-material: the workflow `run` calls the command since that work item.
+    "the check of private material": (
+        cr, {"local_added_text": {}, "private_check": REACHED}, ("run.yml",),
+        ["private", "--contract", str(REPO), "--source", str(ORG), "--root", ".", "--base", "main"],
+        ("PRIVATE_HIT", "private_lines")),
 }
 # The literals of the rules of the shared steps: the local run holds none of them as a text of its own.
 RULE_TEXTS = (rv.CODE_MARKER, rv.INTENT_MARKER, cc.FIELD_NO_WRITE, cg.FIELD_MODEL.split("{")[0],
@@ -256,7 +266,8 @@ class LocalRun(Temp):
         return stand_ins
 
     def test_the_local_run_and_the_workflows_call_one_function_for_each_shared_step(self):
-        """run-calls-the-script-commands, check 6."""
+        """run-calls-the-script-commands, check 6. a-run-on-the-code-host-checks-private-material, check 12: the check
+        of private material is one of the shared steps."""
         aliases, called, used, defined, texts = local_code()
         for step, (module, functions, workflows, argv, internals) in SHARED.items():
             with self.subTest(step=step):
@@ -280,16 +291,6 @@ class LocalRun(Temp):
         for text in texts:
             for rule in RULE_TEXTS:
                 self.assertNotIn(rule, text)
-
-    def test_the_check_of_private_material_is_not_shared_yet(self):
-        """run-calls-the-script-commands, check 6: the local run calls the function, and no workflow calls the
-        command yet."""
-        _, called, _, defined, _ = local_code()
-        self.assertIn(("charter_run", "private_check"), called)
-        self.assertNotIn("private_check", defined)
-        for workflow, texts in ALL_WORKFLOWS.items():
-            for text in texts:
-                self.assertFalse(calls_command(text, "charter_run", "private"), workflow)
 
 
 def one_line(text: str) -> str:

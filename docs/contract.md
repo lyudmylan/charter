@@ -278,12 +278,32 @@ change request and the message of the commit come from the title of the issue, s
 text of the issue stays data under the line that marks it. `--private` takes no `--reports` and no `--role planner`,
 and a file with no hit line cannot run.
 
-The local run does the check before its push, see "The local run". The run on the code host needs a step of the
-workflow `run`, which a run of an agent does not change; a person adds it in a work item of its own: after the step
-"Check the result against the boundary", with the source of the organization fetched, run `charter_run.py private`
-on the commit of the result with `out/agent/change-request.md` and the title of the issue; on the exit code 1, run
-the agent once more with the brief of `brief --private`, fold its result into the commit of the result, and check again. A hit that
-stays publishes as today, and the verdict gives the merge to a person.
+The local run does the check before its push, see "The local run". The run on the code host does it in three steps
+of the workflow `run` (version 0.3.77), after the step "Check the result against the boundary", for a first run and
+for an answer:
+
+- "Check the result for private material" runs `charter_run.py private` on the commit of the result, with the
+  contract that was copied before the agent and the source that the step of the gate fetched. A first run checks
+  `out/agent/change-request.md` and the title of the issue; an answer checks `out/agent/answers.md`, whose lines go
+  into the text of the change request and into the comment of the outcome, and no title. A file that is missing or a
+  link is not passed. The step removes the clone of the source when it ends, on each path, so the agent of a
+  correction never reads a pattern. On a hit it writes the brief of `brief --private`, moves the branch of the run
+  back to its base with `git reset --soft`, so the changes of the first turn stay in the folder and no commit holds
+  them, copies `.git` for the next `result`, and copies `out/agent` back to `.charter-run/`, so the agent finds its
+  text of the change request and its answers.
+- "Run the agent for the correction" is the step "Run the agent" with the brief of the correction: the same
+  sandbox, settings, limit of turns, and model of the developer, and a time limit of 30 minutes.
+- "Take and check the result of the correction" runs `result` again: the one commit of the run on its base, with the
+  title of the issue or the round of the answer as its message. The commit of the first turn is on no branch and is
+  never pushed. Then the gate of the boundary runs again with the source fetched again, and `private` runs again.
+
+A hit that stays publishes, the step says so in one line, and the verdict gives the merge to a person. A hit in the
+answers can stay: the brief of a correction names the text of the change request, not the answers. A check that
+cannot run (exit code 2), a failed correction turn, and a correction that changes a closed path stop the run with
+the reason, and nothing is published. A fetched Charter with no command `private`, a version before 0.3.74, prints
+one line and publishes with no check; the verdict checks the text. The block of the run and the comment of the
+outcome count the turns, the duration, and the cost of the correction turn; the counts of the hits are in the log of
+the job.
 
 Three rules of the gates:
 
@@ -425,7 +445,9 @@ The steps, in this order:
    The script commits what the agent left and lists the changed paths with a NUL character between them.
    An agent that ended in an error or wrote a reason, or a branch with no change, ends the run as blocked.
 9. `charter-gate boundary` on that list, with the contract of the main branch. The step fetches the
-   organization source again, with its token.
+   organization source again, with its token. Then the check of private material, and on a hit one correction turn
+   of the agent and the steps 8 and 9 again, as the section "Private material before a run publishes" says
+   (version 0.3.77).
 10. The publishing, only when the two steps before passed: a script pushes the branch `run/<number>` with
     no hook and opens the change request, with `Closes #<number>` as its first line. `text` writes that
     line and then the text of the agent, without a line of it that only links the same issue and without a

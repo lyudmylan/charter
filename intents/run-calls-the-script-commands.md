@@ -36,8 +36,8 @@ factory and the local run both do calls one function of the scripts on both side
   - the decision on an answer: `answer_of`, the command `answer`, in `run`;
   - the verdict and its evidence record: `gate_verdict` and `build_record`, the command `verdict`, in `verdict`;
   - the model of an agent role: `model_of`, the command `model`, in `review-code`, `review-intents`, and `run`.
-  The check of private material before a run publishes, `private_check` of `charter_run.py`, is not shared yet: the
-  local run calls it, and the step of the workflow `run` is a work item of its own.
+  The check of private material before a run publishes, `private_check` of `charter_run.py`, the command `private`,
+  is shared since the work item #263: the local run calls the function, and the workflow `run` calls the command.
 - What "one copy" means after this issue: each step that a workflow and the local run both do has one function in the
   scripts, and both call it. The steps that only one side does are the code of that side and no copy: on the code
   host the planner, the intent and its form, the sandbox, the comments and the texts of the code host, and the
@@ -93,9 +93,7 @@ factory and the local run both do calls one function of the scripts on both side
   `charter_local.py`). One function for each changes the behavior of the local run or of the code host, so each goes
   to a work item of its own.
 - The check of private material before a run publishes, with the commands `charter_run.py private` and
-  `charter_run.py brief --private` (E36): the local run does it, and the workflow `run` has no such step, so the
-  workflow holds no copy of it. The step is a new step of the workflow, which a person adds in a work item of its
-  own.
+  `charter_run.py brief --private` (E36): the work item #263 added its steps to the workflow `run`.
 - The workflows `review-code`, `review-intents`, `verdict`, and `milestone`.
 
 ## Acceptance checks
@@ -130,9 +128,8 @@ Each check proves one sentence of the goal or of the scope.
    same function through its `main`, each workflow of the step and its template call that command, and
    `charter_local.py` takes no name of the rule inside the function and holds none of the texts of these rules: the
    markers of the two reviewers, the field of the boundary, the field and the default names of the models. The check
-   of private material is called by the local run and by no workflow yet.
+   of private material is one of these steps since the work item #263.
    test: `tests/test_run_calls_the_commands.py::LocalRun.test_the_local_run_and_the_workflows_call_one_function_for_each_shared_step`
-   test: `tests/test_run_calls_the_commands.py::LocalRun.test_the_check_of_private_material_is_not_shared_yet`
 7. The existing tests of the workflow `run` still pass: one comment of the outcome in each case, also with no
    scripts.
    command: `python3 -m unittest discover -s tests`
