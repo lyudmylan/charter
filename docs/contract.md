@@ -1128,8 +1128,7 @@ the reviewer says; code checks its form and its paths. After the reviewer, the s
 the run fails and is no round. A changed file under `intents/` or `plans/` leaves the line, and the log
 names it; a line with no path left says `none`. A path that is no changed file stays in the line, and the log
 names it: code cannot say which file the reviewer meant, so the review stays open. The command changes no
-other line. A fetched Charter without
-the command posts the report as before. The collecting step writes `code_review_unread`, the list of the
+other line. The collecting step writes `code_review_unread`, the list of the
 paths of the newest report, an empty list for `none`; a report with no line, from an older version, gives no
 fact. A path with `./` at its start is the same file as the path without it, and a path that the line names
 two times counts one time. With one path or more the verdict prints `code review: round <n> of <limit>, <count>
@@ -1178,9 +1177,11 @@ newest report into the facts `code_review_test_changes` and `code_review_drops`.
 against the diff: the line is what the reviewer says, and the record keeps it. Needs the version 0.3.45 of
 the core.
 
-After the first run, a step reads the line `Files not read:` of its report with
-`charter-review code --report <file> --changed <file> --not-read <file>`. The option writes each path of the
-line that is a changed file outside `intents/` and `plans/`, one on each line. With one such path or more, the
+After the first run, a step takes the report out of the record of the run with `charter-review extract`, and
+reads its line `Files not read:` with `charter-review second`, which lists each path of the line that is a changed
+file outside `intents/` and `plans/`, with its diff file. Before the version 0.3.70 the step read that line with
+`charter-review code --report <file> --changed <file> --not-read <file>`, an option that writes the same paths, one on
+each line, and the option stays. With one such path or more, the
 reviewer runs a second time in the same round, with the same flags and the same closed list of tools. It
 reads the diff file of each of these files and gives the whole report again. The report of the round is the
 one of the second read when its final answer holds the marker, else the one of the first read. One second
@@ -1188,8 +1189,16 @@ read at most: a report of the second read that names files again is posted as it
 open. The step before the second read prints the denied commands of the first read, because the last step
 prints the ones of the second read.
 
-The steps that the workflow does in shell are also commands of `charter-review` (version 0.3.65), with the same
-result for the same input; the review of a local run uses them, and the workflow does not call them yet:
+The workflow calls these commands of `charter-review` for the report, the second read, and the report of the
+round, and the review of a local run calls the same commands, so a correction of their logic reaches both (version
+0.3.70). Before that version the workflow did the same steps in shell, with `jq` and `awk`. The step that posts runs
+`extract` of the record of the second read, `round` of the two reports, and then `code`. A fetched Charter without
+them, a version before 0.3.65, posts no report: the step after the first read prints
+`the command second of Charter gave no answer, its error is above: no first report and no second read`, the step
+that posts prints `the command round of Charter gave no answer, its error is above: no report to post`, and the
+last step fails the run. The workflow of this repo takes the scripts from the base branch, and the template takes
+the version of the contract, which `charter-update` moves with the workflows; so only a workflow file and a version
+line that a person changed apart reach this case. The commands (version 0.3.65):
 
 - `extract --result <file> --out <file>`: the report taken out of the output of the agent, the JSON of
   `claude --output-format json`, a single object or a list: the text of the last entry of type `result`, from the
@@ -1658,8 +1667,7 @@ The program, not the agent, does each step, in this order, and stops at the firs
 It calls no `gh pr comment` and no other command that writes to the code host, and it writes nothing into the clone.
 The exit code: 0 a complete report is written; 1 refused, or no complete report, with the cause named and no file
 written; 2 cannot run (no `gh`, no `docker`), with the tool named. A run of `charter-local` without `--review` does
-as before. The workflow `review-code` does not call the new commands yet: that is a change of the workflows, for a
-person.
+as before. The workflow `review-code` calls the same commands since the version 0.3.70.
 
 When the records of the answers of the issue that ended in a push, in `records/`, hold a line `Dropped finding:`, the review folder holds
 `answers.md`: each such line, oldest first, in the form `Dropped finding: by the agent of a run: <finding>: <reason>`.

@@ -243,7 +243,8 @@ class Workflow(Temp):
         self.assertFalse((self.dir / "first.json").exists())
         self.assertIn("Here it is.", (runner / "review" / "first-record.json").read_text())
         self.assertEqual((runner / "review" / "first-report.md").read_text().rstrip("\n"), text.rstrip("\n"))
-        self.assertEqual((runner / "review" / "not-read.txt").read_text(), "tests/test_a.py\nsrc/b.py\n")
+        # review-code-calls-the-script-commands, check 3: the command `second` writes the list; no list of the paths alone.
+        self.assertFalse((runner / "review" / "not-read.txt").exists())
         self.assertEqual((runner / "review" / "not-read.md").read_text(),
                          f"- tests/test_a.py: the diff file {runner}/review/diff/003.diff\n"
                          f"- src/b.py: the diff file {runner}/review/diff/002.diff\n")
