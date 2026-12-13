@@ -330,7 +330,15 @@ jobs:
             echo "the reviewer posted no report on change request #$PR_NUMBER: the run fails and is no round; rerun it"
             exit 1
           fi
-          if ! echo "$ANSWER" | tail -n +2 | grep -Eq "^Commit: $HEAD_SHA[[:space:]]*$"; then
+          # The command `commit` of Charter says whether the newest report names the head commit in the line `Commit:`
+          # directly under its marker line, the line that the verdict and the decision on an answer read. A Charter
+          # without the command, older than 0.3.78, cannot say it, and the run fails: a run with no report that names
+          # the head commit is no round.
+          if ! python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" commit --help >/dev/null; then
+            echo "the command commit of Charter gave no answer, its error is above: no check of the line Commit: of the newest report, so the run fails and is no round"
+            exit 1
+          fi
+          if ! echo "$ANSWER" | tail -n +2 | python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" commit --report - --commit "$HEAD_SHA" --reviewer intent; then
             echo "the newest report on change request #$PR_NUMBER has no line Commit: $HEAD_SHA, the head commit: the run fails and is no round; rerun it"
             exit 1
           fi

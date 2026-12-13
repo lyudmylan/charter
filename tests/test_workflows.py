@@ -74,8 +74,17 @@ def with_scripts(runner: Path, changed: list[str] = (), close_passes: bool = Fal
 
 def run_shell(script: str, folder: Path, env: dict[str, str]) -> tuple[int, str]:
     """Runs the script of a step with `bash -e`, as the host does, with a `gh` on the path that answers with
-    the value of `GH_ANSWER`. Returns the exit code and the output."""
+    the value of `GH_ANSWER`. Returns the exit code and the output. With no RUNNER_TEMP in `env`, the folder of the
+    runner holds the scripts of this version, as the step that fetches Charter leaves them: since
+    the-workflows-call-the-last-commands (#240) the last step of the workflows of the reviewers calls the command
+    `commit` of these scripts."""
     (folder / "bin").mkdir(parents=True, exist_ok=True)
+    if "RUNNER_TEMP" not in env:
+        runner = folder / "runner"
+        runner.mkdir(exist_ok=True)
+        if not (runner / "charter").exists():
+            (runner / "charter").symlink_to(ROOT)
+        env = {**env, "RUNNER_TEMP": str(runner)}
     gh = folder / "bin" / "gh"
     gh.write_text('#!/bin/sh\necho "$GH_ANSWER"\n')
     gh.chmod(0o755)
@@ -422,7 +431,9 @@ class CodeReviewer(unittest.TestCase):
         """code-reviewer, check 2: the last step, run with `bash -e` and a fake of the code host."""
         step = run_block(self.text, GUARD_STEP)
         self.assertEqual(step, run_block(self.template, GUARD_STEP))
-        self.assertEqual(step, run_block((WORKFLOWS / "review-intents.yml").read_text(), GUARD_STEP).replace(MARKER, CODE_MARKER))
+        # the-workflows-call-the-last-commands: the two steps differ in the marker and in the reviewer of the command.
+        self.assertEqual(step, run_block((WORKFLOWS / "review-intents.yml").read_text(), GUARD_STEP)
+                         .replace(MARKER, CODE_MARKER).replace("--reviewer intent", "--reviewer code"))
         before = run_block(self.text, BEFORE_STEP)
         self.assertIn(CODE_MARKER, before)
         self.assertIn(CODE_MARKER, step)
@@ -607,9 +618,11 @@ class ReviewerBoundary(unittest.TestCase):
                         if record is not None:
                             execution.write_text(record)
                         # reviewer-reads-each-file: the step of the reviewer of the code reads the record of the
-                        # first run from FIRST_FILE; here no second read ran.
+                        # first run from FIRST_FILE; here no second read ran. the-workflows-call-the-last-commands:
+                        # the step of the reviewer of the code checks the head commit of the report.
                         env = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "RUNNER_TEMP": str(folder / "temp"),
                                "PR_NUMBER": "7", "EXECUTION_FILE": str(execution), "FIRST_FILE": str(execution),
+                               "HEAD_SHA": HEAD,
                                "CALLS": str(folder / "calls"),
                                "POSTED": str(folder / "posted")}
                         result = subprocess.run(["bash", "-e", "-c", step], cwd=folder, capture_output=True, text=True, env=env)

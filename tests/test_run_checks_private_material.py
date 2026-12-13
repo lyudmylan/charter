@@ -45,8 +45,6 @@ FIELD = "text.private_material_patterns"
 STAYS = "private material stays after the correction: the run publishes, and the verdict gives the merge to a person"
 NO_COMMAND = ("the command private of Charter gave no answer, its error is above: the run publishes with no check of "
               "private material, and the verdict checks the text")
-TITLE_FAILED = ("the title of the issue could not be read for the check of private material, its error is above: the run "
-                "stops")
 PROBE_FAILED ="the probe of the command private of Charter failed, its error is above: the run stops"
 GOOD = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 12, "duration_ms": 65400,
         "total_cost_usd": 1.5, "modelUsage": {"claude-opus-5-5": {}}}
@@ -98,9 +96,11 @@ class Steps(unittest.TestCase):
                     self.assertEqual(if_of(step_text(text, step)), "steps.private.outputs.again == 'true'")
                 secrets = {step: {value for value in env_of(step_text(text, step)).values() if "secrets." in value}
                            for step in NEW_STEPS}
-                self.assertEqual(secrets[PRIVATE_STEP], {"${{ secrets.GITHUB_TOKEN }}"})
+                # the-workflows-call-the-last-commands: the two steps of the check read nothing from the code host, so
+                # they hold no token of it.
+                self.assertEqual(secrets[PRIVATE_STEP], set())
                 self.assertEqual(secrets[CORRECTION_STEP], {"${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"})
-                self.assertEqual(secrets[CORRECTED_STEP], {"${{ secrets.CHARTER_ORG_TOKEN }}", "${{ secrets.GITHUB_TOKEN }}"})
+                self.assertEqual(secrets[CORRECTED_STEP], {"${{ secrets.CHARTER_ORG_TOKEN }}"})
                 correction = step_text(text, CORRECTION_STEP)
                 self.assertEqual(env_of(correction), {"CLAUDE_CODE_OAUTH_TOKEN": "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
                                                       "MODEL": "${{ steps.settings.outputs.developer_model }}"})
@@ -298,7 +298,9 @@ class Run(Flow):
         self.assertEqual(self.git(self.work, "rev-parse", "HEAD").strip(), self.first)
         self.assertFalse(self.clone.exists())
         self.assertFalse((self.work / ".charter-run").exists())
-        self.assertEqual((self.seen / "gh").read_text(), "issue view 7 --repo owner/name --json title --jq .title\n")
+        # the-workflows-call-the-last-commands: the title comes from the issue that the run saved, with no call of the
+        # code host.
+        self.assertFalse((self.seen / "gh").exists())
         # A contract whose organization holds no text pattern checks nothing.
         shutil.rmtree(self.dir / "runner")
         shutil.rmtree(self.work)
@@ -431,39 +433,6 @@ class Run(Flow):
         self.assertFalse((self.run_dir / "private-brief.md").exists())
         self.assertFalse(self.clone.exists())
         self.assertFalse(publish_if(FILES["this workflow"], private="failure"))
-
-    def test_a_title_that_cannot_be_read_stops_the_run(self):
-        """a-run-on-the-code-host-checks-private-material, check 7: a failed read of the title of the issue, in the step
-        of the check and in the step after the correction, ends the step with the exit code 2 and the line of the
-        reason; the clone of the source is gone, and nothing is published."""
-        failing = '#!/bin/sh\necho "gh: the request failed" >&2\nexit 1\n'
-        self.start()
-        self.first_turn({"src/app.py": f"owner = '{MAIL}'\n"}, request="The app.\n")
-        working = (self.bin / "gh").read_text()
-        (self.bin / "gh").write_text(failing)
-        code, out, outputs = self.step(PRIVATE_STEP)
-        self.assertEqual((code, outputs), (2, {}), out)
-        self.assertEqual((self.run_dir / "reason").read_text(), TITLE_FAILED + "\n")
-        self.assertIn("gh: the request failed", out)
-        self.assertFalse(self.clone.exists())
-        self.assertFalse((self.run_dir / "private-brief.md").exists())
-        self.assertFalse(publish_if(FILES["this workflow"], private="failure"))
-        # The step after the correction: the check before it read the title, and the read fails now.
-        (self.run_dir / "reason").unlink()
-        for step in (GATE_STEP, PRIVATE_STEP):
-            (self.bin / "gh").write_text(working)
-            code, out, outputs = self.step(step)
-            self.assertEqual(code, 0, out)
-        self.assertEqual(outputs, {"again": "true"})
-        self.action.write_text("printf 'x = 1\\n' > src/app.py\n")
-        code, out, _ = self.step(CORRECTION_STEP)
-        self.assertEqual(code, 0, out)
-        (self.bin / "gh").write_text(failing)
-        code, out, _ = self.step(CORRECTED_STEP)
-        self.assertEqual(code, 2, out)
-        self.assertEqual((self.run_dir / "reason").read_text(), TITLE_FAILED + "\n")
-        self.assertFalse(self.clone.exists())
-        self.assertFalse(publish_if(FILES["this workflow"], corrected="failure"))
 
     def test_an_answer_checks_its_answers(self):
         """a-run-on-the-code-host-checks-private-material, check 8."""

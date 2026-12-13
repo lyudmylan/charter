@@ -106,7 +106,9 @@ class Temp(unittest.TestCase):
         return runner
 
     def run_step(self, script: str, cwd: Path, env: dict[str, str]) -> tuple[int, str]:
-        done = subprocess.run(["bash", "-e", "-c", script], cwd=cwd, capture_output=True, text=True, env={**os.environ, **env})
+        # the-workflows-call-the-last-commands: the step that posts of the reviewer of the code checks the head commit.
+        done = subprocess.run(["bash", "-e", "-c", script], cwd=cwd, capture_output=True, text=True,
+                              env={**os.environ, "HEAD_SHA": HEAD, **env})
         return done.returncode, done.stdout + done.stderr
 
 

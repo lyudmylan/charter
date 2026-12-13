@@ -17,9 +17,9 @@ A run on the code host finds private material in its own change before it publis
   for a first run and for an answer of the agent.
   1. "Check the result for private material", id `private`. The step reads the place of the clone of the organization
      source with `charter_check.py source`; the step of the gate cloned it and left it. It asks the fetched Charter for
-     the command with `charter_run.py private --help`. Then it runs `charter_run.py private` with the contract that was
-     copied before the agent, the folder, and the base of the run, on the commit of the result, and writes its output
-     to a file of the run. The clone of the source is removed right after the check and, by a `trap` of the shell, at
+     the command with `charter_run.py private --help`, and since the version 0.3.79 for its option `--result`. Then it
+     runs `charter_run.py private` with the contract that was copied before the agent, the folder, and the base of the
+     run, on the commit of the result, and writes its output to a file of the run. The clone of the source is removed right after the check and, by a `trap` of the shell, at
      each end of the step, so it is not on the disk when a later agent starts. This is a point of security: the agent
      must never read a pattern. Exit code 0: the step writes `again=false`. Exit code 1: the step prints each hit line (place and
      field, never the value), writes the brief of a correction with `charter_run.py brief --private`, makes the folder
@@ -35,15 +35,18 @@ A run on the code host finds private material in its own change before it publis
      fetches the organization source with its token and runs `charter_gate.py boundary` on the new list of changed
      paths, with the options of the step of the gate, then runs `charter_run.py private` again with the same text. A
      hit that stays is printed, with one line that says that the run publishes and that the verdict gives the merge
-     to a person; the step passes. The title of a first run is read again, as in the step `private`.
+     to a person; the step passes. The title of a first run comes from `issue.json` of the run, as in the step
+     `private`.
 - The text that the check reads. In a first run: `out/agent/change-request.md` of the run, which the step "Publish
-  the change request" puts into the text of the change request, and the title of the issue, read with
-  `gh issue view --json title --jq .title` and the read token of the workflow, as the publish step reads it. The
+  the change request" puts into the text of the change request, and the title of the issue in `issue.json` of the
+  run, which the step "Read the issue and decide whether it is ready" saved (since the version 0.3.79; before, the
+  step read it with `gh issue view` and the read token of the workflow). The
   commit message holds the title too, and the check reads each commit of the base to the head. In an answer: the
   file `out/agent/answers.md`, whose lines go into the text of the change request as `Dropped finding:` lines and
-  into the comment of the outcome; no title, because an answer publishes no new title. A file that is missing or a
-  link is not passed: the command `text` and the command `body` then publish no text of it either, and a missing
-  file of `--request` would end the command with the exit code 2.
+  into the comment of the outcome; no title, because an answer publishes no new title. The command `private` chooses
+  the file and the title with `--result`, `--issue`, and `--answer` (since the version 0.3.79; before, the two steps
+  chose them in shell). A file that is missing or a link adds no text: the command `text` and the command `body` then
+  publish no text of it either.
 - The correction joins the commit of the result, so no commit that the run pushes holds the removed text. The
   workflow does not amend a commit. Before the correction turn, the step `private` moves the branch of the run back
   to its base with `git reset --soft`, so the changes of the first turn stay in the folder and in the index and no
@@ -69,10 +72,9 @@ A run on the code host finds private material in its own change before it publis
   - The exit code 2 of `private` in either step (it cannot run): the step copies the output to the file of the
     reason and fails, so nothing is published and the outcome comment names the reason. The local run ends so too
     on a check that cannot run.
-  - A failed read of the title of the issue, in either step: the step writes the line `the title of the issue could
-    not be read for the check of private material, its error is above: the run stops` to the file of the reason and
-    ends with the exit code 2. The step `corrected` removes its clone of the source when it ends, as the step
-    `private` does.
+  - A failed read of the title of the issue: this case no longer exists since the version 0.3.79, because the two
+    steps take the title from `issue.json` of the run. The step `corrected` removes its clone of the source when it
+    ends, as the step `private` does.
   - A fetched Charter with no command `private`, a version before 0.3.74: the step `private` prints the error of the
     probe and the line `the command private of Charter gave no answer, its error is above: the run publishes with no
     check of private material, and the verdict checks the text`, writes `again=false`, and passes. Each other fault
@@ -122,9 +124,9 @@ A run on the code host finds private material in its own change before it publis
   the turn in that case too.
 - A brief of a correction that names the file of the answers: the brief of `brief --private` names the text of the
   change request.
-- The choice of the text for the check (the text of the change request and the title, or the answers) stays in shell
-  in the two steps, and the title is read with `gh` although `issue.json` holds it: a later change of a person moves
-  this choice into the command `private`, with an option that the issue puts out of scope here.
+- The choice of the text for the check (the text of the change request and the title, or the answers) in the
+  command: it stayed in shell in the two steps here, and it is in the command `private` since the version 0.3.79
+  (`intents/the-workflows-call-the-last-commands.md`).
 - The workflows `review-code`, `review-intents`, `verdict`, and `milestone`.
 
 ## Acceptance checks
@@ -135,10 +137,10 @@ Each check proves one sentence of the goal or of the scope.
 
 1. The three steps stand after the step of the gate and before the two steps that publish, with their ids and
    their conditions, and their text is the same in the workflow of this repo and in its template. The step
-   `private` holds the read token of the workflow and no other secret, and sets the `trap` that removes the clone of
-   the source before it asks for the command; the step `correction` is the step "Run the agent" with the brief and
-   the result of the correction, the model of the developer, and the token of the model as its one secret; the step
-   `corrected` holds the token of the organization source and the read token of the workflow. The conditions of the
+   `private` holds no secret (since the version 0.3.79), and sets the `trap` that removes the clone of the source
+   before it asks for the command; the step `correction` is the step "Run the agent" with the brief and the result of
+   the correction, the model of the developer, and the token of the model as its one secret; the step `corrected`
+   holds the token of the organization source and no other secret (since the version 0.3.79). The conditions of the
    two steps that publish do not change, and a failed step of the check stops them.
    test: `tests/test_run_checks_private_material.py::Steps.test_the_steps_stand_after_the_gate`
 2. On each path of the step `private`, the clone of the organization source that the step of the gate left is not on
@@ -146,7 +148,8 @@ Each check proves one sentence of the goal or of the scope.
    fails. On a hit, the stand-in agent of the correction records at its start that no clone is on the disk.
    test: `tests/test_run_checks_private_material.py::Run.test_the_clone_is_gone_before_the_correction`
 3. With no hit, and with a contract whose organization holds no text pattern, the step `private` writes
-   `again=false`, writes no brief, leaves the commit of the result as it was, and reads the title of the issue once.
+   `again=false`, writes no brief, leaves the commit of the result as it was, and calls no `gh`: the title comes from
+   `issue.json` of the run (since the version 0.3.79).
    test: `tests/test_run_checks_private_material.py::Run.test_no_hit_publishes_after_one_turn`
 4. The rule of E36 on the real result, in a shallow clone of the main branch, as the checkout of the code host makes
    it: a first run whose first turn adds a line with a sample value to a file and writes the sample value into its
@@ -167,11 +170,10 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/test_run_checks_private_material.py::Run.test_a_failed_correction_stops_the_run`
 7. When the command `private` cannot run, as with a base that is no commit, the step `private` fails with the exit
    code 2, the file of the reason holds the line of the command, no brief is written, the clone is gone, and the
-   condition of the publish step does not hold. When `gh` cannot read the title of the issue, the step `private` and
-   the step `corrected` each end with the exit code 2, the file of the reason holds the line of the title, the clone
-   is gone, and the condition of the publish step does not hold.
+   condition of the publish step does not hold. The case of a title that `gh` cannot read no longer exists since the
+   intent `the-workflows-call-the-last-commands` (version 0.3.79): the two steps take the title from the issue that
+   the run saved, and read nothing from the code host, so its test went.
    test: `tests/test_run_checks_private_material.py::Run.test_a_check_that_cannot_run_stops_the_run`
-   test: `tests/test_run_checks_private_material.py::Run.test_a_title_that_cannot_be_read_stops_the_run`
 8. An answer whose answers file holds a sample value, on the branch of the first run fetched with a depth of one: the
    step `private` checks the answers file, reads no title, and calls no `gh`; after the correction the branch holds
    one new commit after the head that the answer started from, with the message of the round, and
@@ -179,8 +181,10 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/test_run_checks_private_material.py::Run.test_an_answer_checks_its_answers`
 9. With a fetched Charter whose `charter_run.py` has no command `private`, the step `private` prints the error and its
    line, writes `again=false`, passes, and removes the clone; with a `charter_run.py` that cannot start, the step fails
-   with the exit code 2 and the line of the failed probe.
+   with the exit code 2 and the line of the failed probe. Since the version 0.3.79, a Charter whose command `private`
+   has no option `--result` stops the run with one line.
    test: `tests/test_run_checks_private_material.py::Run.test_an_older_charter_publishes_with_one_line`
+   test: `tests/test_the_workflows_call_the_last_commands.py::Run.test_an_older_charter_stops_or_publishes_with_one_line`
 10. The comment of the outcome and the block of the run sum the turns, the duration, and the cost of the correction
     turn with the first turn; with no correction turn they are the same as before.
     test: `tests/test_run_checks_private_material.py::Run.test_the_block_and_the_outcome_count_the_correction`
