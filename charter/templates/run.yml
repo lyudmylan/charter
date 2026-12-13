@@ -496,7 +496,10 @@ jobs:
       # for the same commit. The comment of the answer on the small points holds the line `Small points:`
       # when the step that moves the points passed, so that no second one starts. After a published planned
       # run, the issue gets the line `Intent:` of its intent, so that the verdict and the reviewers find it; no
-      # other line of the issue changes.
+      # other line of the issue changes. When the command `outcome` gives no comment, as with no scripts, the step
+      # writes the first lines of that comment itself, so that a comment goes out in each case. The reason goes on
+      # one line with single spaces before both, as the command writes it, so this copy gives the same lines; a test
+      # compares the two.
       - name: Write the outcome on the issue
         if: always()
         env:
@@ -513,7 +516,8 @@ jobs:
           RUN="$RUNNER_TEMP/run"
           mkdir -p "$RUN"
           if [ -n "$URL" ]; then STATE=published; else STATE=blocked; fi
-          REASON=$(cat "$RUN/reason" 2>/dev/null || true)
+          REASON=$(cat "$RUN/reason" 2>/dev/null | tr -s '[:space:]' ' ' || true)
+          if [[ "$REASON" =~ ^\ *(.*[^ ])\ *$ ]]; then REASON="${BASH_REMATCH[1]}"; else REASON=""; fi
           [ -n "$REASON" ] || REASON="the run stopped before its result; the log of the job names the cause"
           TARGET="$ISSUE"
           ANSWERED=()
