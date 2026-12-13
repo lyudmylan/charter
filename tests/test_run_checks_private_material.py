@@ -45,7 +45,9 @@ FIELD = "text.private_material_patterns"
 STAYS = "private material stays after the correction: the run publishes, and the verdict gives the merge to a person"
 NO_COMMAND = ("the command private of Charter gave no answer, its error is above: the run publishes with no check of "
               "private material, and the verdict checks the text")
-PROBE_FAILED = "the probe of the command private of Charter failed, its error is above: the run stops"
+TITLE_FAILED = ("the title of the issue could not be read for the check of private material, its error is above: the run "
+                "stops")
+PROBE_FAILED ="the probe of the command private of Charter failed, its error is above: the run stops"
 GOOD = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 12, "duration_ms": 65400,
         "total_cost_usd": 1.5, "modelUsage": {"claude-opus-5-5": {}}}
 GOOD_CORRECTION = {**GOOD, "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}
@@ -429,6 +431,39 @@ class Run(Flow):
         self.assertFalse((self.run_dir / "private-brief.md").exists())
         self.assertFalse(self.clone.exists())
         self.assertFalse(publish_if(FILES["this workflow"], private="failure"))
+
+    def test_a_title_that_cannot_be_read_stops_the_run(self):
+        """a-run-on-the-code-host-checks-private-material, check 7: a failed read of the title of the issue, in the step
+        of the check and in the step after the correction, ends the step with the exit code 2 and the line of the
+        reason; the clone of the source is gone, and nothing is published."""
+        failing = '#!/bin/sh\necho "gh: the request failed" >&2\nexit 1\n'
+        self.start()
+        self.first_turn({"src/app.py": f"owner = '{MAIL}'\n"}, request="The app.\n")
+        working = (self.bin / "gh").read_text()
+        (self.bin / "gh").write_text(failing)
+        code, out, outputs = self.step(PRIVATE_STEP)
+        self.assertEqual((code, outputs), (2, {}), out)
+        self.assertEqual((self.run_dir / "reason").read_text(), TITLE_FAILED + "\n")
+        self.assertIn("gh: the request failed", out)
+        self.assertFalse(self.clone.exists())
+        self.assertFalse((self.run_dir / "private-brief.md").exists())
+        self.assertFalse(publish_if(FILES["this workflow"], private="failure"))
+        # The step after the correction: the check before it read the title, and the read fails now.
+        (self.run_dir / "reason").unlink()
+        for step in (GATE_STEP, PRIVATE_STEP):
+            (self.bin / "gh").write_text(working)
+            code, out, outputs = self.step(step)
+            self.assertEqual(code, 0, out)
+        self.assertEqual(outputs, {"again": "true"})
+        self.action.write_text("printf 'x = 1\\n' > src/app.py\n")
+        code, out, _ = self.step(CORRECTION_STEP)
+        self.assertEqual(code, 0, out)
+        (self.bin / "gh").write_text(failing)
+        code, out, _ = self.step(CORRECTED_STEP)
+        self.assertEqual(code, 2, out)
+        self.assertEqual((self.run_dir / "reason").read_text(), TITLE_FAILED + "\n")
+        self.assertFalse(self.clone.exists())
+        self.assertFalse(publish_if(FILES["this workflow"], corrected="failure"))
 
     def test_an_answer_checks_its_answers(self):
         """a-run-on-the-code-host-checks-private-material, check 8."""

@@ -69,6 +69,10 @@ A run on the code host finds private material in its own change before it publis
   - The exit code 2 of `private` in either step (it cannot run): the step copies the output to the file of the
     reason and fails, so nothing is published and the outcome comment names the reason. The local run ends so too
     on a check that cannot run.
+  - A failed read of the title of the issue, in either step: the step writes the line `the title of the issue could
+    not be read for the check of private material, its error is above: the run stops` to the file of the reason and
+    ends with the exit code 2. The step `corrected` removes its clone of the source when it ends, as the step
+    `private` does.
   - A fetched Charter with no command `private`, a version before 0.3.74: the step `private` prints the error of the
     probe and the line `the command private of Charter gave no answer, its error is above: the run publishes with no
     check of private material, and the verdict checks the text`, writes `again=false`, and passes. Each other fault
@@ -118,6 +122,9 @@ A run on the code host finds private material in its own change before it publis
   the turn in that case too.
 - A brief of a correction that names the file of the answers: the brief of `brief --private` names the text of the
   change request.
+- The choice of the text for the check (the text of the change request and the title, or the answers) stays in shell
+  in the two steps, and the title is read with `gh` although `issue.json` holds it: a later change of a person moves
+  this choice into the command `private`, with an option that the issue puts out of scope here.
 - The workflows `review-code`, `review-intents`, `verdict`, and `milestone`.
 
 ## Acceptance checks
@@ -160,8 +167,11 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/test_run_checks_private_material.py::Run.test_a_failed_correction_stops_the_run`
 7. When the command `private` cannot run, as with a base that is no commit, the step `private` fails with the exit
    code 2, the file of the reason holds the line of the command, no brief is written, the clone is gone, and the
-   condition of the publish step does not hold.
+   condition of the publish step does not hold. When `gh` cannot read the title of the issue, the step `private` and
+   the step `corrected` each end with the exit code 2, the file of the reason holds the line of the title, the clone
+   is gone, and the condition of the publish step does not hold.
    test: `tests/test_run_checks_private_material.py::Run.test_a_check_that_cannot_run_stops_the_run`
+   test: `tests/test_run_checks_private_material.py::Run.test_a_title_that_cannot_be_read_stops_the_run`
 8. An answer whose answers file holds a sample value, on the branch of the first run fetched with a depth of one: the
    step `private` checks the answers file, reads no title, and calls no `gh`; after the correction the branch holds
    one new commit after the head that the answer started from, with the message of the round, and

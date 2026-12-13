@@ -435,7 +435,8 @@ jobs:
             FILE="$RUN/out/agent/answers.md"
           else
             FILE="$RUN/out/agent/change-request.md"
-            TITLE=$(gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title --jq .title)
+            TITLE=$(gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title --jq .title) \
+              || { echo "the title of the issue could not be read for the check of private material, its error is above: the run stops" | tee "$RUN/reason"; exit 2; }
             TEXT=(--title "$TITLE")
           fi
           if [ -f "$FILE" ] && [ ! -L "$FILE" ]; then TEXT+=(--request "$FILE"); fi
@@ -479,8 +480,8 @@ jobs:
 
       # The result of the correction becomes the one commit of the run on its base, with the message of the step that
       # took the result of the agent. A failed correction ends the run with no publish. The gate of the boundary and
-      # the check of private material run again, with the source fetched again. A hit that stays publishes, and the
-      # verdict gives the merge to a person (E36).
+      # the check of private material run again, with the source fetched again; its clone is removed when the step
+      # ends. A hit that stays publishes, and the verdict gives the merge to a person (E36).
       - name: Take and check the result of the correction
         id: corrected
         if: steps.private.outputs.again == 'true'
@@ -508,6 +509,7 @@ jobs:
           cat "$RUN/result.txt"
           SOURCE=$(python3 "$CHARTER_SCRIPTS/charter_check.py" source "$RUN/charter.toml") || { echo "$SOURCE" | tee "$RUN/reason"; exit 2; }
           readarray -t S <<< "$SOURCE"
+          trap 'rm -rf "${S[3]}"' EXIT
           rm -rf "${S[3]}"
           git -c core.hooksPath=/dev/null clone --quiet "${S[0]/https:\/\//https://x-access-token:${CHARTER_ORG_TOKEN}@}" "${S[3]}"
           git -c core.hooksPath=/dev/null -C "${S[3]}" remote set-url origin "${S[0]}"
@@ -525,7 +527,8 @@ jobs:
             FILE="$RUN/out/agent/answers.md"
           else
             FILE="$RUN/out/agent/change-request.md"
-            TITLE=$(gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title --jq .title)
+            TITLE=$(gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title --jq .title) \
+              || { echo "the title of the issue could not be read for the check of private material, its error is above: the run stops" | tee "$RUN/reason"; exit 2; }
             TEXT=(--title "$TITLE")
           fi
           if [ -f "$FILE" ] && [ ! -L "$FILE" ]; then TEXT+=(--request "$FILE"); fi

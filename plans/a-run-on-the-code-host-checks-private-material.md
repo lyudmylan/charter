@@ -15,7 +15,8 @@ Intent: `intents/a-run-on-the-code-host-checks-private-material.md`, checks 1 to
      the clone removed, exit 2.
    - The options of the text: in an answer `--request "$RUN/out/agent/answers.md"`; else
      `--request "$RUN/out/agent/change-request.md"` and `--title "$TITLE"`, with `TITLE` from
-     `gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title --jq .title`. Each `--request` only when the file
+     `gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title --jq .title`; a failed read writes the line of
+     the title to the file of the reason and ends the step with 2. Each `--request` only when the file
      is a regular file and no link.
    - `charter_run.py private --contract "$RUN/charter.toml" --root . --base "$BASE" ...` to `$RUN/private.txt`, with
      its exit code kept; then `rm -rf "${S[3]}"` on each path; then the output to the log.
@@ -36,7 +37,8 @@ Intent: `intents/a-run-on-the-code-host-checks-private-material.md`, checks 1 to
    `GITHUB_TOKEN`. Its order:
    - `charter_run.py result --agent "$RUN/agent-private.json"` with the options of the step "Take the result of the
      agent" and no `join`; on a failure the output to the file of the reason, exit 1.
-   - The clone of the source with its token and the `remote set-url`, as in the step of the gate; `charter_gate.py
+   - The clone of the source with its token and the `remote set-url`, as in the step of the gate, with the `trap` that
+     removes it when the step ends; `charter_gate.py
      boundary` with the options of the step of the gate; on a failure the output to the file of the reason, exit 1.
    - `charter_run.py private` with the options of step 1, the title read again, to `$RUN/private-after.txt`. Exit code 0: the output.
      Exit code 1: the output and the line `private material stays after the correction: the run publishes, and the
@@ -84,7 +86,8 @@ disk and changes the files of the folder, and `git` that copies a local repo of 
 `clone` and calls the real git for each other command, as `tests/test_model_of_each_role.py` does. The folder of the
 run is a shallow clone of an origin repo with two commits, so `git reset --soft` runs in the case of the code host;
 an answer fetches the branch of the first run with a depth of one. The contract of the origin closes one path, for
-the case of a correction that changes it. The sample organization holds
+the case of a correction that changes it. For a failed read of the title, the stand-in `gh` fails
+(`Run.test_a_title_that_cannot_be_read_stops_the_run`, check 7). The sample organization holds
 a text pattern; each sample value is built from its parts when the test runs, as in
 `tests/test_private_material_before_publish.py`, so no file of the repo holds a value that a pattern matches. A case
 runs the steps "Open the branch of the run", "Take the result of the agent", "Check the result against the
