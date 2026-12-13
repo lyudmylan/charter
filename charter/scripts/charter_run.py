@@ -94,7 +94,7 @@ Commands:
   join    --first FILE --into FILE     Put the answer lines of the first FILE in front of the lines of the
                                        second one, in the second one.
   private --contract FILE --root DIR --base COMMIT [--request FILE] [--title TEXT]
-          [--source PATH] [--cache-dir DIR]
+          [--result DIR [--issue FILE] [--answer]] [--source PATH] [--cache-dir DIR]
                                        Check the change of DIR for private material before it is published,
                                        with the rules of the gate `private` of the verdict: each added line of
                                        each changed file of <base>..HEAD with its line number, each commit
@@ -104,7 +104,11 @@ Commands:
                                        <field>` for each hit, never the value; exit 1 on a hit. A contract with no
                                        text pattern checks nothing and says so. A base that is no commit, a
                                        contract that fails its checks, or a FILE of --request that is missing,
-                                       cannot run.
+                                       cannot run. With --result DIR in place of --request and --title (version
+                                       0.3.78), the command chooses the text as a run on the code host does: with
+                                       --answer the file `answers.md` of DIR and no title, else the file
+                                       `change-request.md` of DIR and the title of the issue of --issue FILE. A
+                                       file of DIR that is missing or a link adds no text, as before.
 
 FILE of --issue is the issue as JSON of the code host: number, title, body, state. FILE of --agent is the
 JSON that `claude -p --output-format json` printed.
@@ -146,6 +150,7 @@ ARG_FIRST, ARG_INTO, ARG_SMALL, ARG_BRIEF, ARG_SECOND = "first", "into", "small"
 ARG_DOCUMENTS = "documents"
 CMD_PRIVATE = "private"
 ARG_CONTRACT, ARG_TITLE, ARG_PRIVATE = "contract", "title", "private"
+ARG_RESULT, ARG_ANSWER = "result", "answer"   # the command `private`: the folder of the result of the agent, an answer
 # The command `private`: a line of each hit, as the gate `private` names it, with this start; the brief of a
 # correction reads the lines that start with it.
 PRIVATE_HIT = "hit: "
@@ -267,6 +272,7 @@ comes back as a finding.
 """
 DROPPED_LINE = re.compile(r"^Dropped finding:\s*(\S.*)$")
 CORRECTED_LINE = re.compile(r"^Corrected:")
+PERSON_LINE = re.compile(r"^For a person:")
 MOVED_LINE = re.compile(r"^Moved:\s*(\S.*)$")
 LEFT_LINE = re.compile(r"^Left on the intent:\s*(\S.*)$")
 # The counts of the answer on the small points, in its comment and in the text of the change request. The
@@ -587,6 +593,8 @@ MSG = {
     "not_a_commit": "the base is no commit: {base}",
     "patch_not_numbered": "git gives a patch of {path} whose lines cannot be numbered",
     "private_alone": "--private takes no --reports and no --role planner",
+    "private_answer": "--answer needs --result: the folder of the result of the agent holds the answers",
+    "private_issue": "--issue needs --result, and --result with no --answer needs --issue for the title",
     "private_no_hit": "the file of --private names no hit: {path}",
 }
 
@@ -860,6 +868,14 @@ def remove(path: Path) -> None:
         shutil.rmtree(path)
 
 
+def agent_failed(result: dict | None) -> bool:
+    """Whether the result of an agent is a failure: no result, the field `is_error` true, or a field `subtype` that is
+    not `success`. A result with no field `subtype` is no failure. The run on the code host and the local run both
+    call it."""
+    return (result is None or result.get(AGENT_IS_ERROR) is True
+            or result.get(AGENT_SUBTYPE, AGENT_SUBTYPE_SUCCESS) != AGENT_SUBTYPE_SUCCESS)
+
+
 def check_agent(agent: Path) -> None:
     """Raises Blocked when the agent left no result, or a result that is no JSON or an error."""
     data = agent_result(agent)
@@ -867,7 +883,7 @@ def check_agent(agent: Path) -> None:
         raise Blocked(msg("no_agent", path=agent))
     if data is None:
         raise Blocked(msg("agent_not_json", path=agent))
-    if data.get(AGENT_IS_ERROR) is True or data.get(AGENT_SUBTYPE, AGENT_SUBTYPE_SUCCESS) != AGENT_SUBTYPE_SUCCESS:
+    if agent_failed(data):
         raise Blocked(msg("agent_error", subtype=data.get(AGENT_SUBTYPE)))
 
 
@@ -1064,10 +1080,16 @@ def number_of(data: dict | None, key: str) -> float | None:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def answer_lines(answers: Path | None) -> list[str]:
-    """The lines of the answers of the agent that have one of the forms, each without the spaces around it."""
-    text = regular_text(answers) if answers is not None else None
+def answer_lines_in(text: str | None) -> list[str]:
+    """The lines of a text that have one of the forms of an answer line, each without the spaces around it. The run on
+    the code host and the local run both call it."""
     return [line.strip() for line in (text or "").splitlines() if ANSWER_LINE.match(line.strip())]
+
+
+def answer_lines(answers: Path | None) -> list[str]:
+    """The lines of the file of the answers of the agent that have one of the forms, each without the spaces around
+    it."""
+    return answer_lines_in(regular_text(answers) if answers is not None else None)
 
 
 def small_line(lines: list[str]) -> str:
@@ -1111,6 +1133,13 @@ def with_small_line(text: str, line: str) -> str:
     return "\n".join(lines)
 
 
+def dropped_by_agent(reason: str) -> str:
+    """The line of a finding that an agent of a run dropped, with the words that name the agent one time: a reason
+    that starts with them, in any case, loses them first. The run on the code host and the local run both call it."""
+    return DROPPED_BY_AGENT.format(reason=reason[len(cg.AGENT_DROP):] if reason.lower().startswith(cg.AGENT_DROP.lower())
+                                   else reason)
+
+
 def body(old: Path, answers: Path, changed: Path | None = None, small: bool = False) -> str:
     """The text of the change request after an answer: the text as it is, then each line of a dropped finding
     of the answers that the text does not hold yet. Each such line says that the agent of a run dropped the
@@ -1123,8 +1152,7 @@ def body(old: Path, answers: Path, changed: Path | None = None, small: bool = Fa
     lines = answer_lines(answers)
     dropped = [DROPPED_LINE.match(line) for line in lines]
     reasons = [match.group(1).strip() for match in dropped if match]
-    marked = [DROPPED_BY_AGENT.format(reason=reason[len(cg.AGENT_DROP):] if reason.lower().startswith(cg.AGENT_DROP.lower()) else reason)
-              for reason in reasons]
+    marked = [dropped_by_agent(reason) for reason in reasons]
     new = [line for line in dict.fromkeys(marked) if line not in held]
     # The reason of a failed gate of the documents: the first such line of the answers, when the text holds none.
     reasons = [match.group(1).strip() for match in map(NO_DOCUMENT_LINE.match, lines) if match]
@@ -1193,6 +1221,13 @@ def outcome(state: str, reason: str, agent: Path | list[Path], url: str | None, 
     return "\n".join(lines) + "\n"
 
 
+def names_a_tool(line: str) -> bool:
+    """Whether the line names a tool as the author: without the spaces around it, a list marker, and the marks and the
+    sign around it, it is a line of `ATTRIBUTION_LINE`. The run on the code host and the local run both call it."""
+    bare = LIST_MARKER.sub("", line.strip())
+    return ATTRIBUTION_LINE.fullmatch(bare.strip(AROUND_AN_ATTRIBUTION)) is not None
+
+
 def text(number: int, request: Path, title: str | None = None) -> str:
     """The text of the change request, before the block of the run: the closing line, then the text of the
     agent without a line that only links the issue of the run and without a line that names a tool as the author.
@@ -1201,8 +1236,7 @@ def text(number: int, request: Path, title: str | None = None) -> str:
     for line in (regular_text(request) or "").splitlines():
         bare = LIST_MARKER.sub("", line.strip())
         link = ONLY_A_LINK.fullmatch(bare.strip(AROUND_A_LINK))
-        attribution = ATTRIBUTION_LINE.fullmatch(bare.strip(AROUND_AN_ATTRIBUTION))
-        if not (link and int(link.group(1)) == number) and not attribution:
+        if not (link and int(link.group(1)) == number) and not names_a_tool(line):
             kept.append(line)
     if title is None:
         written = "\n".join(kept).strip()
@@ -1317,13 +1351,33 @@ def private_brief(issue: dict, intent: str, hits: list[str]) -> str:
     return f"{fixed}\n{DATA_LINE}\n\n{issue_part(issue)}\n"
 
 
+def private_texts(result: Path, answer: bool, issue: Path | None) -> tuple[str, str]:
+    """The title and the text that the check of private material reads in a run on the code host: for an answer the
+    file of the answers of the folder of the result of the agent, and no title; else the text of the change request of
+    that folder and the title of the issue of FILE. The file of the issue is read whenever it is given, so a missing or
+    malformed file cannot run also for an answer. A file of the folder that is missing, a link, or no regular file adds
+    no text: the agent wrote the folder, so a link is not followed."""
+    name = ANSWERS_FILE if answer else CHANGE_REQUEST_FILE
+    text = regular_text(result / name) or ""
+    issued = load_object(issue) if issue is not None else {}
+    title = "" if answer else str(issued.get(ISSUE_TITLE) or "")
+    return title, text
+
+
 def cmd_private(args) -> int:
+    if args.answer and args.result is None:
+        raise cc.CannotRun(msg("private_answer"))
+    if (args.issue is not None and args.result is None) or (args.result is not None and not args.answer and args.issue is None):
+        raise cc.CannotRun(msg("private_issue"))
     e = cc.effective_contract(args.contract, args.schema, args.source, args.cache_dir)
     if e.failures:
         raise cc.CannotRun("; ".join(e.failures))
-    # A FILE of --request that is missing cannot run: a text checked against nothing would pass a hit unseen.
-    text = cc.read_text(args.request) if args.request is not None else ""
-    added = local_added_text(args.root, args.base, args.title or "", text)
+    if args.result is not None:
+        title, text = private_texts(args.result, args.answer, args.issue)
+    else:
+        # A FILE of --request that is missing cannot run: a text checked against nothing would pass a hit unseen.
+        title, text = args.title or "", cc.read_text(args.request) if args.request is not None else ""
+    added = local_added_text(args.root, args.base, title, text)
     hits = private_check(e, added)
     if hits is None:
         print(msg("private_none"))
@@ -1489,8 +1543,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(f"--{ARG_CONTRACT}", type=Path, required=True)
     p.add_argument(f"--{ARG_ROOT}", type=Path, required=True)
     p.add_argument(f"--{ARG_BASE}", required=True)
-    p.add_argument(f"--{ARG_REQUEST}", type=Path, default=None, help="the text of the change request")
-    p.add_argument(f"--{ARG_TITLE}", default=None, help="the title of the change request")
+    given = p.add_mutually_exclusive_group()
+    given.add_argument(f"--{ARG_REQUEST}", type=Path, default=None, help="the text of the change request")
+    given.add_argument(f"--{ARG_RESULT}", type=Path, default=None,
+                       help="the folder of the result of the agent: the command chooses the file of the text")
+    named = p.add_mutually_exclusive_group()
+    named.add_argument(f"--{ARG_TITLE}", default=None, help="the title of the change request")
+    named.add_argument(f"--{ARG_ISSUE}", type=Path, default=None, help="the issue as JSON, for the title")
+    p.add_argument(f"--{ARG_ANSWER}", action="store_true",
+                   help="an answer: the text is the file of the answers of --result, and no title")
     p.add_argument(f"--{cc.ARG_SCHEMA}", type=Path, default=cc.DEFAULT_SCHEMA)
     p.add_argument(f"--{cc.ARG_SOURCE}", type=Path, default=None)
     p.add_argument(f"--{cc.ARG_CACHE_DIR.replace('_', '-')}", dest=cc.ARG_CACHE_DIR, type=Path,

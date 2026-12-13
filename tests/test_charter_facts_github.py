@@ -292,14 +292,15 @@ class CodeReview(unittest.TestCase):
         return {**self.bot, cf.COMMENT_BODY: f"{marker}\nCommit: {commit}\n\n| item | finding |\n{line}\n"}
 
     def test_each_report_gives_its_severity_in_order(self):
-        """code-reviewer, check 5: the severity of each report, oldest first, and the commit of the newest."""
+        """code-reviewer, check 5: the severity of each report, oldest first, and the commit of the newest.
+        one-function-for-each-shared-rule: a commit of a report has 7 to 64 characters, so the commits have 40."""
         person = {cf.COMMENT_USER: {cf.USER_LOGIN: "alice"},
-                  cf.COMMENT_BODY: f"{cf.CODE_REVIEW_MARKER}\nCommit: fff\nHighest open severity: blocker\n"}
-        comments = [self.report(cf.CODE_REVIEW_MARKER, "aaa", "Highest open severity: High"), person,
-                    self.report(cf.CODE_REVIEW_MARKER, "bbb", "no line"),
-                    self.report(cf.CODE_REVIEW_MARKER, "ccc", "Highest open severity: low")]
+                  cf.COMMENT_BODY: f"{cf.CODE_REVIEW_MARKER}\nCommit: {'f' * 40}\nHighest open severity: blocker\n"}
+        comments = [self.report(cf.CODE_REVIEW_MARKER, "a" * 40, "Highest open severity: High"), person,
+                    self.report(cf.CODE_REVIEW_MARKER, "b" * 40, "no line"),
+                    self.report(cf.CODE_REVIEW_MARKER, "c" * 40, "Highest open severity: low")]
         self.assertEqual(cf.review_reports(comments, cf.RECORD_AUTHOR, cf.CODE_REVIEW_MARKER), ["high", None, "low"])
-        self.assertEqual(cf.report_commit(comments, cf.RECORD_AUTHOR, cf.CODE_REVIEW_MARKER), "ccc")
+        self.assertEqual(cf.report_commit(comments, cf.RECORD_AUTHOR, cf.CODE_REVIEW_MARKER), "c" * 40)
         self.assertIsNone(cf.report_commit([person], cf.RECORD_AUTHOR, cf.CODE_REVIEW_MARKER))
         pr = {cf.PR_NUMBER: 7, cf.PR_TITLE: "t", cf.PR_BODY: ""}
         facts = cf.build_facts(pr, [], {}, 0, {}, code_review=["high", None, "low"], code_commit="ccc", head="ccc")
@@ -308,10 +309,11 @@ class CodeReview(unittest.TestCase):
         self.assertNotIn(cg.FACT_CODE_REVIEW_REPORTS, cf.build_facts(pr, [], {}, 0, {}))
 
     def test_the_two_reviews_stay_apart(self):
-        """code-reviewer, check 5: one list of comments holds the reports of both reviewers."""
-        comments = [self.report(cf.REVIEW_MARKER, "aaa", "Highest open severity: blocker"),
-                    self.report(cf.CODE_REVIEW_MARKER, "bbb", "Highest open severity: medium"),
-                    self.report(cf.REVIEW_MARKER, "ccc", "Highest open severity: none")]
+        """code-reviewer, check 5: one list of comments holds the reports of both reviewers.
+        one-function-for-each-shared-rule: a commit of a report has 7 to 64 characters, so the commits have 40."""
+        comments = [self.report(cf.REVIEW_MARKER, "a" * 40, "Highest open severity: blocker"),
+                    self.report(cf.CODE_REVIEW_MARKER, "b" * 40, "Highest open severity: medium"),
+                    self.report(cf.REVIEW_MARKER, "c" * 40, "Highest open severity: none")]
 
         class Host(FakeHost):
             def pages(self, path: str) -> list:
@@ -321,7 +323,7 @@ class CodeReview(unittest.TestCase):
                            code_review_workflow="review-code.yml")
         self.assertEqual(facts[cg.FACT_REVIEW_REPORTS], ["blocker", "none"])
         self.assertEqual(facts[cg.FACT_CODE_REVIEW_REPORTS], ["medium"])
-        self.assertEqual(facts[cg.FACT_CODE_REVIEW_COMMIT], "bbb")
+        self.assertEqual(facts[cg.FACT_CODE_REVIEW_COMMIT], "b" * 40)
         self.assertEqual(facts[cg.FACT_HEAD_COMMIT], FakeHost.COMMIT)
         only_intents = cf.collect(FakeHost.REPO, FakeHost.NUMBER, {}, [], Host(set()), review_workflow="review-intents.yml")
         self.assertNotIn(cg.FACT_CODE_REVIEW_REPORTS, only_intents)
@@ -337,12 +339,13 @@ class VerdictMerges(unittest.TestCase):
         return {**self.bot, cf.COMMENT_BODY: f"{marker}\nCommit: {commit}\n\n| intent | verdict |\n{line}\n"}
 
     def test_the_commit_of_the_newest_intent_report_is_a_fact(self):
-        """verdict-merges, check 3."""
+        """verdict-merges, check 3. one-function-for-each-shared-rule: a commit of a report has 7 to 64 characters,
+        so the commits have 40."""
         person = {cf.COMMENT_USER: {cf.USER_LOGIN: "alice"},
-                  cf.COMMENT_BODY: f"{cf.REVIEW_MARKER}\nCommit: fff\nHighest open severity: low\n"}
-        comments = [self.report(cf.REVIEW_MARKER, "aaa", "Highest open severity: high"),
-                    self.report(cf.REVIEW_MARKER, "BBB", "Highest open severity: low"),
-                    self.report(cf.CODE_REVIEW_MARKER, "ccc", "Highest open severity: low"), person]
+                  cf.COMMENT_BODY: f"{cf.REVIEW_MARKER}\nCommit: {'f' * 40}\nHighest open severity: low\n"}
+        comments = [self.report(cf.REVIEW_MARKER, "a" * 40, "Highest open severity: high"),
+                    self.report(cf.REVIEW_MARKER, "B" * 40, "Highest open severity: low"),
+                    self.report(cf.CODE_REVIEW_MARKER, "c" * 40, "Highest open severity: low"), person]
 
         class Host(FakeHost):
             def pages(self, path: str) -> list:
@@ -350,8 +353,8 @@ class VerdictMerges(unittest.TestCase):
 
         facts = cf.collect(FakeHost.REPO, FakeHost.NUMBER, {}, [], Host(set()), review_workflow="review-intents.yml",
                            code_review_workflow="review-code.yml")
-        self.assertEqual(facts[cg.FACT_REVIEW_COMMIT], "bbb")
-        self.assertEqual(facts[cg.FACT_CODE_REVIEW_COMMIT], "ccc")
+        self.assertEqual(facts[cg.FACT_REVIEW_COMMIT], "b" * 40)
+        self.assertEqual(facts[cg.FACT_CODE_REVIEW_COMMIT], "c" * 40)
         no_report = cf.collect(FakeHost.REPO, FakeHost.NUMBER, {}, [], Host(set()), review_workflow="review-intents.yml",
                                author="nobody")
         self.assertIn(cg.FACT_REVIEW_COMMIT, no_report)

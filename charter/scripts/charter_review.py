@@ -36,7 +36,16 @@ Commands:
                                        not complete.
                                        With --commit SHA, a report whose first line with the marker
                                        `<!-- charter-code-review -->` has no line `Commit: SHA` directly under it
-                                       is not complete too: exit 1, and the message names the commit.
+                                       is not complete too: exit 1, and the message names the commit. A report
+                                       with no line `Highest open severity:` is not complete too (version
+                                       0.3.78): exit 1, as for the review of a local run.
+  commit  --report FILE|- --commit SHA [--reviewer code|intent]
+                                       Whether the report in FILE, or on the standard input for `-`, names the
+                                       commit SHA in the line `Commit: SHA` directly under its first line with
+                                       the marker of the reviewer (version 0.3.78): exit 0, else exit 1, and the
+                                       message names the commit. The marker is the one of the reviewer of the
+                                       code, or with --reviewer intent the one of the intent reviewer. The last
+                                       step of the workflows of the reviewers can call it in place of a grep.
   extract --result FILE --out FILE [--reviewer code|intent]
                                        Write to the out file the report of the output of the agent, the JSON of
                                        `claude --output-format json`, a single object or a list: the text of the
@@ -96,6 +105,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import charter_check as cc  # noqa: E402
+import charter_facts_github as cf  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_milestone as cm  # noqa: E402
 import charter_run as cr  # noqa: E402
@@ -216,6 +226,8 @@ MSG = {
     "test_changes_none": "No test file of this change loses a line, has a new name, or is removed, against {base}. The report holds no line `Test change:`.",
     "no_out": "the folder of the diff files cannot be written: {path}: {detail}",
     "no_commit": "the report has no line `Commit: {commit}` directly under its marker line, so it is not of the head commit {commit}",
+    "no_severity": "the report holds no line of the highest open severity",
+    "names_commit": "the report names the commit {commit} directly under its marker line",
     "no_result": "the file is no output of the agent, the JSON of claude --output-format json: {path}",
     "no_marker": "the final answer of the agent holds no marker line {marker}: no report",
     "extracted": "the report: {lines} lines in {path}",
@@ -700,13 +712,14 @@ def write_not_read(path: Path, report: str | None, changed: list[str]) -> None:
         raise cc.CannotRun(msg("no_out", path=path, detail=error))
 
 
-# The report of the reviewer of the code in the final answer of the agent: from its marker line to the end.
-CODE_MARKER = "<!-- charter-code-review -->"
+# The report of the reviewer of the code in the final answer of the agent: from its marker line to the end. The text of
+# each marker is the one of the facts collector, so each marker has one text in the scripts.
+CODE_MARKER = cf.CODE_REVIEW_MARKER
 COMMIT_START = "Commit:"
 RESULT_TYPE = "result"
 # The commands `extract` and `round` serve both reviewers: the marker of each, and the word of its workflow for a
 # run of the reviewer in the round. The reviewer of the code is the default.
-INTENT_MARKER = "<!-- charter-intent-review -->"
+INTENT_MARKER = cf.REVIEW_MARKER
 REVIEWERS = {"code": (CODE_MARKER, "read"), "intent": (INTENT_MARKER, "try")}
 DEFAULT_REVIEWER = "code"
 
@@ -764,13 +777,17 @@ def extract(result: Path, out: Path, reviewer: str = DEFAULT_REVIEWER) -> tuple[
     return True, msg("extracted", lines=report.count("\n"), path=out)
 
 
-def has_commit(report: str, commit: str) -> bool:
-    """The first line with the marker has the line `Commit: <commit>` directly under it."""
-    lines = report.splitlines()
-    at = next((i for i, line in enumerate(lines) if CODE_MARKER in line), None)
-    if at is None or at + 1 >= len(lines) or not commit:
-        return False
-    return re.fullmatch(rf"{re.escape(COMMIT_START)} {re.escape(commit)}[ \t]*", lines[at + 1]) is not None
+def has_commit(report: str, commit: str, marker: str = CODE_MARKER) -> bool:
+    """The first line with the marker has the line `Commit: <commit>` directly under it: the commit that
+    `commit_of_report` of the facts collector reads there, as written. The marker is the one of the reviewer of the
+    code, or the one of the reviewer given."""
+    return bool(commit) and cf.commit_of_report(report, marker) == commit
+
+
+def has_severity(report: str) -> bool:
+    """The report holds a line of the highest open severity: a part of a complete report of the reviewer of the code,
+    for the command `code` and for the review of a local run."""
+    return SEVERITY_LINE.search(report) is not None
 
 
 def diff_name(index: str, path: str) -> str | None:
@@ -838,7 +855,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, needs in (("intents", ("base",)), ("before", ("base",)), ("close", ("report", "base")), ("severity", ("report",)),
                         ("code", ("report", "changed")), ("turns", ("changed",)), ("diffs", ("base", "out")),
                         ("extract", ("result", "out")), ("second", ("report", "changed", "diffs", "base", "out")),
-                        ("round", ("first", "second", "out"))):
+                        ("round", ("first", "second", "out")), ("commit", ("report", "commit"))):
         command = sub.add_parser(name)
         for flag in needs:
             command.add_argument(f"--{flag}", required=True)
@@ -850,7 +867,7 @@ def main(argv: list[str] | None = None) -> int:
         if name == "second":
             command.add_argument("--as", dest="as_folder", default=None,
                                  help="the folder of the diff files as the reviewer sees it; default: --diffs")
-        if name in ("extract", "round"):
+        if name in ("extract", "round", "commit"):
             command.add_argument("--reviewer", choices=sorted(REVIEWERS), default=DEFAULT_REVIEWER,
                                  help="the reviewer whose marker the report holds; default: code")
         command.add_argument("--root", default=".")
@@ -878,6 +895,20 @@ def main(argv: list[str] | None = None) -> int:
             written, message = round_report(Path(args.first), Path(args.second), Path(args.out), args.reviewer)
             print(message)
             return 0 if written else 1
+        if args.command == "commit":
+            # The report of the newest comment: a file, or `-` for the standard input, as the last step of the
+            # workflows of the reviewers has it.
+            if args.report == "-":
+                report = sys.stdin.read()
+            elif Path(args.report).is_file():
+                report = Path(args.report).read_text()
+            else:
+                raise cc.CannotRun(msg("no_report", path=args.report))
+            if has_commit(report, args.commit, REVIEWERS[args.reviewer][0]):
+                print(msg("names_commit", commit=args.commit))
+                return 0
+            print(msg("no_commit", commit=args.commit))
+            return 1
         path = Path(args.report)
         if not path.is_file():
             raise cc.CannotRun(msg("no_report", path=path))
@@ -899,10 +930,14 @@ def main(argv: list[str] | None = None) -> int:
                 print("\n".join([msg("no_commit", commit=args.commit), msg("not_complete")]))
                 return 1
             text, dropped, unknown = code_report(report, changed_files)
+            complete = text is not None and has_severity(text)
             if args.not_read:
-                write_not_read(Path(args.not_read), text, changed_files)
+                write_not_read(Path(args.not_read), text if complete else None, changed_files)
             if text is None:
                 print("\n".join([msg("no_unread_line"), msg("not_complete")]))
+                return 1
+            if not complete:
+                print("\n".join([msg("no_severity"), msg("not_complete")]))
                 return 1
             for each in dropped:
                 print(msg("not_reviewed", path=each, intents=INTENTS_DIR, plans=PLANS_DIR))

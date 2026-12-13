@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 import charter_check as cc  # noqa: E402
+import charter_facts_github as cf  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_review as rv  # noqa: E402
 import charter_run as cr  # noqa: E402
@@ -211,6 +212,43 @@ RULE_TEXTS = (rv.CODE_MARKER, rv.INTENT_MARKER, cc.FIELD_NO_WRITE, cg.FIELD_MODE
               *cg.DEFAULT_MODELS.values())
 
 
+# one-function-for-each-shared-rule: each rule that the local run and a script of the code host both use, with its
+# module and its one function, the functions of the local run that call it, one caller on the code host as a function
+# of the files of the test, and the names that the local run must not use, by module, since they are the rule inside
+# the function. Rule 5 has no such name: the local run prints the line of the severity with the expression of
+# `charter_review.py`, and the check of the expressions below guards its rule.
+RULES = {
+    "a failed result of an agent": (
+        cr, "agent_failed", ("agent",), lambda f: cr.check_agent(f["result"]),
+        (("charter_run", "AGENT_IS_ERROR"), ("charter_run", "AGENT_SUBTYPE_SUCCESS"))),
+    "a line that names a tool as the author": (
+        cr, "names_a_tool", ("summary_of",), lambda f: cr.text(7, f["request"]),
+        (("charter_run", "ATTRIBUTION_LINE"), ("charter_run", "AROUND_AN_ATTRIBUTION"))),
+    "the line Commit: of a report": (
+        cf, "commit_of_report", ("review_folder", "local_facts", "answer"),
+        lambda f: cf.report_commit([f["comment"]], cf.RECORD_AUTHOR, cf.CODE_REVIEW_MARKER),
+        (("charter_facts_github", "REPORT_COMMIT_LINE"), ("charter_review", "COMMIT_START"))),
+    "the line Commit: of a report, for the check of a complete report": (
+        cf, "commit_of_report", (), lambda f: rv.has_commit(f["report"].read_text(), "1111111"), ()),
+    # The command `commit` of `charter_review.py`, for the last step of the workflows of the reviewers.
+    "the line Commit: of a report, for the command commit": (
+        cf, "commit_of_report", (),
+        lambda f: rv.main(["commit", "--report", str(f["report"]), "--commit", "1111111", "--reviewer", "intent"]), ()),
+    "the forms of the answer lines": (
+        cr, "answer_lines_in", ("answer_lines",), lambda f: cr.answer_lines(f["answers"]),
+        (("charter_run", "ANSWER_LINE"),)),
+    "the line of the highest open severity in a complete report": (
+        rv, "has_severity", ("complete",),
+        lambda f: rv.main(["code", "--report", str(f["report"]), "--changed", str(f["changed"])]), ()),
+    "the line of a dropped finding of an agent": (
+        cr, "dropped_by_agent", ("dropped_lines",), lambda f: cr.body(f["request"], f["answers"]),
+        (("charter_gate", "AGENT_DROP"), ("charter_run", "DROPPED_BY_AGENT"))),
+}
+# The texts of these rules: no regular expression of the local run holds one of them.
+RULE_PATTERN_TEXTS = ("commit:", "highest open severity", "corrected", "dropped finding", "for a person",
+                      "generated with", "co-authored-by", "is_error")
+
+
 class Reached(Exception):
     pass
 
@@ -226,6 +264,25 @@ def calls_command(text: str, script: str, command: str) -> bool:
         if call.search(step):
             return True
     return False
+
+
+def local_functions() -> dict[str, ast.FunctionDef]:
+    """The functions of the local run, by name."""
+    return {node.name: node for node in ast.walk(ast.parse(LOCAL.read_text())) if isinstance(node, ast.FunctionDef)}
+
+
+def calls_in(node: ast.AST, aliases: dict[str, str]) -> set[tuple[str, str]]:
+    """The calls of a function of a script inside one node of the local run, by the module and the name."""
+    return {(aliases[call.func.value.id], call.func.attr) for call in ast.walk(node)
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+            and isinstance(call.func.value, ast.Name) and call.func.value.id in aliases}
+
+
+def compiled_patterns() -> list[str]:
+    """The text of each regular expression that the local run compiles."""
+    return [node.args[0].value for node in ast.walk(ast.parse(LOCAL.read_text()))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "compile"
+            and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
 
 
 def local_code() -> tuple[dict[str, str], set[tuple[str, str]], set[tuple[str, str]], set[str], list[str]]:
@@ -291,6 +348,48 @@ class LocalRun(Temp):
         for text in texts:
             for rule in RULE_TEXTS:
                 self.assertNotIn(rule, text)
+
+    def rule_files(self) -> dict[str, Path | dict]:
+        """The files of a caller on the code host: a result, a text of a change request, a report, the changed
+        paths, and the answers of an agent."""
+        files = {"result": self.dir / "agent.json", "request": self.dir / "change-request.md",
+                 "report": self.dir / "report.md", "changed": self.dir / "changed", "answers": self.dir / "answers.md"}
+        files["result"].write_text(json.dumps({"type": "result", "subtype": "success", "is_error": False}))
+        files["request"].write_text("The change.\n")
+        report = f"{cf.CODE_REVIEW_MARKER}\nCommit: 1111111\n\nFiles not read: none\n\nHighest open severity: low\n"
+        files["report"].write_text(report)
+        files["changed"].write_bytes(b"app.py\0")
+        files["answers"].write_text("Dropped finding: the name: the issue names it\n")
+        files["comment"] = {cf.COMMENT_USER: {cf.USER_LOGIN: cf.RECORD_AUTHOR}, cf.COMMENT_BODY: report}
+        return files
+
+    def test_the_local_run_and_the_scripts_of_the_code_host_call_one_function_for_each_shared_rule(self):
+        """one-function-for-each-shared-rule, check 8."""
+        aliases, called, used, defined, _ = local_code()
+        functions = local_functions()
+        for rule, (module, function, callers, host, internals) in RULES.items():
+            with self.subTest(rule=rule):
+                name = module.__name__
+                # The local run calls the function of the rule in each function that does the rule, and defines no
+                # function of that name itself.
+                if callers:
+                    self.assertIn((name, function), called)
+                for caller in callers:
+                    self.assertIn((name, function), calls_in(functions[caller], aliases), caller)
+                self.assertNotIn(function, defined)
+                # The local run takes no name of the rule inside the function.
+                for internal in internals:
+                    self.assertNotIn(internal, used, internal)
+                # The caller on the code host reaches the same function.
+                stand_in = mock.MagicMock(side_effect=Reached)
+                with mock.patch.object(module, function, stand_in), self.assertRaises(Reached), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    host(self.rule_files())
+                self.assertTrue(stand_in.called, rule)
+        # No regular expression of the local run holds a text of these rules: a second copy would.
+        for pattern in compiled_patterns():
+            for text in RULE_PATTERN_TEXTS:
+                self.assertNotIn(text, pattern.lower(), pattern)
 
 
 def one_line(text: str) -> str:

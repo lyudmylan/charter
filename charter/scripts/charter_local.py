@@ -274,8 +274,6 @@ EARLIER_SEPARATOR = "\n\n=====\n\n"          # as the workflow writes the earlie
 PR_FIELDS = "number,state,headRefOid,baseRefName,url"
 ROLE_CODE_REVIEWER = "code_reviewer"
 REVIEW_DEPTH = "deep"
-REPORT_COMMIT = re.compile(r"^Commit:[ \t]*([0-9a-fA-F]{7,64})[ \t]*$", re.MULTILINE)
-SEVERITY_LINE = re.compile(r"^Highest open severity:.*$", re.IGNORECASE | re.MULTILINE)
 # The closed list of the workflow `review-code`, for the two folders of the container: the read tools, and two
 # commands of git that read. No command of `gh`: the program gives the reviewer the text of the issue.
 REVIEW_TOOLS = ("Read(//workspace/**),Read(//review/**),Glob(//workspace/**),Glob(//review/**),Grep(//workspace/**),"
@@ -360,7 +358,6 @@ MSG = {
     "review_step": "review: {text}",
     "reviewer_code": "the reviewer ended with the exit code {code}",
     "review_written": "review: {path}",
-    "no_severity": "the report holds no line of the highest open severity",
     "not_written": "review: no report is written: {reason}",
     "private_found": "private material: {hit}",
     "private_stays": "private material stays, and the verdict gives the merge to a person: {hit}",
@@ -566,9 +563,7 @@ def summary_of(result: dict | None) -> str:
     text = (result or {}).get(cr.AGENT_TYPE_RESULT)
     kept = []
     for line in (text if isinstance(text, str) else "").splitlines():
-        bare = cr.LIST_MARKER.sub("", line.strip())
-        attribution = cr.ATTRIBUTION_LINE.fullmatch(bare.strip(cr.AROUND_AN_ATTRIBUTION))
-        if not attribution and not NOT_IN_A_SUMMARY.search(line) and not WORK_OF_THE_AGENT.search(line):
+        if not cr.names_a_tool(line) and not NOT_IN_A_SUMMARY.search(line) and not WORK_OF_THE_AGENT.search(line):
             kept.append(line.rstrip())
     return "\n".join(kept).strip() or NO_SUMMARY
 
@@ -619,7 +614,7 @@ def agent(start: Start, text: str, out: Path) -> tuple[dict | None, str | None]:
     result = cr.agent_result(out)
     if code != 0:
         return result, msg("agent_failed", code=code)
-    if result is None or result.get(cr.AGENT_IS_ERROR) is True:
+    if cr.agent_failed(result):
         detail = (result or {}).get(cr.AGENT_SUBTYPE) or "no result"
         return result, msg("agent_error", detail=detail)
     return result, None
@@ -939,10 +934,10 @@ def review_folder(start: Start, folder: Path, issue: dict, skill: Path, base: st
         found["answers"] = True
     if reports:
         (folder / EARLIER_FILE).write_text("".join(path.read_text().rstrip("\n") + EARLIER_SEPARATOR for path in reports))
-        commit = REPORT_COMMIT.search(reports[-1].read_text())
-        if commit and git(start.root, "cat-file", "-e", f"{commit.group(1)}^{{commit}}", check=False).returncode == 0:
+        commit = cf.commit_of_report(reports[-1].read_text())
+        if commit and git(start.root, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode == 0:
             (folder / SINCE_FILE).write_bytes(git_out(start.root, "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-                                                      f"{commit.group(1)}..{head}"))
+                                                      f"{commit}..{head}"))
             found["since"] = True
     return found
 
@@ -990,8 +985,8 @@ def complete(result: Path, out: Path, changed: list[str], head: str) -> str:
     text, dropped, unknown = rv.code_report(report, changed)
     if text is None:
         raise Ended(FAILED_AGENT, rv.msg("no_unread_line"))
-    if not SEVERITY_LINE.search(text):
-        raise Ended(FAILED_AGENT, msg("no_severity"))
+    if not rv.has_severity(text):
+        raise Ended(FAILED_AGENT, rv.msg("no_severity"))
     for each in dropped:
         review_say(rv.msg("not_reviewed", path=each, intents=rv.INTENTS_DIR, plans=rv.PLANS_DIR))
     for each in unknown:
@@ -1084,7 +1079,7 @@ def review_head(start: Start, skill: Path, issue: dict, base: str, head: str) ->
         path = write_review(start, report, head)
         record.report = path
         outcome, reason = REVIEWED, ""
-        severity = SEVERITY_LINE.findall(report)
+        severity = rv.SEVERITY_LINE.findall(report)
         print(msg("review_written", path=path))
         print(severity[-1])
         return path
@@ -1150,9 +1145,6 @@ ANSWER_MESSAGE = "Answer round {round} of the review: {title}"
 SMALL_MESSAGE = "Answer the small points of the review: {title}"
 RECORD_GLOB = "*-issue-{number}*.json"
 REPORT_HEADING = "The newest report of the reviewer of the code"
-# The lines of the answers in the final text of the agent, after a list marker or in marks of code.
-ANSWER_FORM = re.compile(r"^(Corrected|Dropped finding|For a person):\s*\S.*$")
-DROPPED_PREFIX, PERSON_PREFIX, CORRECTED_PREFIX = "Dropped finding:", "For a person:", "Corrected:"
 # The reasons of the decision that end the loops closed, and those that give the decision to a person.
 CLOSED_REASONS = ("answer_closed", "answer_small_done")
 # `answer_done`: an answer with no commit handled the head commit already, and its new report is still open.
@@ -1246,24 +1238,20 @@ def dropped_lines(start: Start) -> list[str]:
         if data.get("outcome") != ANSWERED:
             continue
         for line in data.get("answers") or []:
-            if isinstance(line, str) and line.startswith(DROPPED_PREFIX):
-                rest = line[len(DROPPED_PREFIX):].strip()
-                if not rest.startswith(cg.AGENT_DROP):
-                    rest = cg.AGENT_DROP + rest
-                lines.append(f"{DROPPED_PREFIX} {rest}")
+            found = cr.DROPPED_LINE.match(line) if isinstance(line, str) else None
+            if found:
+                lines.append(cr.dropped_by_agent(found.group(1).strip()))
     return lines
 
 
 def answer_lines(result: dict | None) -> list[str]:
-    """The lines of the answers of the final text of the agent, in the forms `Corrected:`, `Dropped finding:`, and
-    `For a person:`."""
+    """The lines of the answers of the final text of the agent, in the forms of `answer_lines_in` of `charter_run.py`.
+    Only the local run reads its answers out of the final text, a text with the marks of Markdown, so a list marker and
+    the code marks come off each line before the forms are read."""
     text = (result or {}).get(cr.AGENT_TYPE_RESULT)
-    lines = []
-    for line in (text if isinstance(text, str) else "").splitlines():
-        bare = cr.LIST_MARKER.sub("", line.strip()).strip().strip("`").strip()
-        if ANSWER_FORM.match(bare):
-            lines.append(bare)
-    return lines
+    bare = [cr.LIST_MARKER.sub("", line.strip()).strip().strip("`").strip()
+            for line in (text if isinstance(text, str) else "").splitlines()]
+    return cr.answer_lines_in("\n".join(bare))
 
 
 def severity_of(report: str) -> str | None:
@@ -1276,7 +1264,7 @@ def local_facts(start: Start, pr: dict, issue: dict, changed: list[str], head: s
     `reviews/`, and the records of the answers of the issue in `records/`."""
     reports = [path.read_text() for path in earlier_reports(start)]
     newest = reports[-1] if reports else None
-    commit = REPORT_COMMIT.search(newest) if newest else None
+    commit = cf.commit_of_report(newest) if newest else None
     answered = [data for data in records_of(start) if data.get("outcome") == ANSWERED]
     newest_lines = (answered[-1].get("answers") or []) if answered else []
     facts = {
@@ -1292,9 +1280,9 @@ def local_facts(start: Start, pr: dict, issue: dict, changed: list[str], head: s
         cg.FACT_HEAD_COMMIT: head,
         cg.FACT_RUN: {cg.RUN_COMMIT: head, **{key: None for key in cg.RUN_NUMBERS}},
         cg.FACT_CODE_REVIEW_REPORTS: [severity_of(text) for text in reports],
-        cg.FACT_CODE_REVIEW_COMMIT: commit.group(1).lower() if commit else None,
+        cg.FACT_CODE_REVIEW_COMMIT: commit.lower() if commit else None,
         cg.FACT_ANSWERED: [str(data["answered"]) for data in answered if data.get("answered")],
-        cg.FACT_PERSON_POINTS: sum(1 for line in newest_lines if str(line).startswith(PERSON_PREFIX)),
+        cg.FACT_PERSON_POINTS: sum(1 for line in newest_lines if cr.PERSON_LINE.match(str(line))),
         cg.FACT_SMALL_POINTS: any(data.get("kind") == KIND_SMALL for data in answered),
     }
     unread = cg.unread_files(newest) if newest else None
@@ -1347,8 +1335,8 @@ class AnswerRecord(Record):
         data = json.loads(path.read_text())
         data.update({"kind": self.kind, "round": self.round, "answered": self.answered, "answers": self.lines})
         if self.kind == KIND_SMALL:
-            data["corrected"] = sum(1 for line in self.lines if line.startswith(CORRECTED_PREFIX))
-            data["dropped"] = sum(1 for line in self.lines if line.startswith(DROPPED_PREFIX))
+            data["corrected"] = sum(1 for line in self.lines if cr.CORRECTED_LINE.match(line))
+            data["dropped"] = sum(1 for line in self.lines if cr.DROPPED_LINE.match(line))
         stamp = self.began.strftime("%Y%m%dT%H%M%S%fZ")
         target = path.with_name(ANSWER_RECORD.format(stamp=stamp, number=self.start.number))
         path.unlink()
@@ -1460,8 +1448,8 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None) -> int:
             git(root, "checkout", "--quiet", "--detach", head)
             base = git(root, "merge-base", base_tip, head).stdout.strip()
             reports = earlier_reports(start)
-            commit = REPORT_COMMIT.search(reports[-1].read_text()) if reports else None
-            if again or not commit or commit.group(1).lower() != head.lower():
+            commit = cf.commit_of_report(reports[-1].read_text()) if reports else None
+            if again or not commit or commit.lower() != head.lower():
                 try:
                     review_head(start, skill, issue, base, head)
                 except Ended as e:
@@ -1597,7 +1585,7 @@ def verdict_facts(start: Start, pr: dict, issue: dict, base: str, head: str, res
     facts[cg.FACT_CHECKS] = results
     facts[cg.FACT_CHANGED_DETAILS] = changed_details(start.root, base)
     facts[cg.FACT_FALSE_FAILURES] = []
-    facts[cg.FACT_DROPPED_FINDINGS] = [line[len(DROPPED_PREFIX):].strip() for line in dropped_lines(start)]
+    facts[cg.FACT_DROPPED_FINDINGS] = [cr.DROPPED_LINE.match(line).group(1).strip() for line in dropped_lines(start)]
     facts[cg.FACT_FALSE_FINDINGS] = []
     run = run_of(start)
     if run is None:
