@@ -242,6 +242,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not verdict_of_a_local_run(work):
         return False
+    if not one_rule_on_both_sides(work):
+        return False
     if not list_of_a_local_run(work):
         return False
     if not headings_of_a_local_run(work):
@@ -847,7 +849,8 @@ elif args[:2] == ["pr", "view"]:
 '''
 # The fake docker: an agent changes the app; a check passes; the reviewer of a review, with the /review mount, prints
 # a report of the head commit of the clone as its final answer, at the severity FAKE_SEVERITY, `low` by default. An
-# agent of an answer, with FAKE_ANSWERS, ends with those lines.
+# agent of an answer, with FAKE_ANSWERS, ends with those lines. With FAKE_NO_SEVERITY the report has no line of the
+# highest open severity, and FAKE_SUBTYPE is the subtype of the result of an agent, `success` by default.
 LOCAL_DOCKER = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
 args = sys.argv[1:]
@@ -860,7 +863,8 @@ if any(a.endswith(",target=/review,readonly") for a in args):
     severity = os.environ.get("FAKE_SEVERITY", "low")
     report = ("The review is done.\n<!-- charter-code-review -->\nCommit: " + head +
               "\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | src/app.py:1 | The greeting has no test. | "
-              + severity + " |\n\nFiles not read: none\n\nHighest open severity: " + severity)
+              + severity + " |\n\nFiles not read: none" +
+              ("" if os.environ.get("FAKE_NO_SEVERITY") else "\n\nHighest open severity: " + severity))
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": report,
                       "num_turns": 5, "duration_ms": 20000, "total_cost_usd": 0.08}))
 elif "--check" not in args:
@@ -869,7 +873,7 @@ elif "--check" not in args:
         if os.environ.get("FAKE_ANSWERS"):
             # Each answer changes a path: an answer with no change makes no commit.
             app.write("# answer %d\n" % len(open(os.environ["FAKE_LOG"]).read().splitlines()))
-    print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
+    print(json.dumps({"type": "result", "subtype": os.environ.get("FAKE_SUBTYPE", "success"), "is_error": False,
                       "result": "The app greets.\n" + os.environ.get("FAKE_ANSWERS", ""),
                       "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}))
 '''
@@ -1078,6 +1082,85 @@ def verdict_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the verdict of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "evidence", "HEAD (no branch)"))
+
+
+def one_rule_on_both_sides(work: Path) -> bool:
+    """The scenario "one rule on both sides": with the clone, the bare origin, and the folder of the scenario "a local
+    run", the fake `gh` and the fake `docker` of that scenario on the path, the rules that the local run and a run on
+    the code host share give the same result through the commands of charter/bin. A local run whose agent ends with
+    the subtype `error_max_turns` and `is_error` false prints `outcome: failed agent`, pushes nothing, and opens no
+    change request. The review of a local run and `charter-review code` both refuse a report with no line of the
+    highest open severity. A report whose line `Commit:` is not directly under its marker names no commit: the verdict
+    of a local run in an agent tier is not ready, names no commit of the report, and merges nothing."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True, text=True).stdout.strip()
+    log = work / "rules.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_HEAD": head}
+    local = [str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone)]
+    # A failed subtype: the local run blocks the result, as a run on the code host does.
+    run = subprocess.run([*local, "--issue", "12"], cwd=work, capture_output=True, text=True, check=False,
+                         env={**env, "FAKE_SUBTYPE": "error_max_turns"})
+    if not step("one rule on both sides, a failed subtype ends a local run", run, 1, "outcome: failed agent",
+                "the result of the agent is an error: error_max_turns", absent=("outcome: published",)):
+        return False
+    pushed = subprocess.run(["git", "-C", str(origin), "rev-parse", "--verify", "--quiet", "run/12"], capture_output=True,
+                            text=True)
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    created = [c for c in calls if c[:3] == ["gh", "pr", "create"]]
+    shown = subprocess.CompletedProcess([], 0 if pushed.returncode != 0 and not created else 1, pushed.stdout, "")
+    if not step("one rule on both sides, a failed subtype pushes nothing and opens no change request", shown, 0):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    if not step("one rule on both sides, the clone is back on its branch", status, 0, "## main", absent=("?", " M")):
+        return False
+    # The line of the highest open severity: the review of a local run and the command of the code host refuse the
+    # same report.
+    before = sorted((folder / "reviews").glob("*-issue-7-*.md"))
+    run = subprocess.run([*local, "--issue", "7", "--review"], cwd=work, capture_output=True, text=True, check=False,
+                         env={**env, "FAKE_NO_SEVERITY": "1"})
+    if not step("one rule on both sides, the review of a local run refuses a report with no severity line", run, 1,
+                "the report holds no line of the highest open severity", absent=("Highest open severity:",)):
+        return False
+    shown = subprocess.CompletedProcess([], 0 if sorted((folder / "reviews").glob("*-issue-7-*.md")) == before else 1,
+                                        "", "")
+    if not step("one rule on both sides, no report is written", shown, 0):
+        return False
+    report, changed = work / "no-severity.md", work / "no-severity.changed"
+    report.write_text(f"<!-- charter-code-review -->\nCommit: {head}\n\n| item | finding |\n\nFiles not read: none\n")
+    changed.write_bytes(f"{APP}\0".encode())
+    if not step("one rule on both sides, charter-review code refuses a report with no severity line",
+                command("charter-review", "code", "--report", str(report), "--changed", str(changed), cwd=work), 1,
+                "the report holds no line of the highest open severity", "the report is not complete"):
+        return False
+    # The line `Commit:` directly under the marker: a report with a blank line between names no commit, so the verdict
+    # of a local run in an agent tier gives the merge to a person.
+    shutil.rmtree(folder / "reviews", ignore_errors=True)
+    shutil.rmtree(folder / "evidence", ignore_errors=True)
+    (folder / "reviews").mkdir()
+    (folder / "reviews" / f"20261213T000000000000Z-issue-7-{head}.md").write_text(
+        f"<!-- charter-code-review -->\n\nCommit: {head}\n\nNo finding.\n\nFiles not read: none\n\nHighest open severity: none\n")
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true"))
+    log.unlink()
+    try:
+        run = subprocess.run([*local, "--issue", "7", "--verdict"], cwd=work, capture_output=True, text=True,
+                             check=False, env=env)
+    finally:
+        contract.write_text(written)
+        shutil.rmtree(folder / "reviews", ignore_errors=True)
+    if not step("one rule on both sides, a line Commit: not under the marker names no commit", run, 1, "not ready\n",
+                f"the newest report names the commit None, not the head commit {head}",
+                "merge: a person merges: the verdict is not ready", absent=("merge: merged",)):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    shown = subprocess.CompletedProcess([], 0 if not [c for c in calls if c[:3] == ["gh", "pr", "merge"]] else 1,
+                                        json.dumps(calls), "")
+    return step("one rule on both sides, no merge for a report that names no commit", shown, 0)
 
 
 # The fake gh of a list: each issue by its number, the change request of `run/<N>` with the tip of that branch in the

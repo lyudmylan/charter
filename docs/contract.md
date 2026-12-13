@@ -276,7 +276,8 @@ a run on the code host chooses it today: with `--answer` the file `answers.md` o
 agent, and no title; else the file `change-request.md` of that folder and the title of the issue in the file of
 `--issue`, the issue as JSON that the run keeps, so the command reads no code host. A file of the folder that is missing
 or a link adds no text, as the step passes no such file. `--answer` with no `--result`, and a first run with no
-`--issue`, cannot run. The options `--request` and `--title` keep their meaning. The change request of the workflow
+`--issue`, cannot run. A file of `--issue` that is missing or no JSON cannot run, also with `--answer`, whose check
+takes no title. The options `--request` and `--title` keep their meaning. The change request of the workflow
 `run` after this one calls the command with `--result`; the workflow of this repo takes the scripts of its base
 branch, so the options are on the main branch first.
 
@@ -1284,7 +1285,8 @@ After the first run, a step takes the report out of the record of the run with `
 reads its line `Files not read:` with `charter-review second`, which lists each path of the line that is a changed
 file outside `intents/` and `plans/`, with its diff file. Before the version 0.3.70 the step read that line with
 `charter-review code --report <file> --changed <file> --not-read <file>`, an option that writes the same paths, one on
-each line, and the option stays. With one such path or more, the
+each line, and the option stays. For a report that is not complete the file is empty, also for a report that `code`
+refuses for its missing line of the highest open severity (version 0.3.78). With one such path or more, the
 reviewer runs a second time in the same round, with the same flags and the same closed list of tools. It
 reads the diff file of each of these files and gives the whole report again. The report of the round is the
 one of the second read when its final answer holds the marker, else the one of the first read. One second

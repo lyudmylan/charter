@@ -47,7 +47,7 @@ Intent: `intents/one-function-for-each-shared-rule.md`, checks 1 to 15.
    Command B, the command `private` of `charter/scripts/charter_run.py`: the options `--result DIR` (apart from
    `--request`), `--issue FILE` (apart from `--title`), and `--answer`. A new function `private_texts(result, answer,
    issue)` gives the title and the text: `answers.md` of DIR and no title for an answer, else `change-request.md` of
-   DIR and the title of the issue; `regular_text` reads the file, so a missing file or a link gives no text. Two new
+   DIR and the title of the issue; it reads the file of the issue whenever it is given, also for an answer; `regular_text` reads the file, so a missing file or a link gives no text. Two new
    messages for the options that do not go together. The usage text names the options.
 6. `tests/test_charter_facts_github.py`: in `CodeReview.test_each_report_gives_its_severity_in_order`,
    `CodeReview.test_the_two_reviews_stay_apart`, and `VerdictMerges.test_the_commit_of_the_newest_intent_report_is_a_fact`,
@@ -76,7 +76,8 @@ Intent: `intents/one-function-for-each-shared-rule.md`, checks 1 to 15.
 `charter/scripts/charter_local.py`, `charter/.claude-plugin/plugin.json`,
 `charter-practices/.claude-plugin/plugin.json`, `docs/contract.md`, `docs/decisions.md`,
 `tests/test_one_function_for_each_shared_rule.py`, `tests/test_run_calls_the_commands.py`,
-`tests/test_charter_facts_github.py`, `tests/test_milestone.py`, `tests/test_run_checks_private_material.py`.
+`tests/test_charter_facts_github.py`, `tests/test_milestone.py`, `tests/test_run_checks_private_material.py`,
+`tests/product.py`.
 `intents/one-function-for-each-shared-rule.md`, `plans/one-function-for-each-shared-rule.md`.
 
 ## Tests
@@ -90,7 +91,8 @@ code host and to the one of the local run, and compares the results; each case t
 - `ToolAsAuthor`: the cases of `Publish.test_the_text_holds_no_line_that_names_a_tool_as_the_author` of
   `tests/test_run.py`, apart from the closing line, through `text` and through `summary_of`, for check 3.
 - `CommitLine`: each report of the intent as a comment for `report_commit`, as the newest file of `reviews/` for the
-  facts of the local run, and as a report for `has_commit`, for check 4.
+  facts of the local run, and as a report for `has_commit`; and the markers of the two reviewers, one object in
+  `charter_review.py` and `charter_facts_github.py`, with no literal of a marker in `charter_review.py`, for check 4.
 - `AnswerLines`: one text through `answer_lines` from a file and through the answer lines of a result, a line in a
   list and a line in code marks on each side, and the counts of a record of a local answer on the small points and
   the person points of its decision, for check 5.
@@ -120,5 +122,9 @@ caller on the code host with the function replaced by a stand-in that stops it, 
 shared steps, for check 8. One more entry runs the command `commit` and shows that it reaches `commit_of_report`.
 The existing test of the shared steps does not change.
 
-`tests/test_charter_facts_github.py`: the three tests of step 5. `tests/test_milestone.py`: the window of the group E.
-`tests/test_run_checks_private_material.py`: the version of step 8.
+`tests/test_charter_facts_github.py`: the three tests of step 6. `tests/test_milestone.py`: the window of the group E.
+`tests/test_run_checks_private_material.py`: the version of step 9.
+
+`tests/product.py`: the fake `docker` of the local scenarios takes `FAKE_SUBTYPE` for the result of an agent and
+`FAKE_NO_SEVERITY` for a report with no severity line; the new scenario "one rule on both sides", after "the verdict
+of a local run", shows the cases 1, 10, and 3 through `charter-local` and `charter-review`, for check 14.

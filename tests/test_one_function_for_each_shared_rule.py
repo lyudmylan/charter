@@ -8,6 +8,7 @@ test runs an agent: the local run runs with the fake `gh` and the fake `docker` 
 step of `review-code` that posts runs with `bash -e` and a stand-in for `gh`.
 """
 
+import ast
 import contextlib
 import io
 import json
@@ -207,6 +208,13 @@ class CommitLine(Folder):
         self.assertTrue(rv.has_commit(REPORTS["capital letters"][0], HEAD.upper()))
         self.assertFalse(rv.has_commit(f"{CODE}\nCommit: abc{REST}", "abc"))
         self.assertFalse(rv.has_commit(REPORTS["a real report of the reviewer of the code"][0], ""))
+        # Each marker has one text in the scripts: `charter_review.py` takes it from the facts collector and holds no
+        # literal of it.
+        self.assertIs(rv.CODE_MARKER, cf.CODE_REVIEW_MARKER)
+        self.assertIs(rv.INTENT_MARKER, cf.REVIEW_MARKER)
+        tree = ast.parse((ROOT / "charter" / "scripts" / "charter_review.py").read_text())
+        literals = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        self.assertFalse(literals & {cf.CODE_REVIEW_MARKER, cf.REVIEW_MARKER})
 
 
 # ---------------------------------------------------------------------------
@@ -415,9 +423,14 @@ class PrivateCommand(Folder):
                 self.assertNotIn("the text of the change request", out)
                 code, out = self.private("--result", str(self.folder), "--answer")
                 self.assertEqual(code, cc.PASS, out)
-        # The options that do not go together cannot run: an answer with no folder, and a first run with no issue.
+        # The options that do not go together cannot run: an answer with no folder, and a first run with no issue. A
+        # file of the issue that is missing or no JSON cannot run, also for an answer, whose check takes no title.
+        malformed = self.dir / "malformed.json"
+        malformed.write_text("not json\n")
         for args in (("--answer",), ("--result", str(self.folder)), ("--issue", str(self.issue)),
-                     ("--result", str(self.folder), "--issue", str(self.dir / "missing.json"))):
+                     ("--result", str(self.folder), "--issue", str(self.dir / "missing.json")),
+                     ("--result", str(self.folder), "--issue", str(self.dir / "missing.json"), "--answer"),
+                     ("--result", str(self.folder), "--issue", str(malformed), "--answer")):
             with self.subTest(args=args):
                 self.assertEqual(self.private(*args)[0], cc.CANNOT_RUN)
 

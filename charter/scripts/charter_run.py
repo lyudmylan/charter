@@ -1354,11 +1354,13 @@ def private_brief(issue: dict, intent: str, hits: list[str]) -> str:
 def private_texts(result: Path, answer: bool, issue: Path | None) -> tuple[str, str]:
     """The title and the text that the check of private material reads in a run on the code host: for an answer the
     file of the answers of the folder of the result of the agent, and no title; else the text of the change request of
-    that folder and the title of the issue of FILE. A file that is missing, a link, or no regular file adds no text:
-    the agent wrote the folder, so a link is not followed."""
+    that folder and the title of the issue of FILE. The file of the issue is read whenever it is given, so a missing or
+    malformed file cannot run also for an answer. A file of the folder that is missing, a link, or no regular file adds
+    no text: the agent wrote the folder, so a link is not followed."""
     name = ANSWERS_FILE if answer else CHANGE_REQUEST_FILE
     text = regular_text(result / name) or ""
-    title = "" if answer else str(load_object(issue).get(ISSUE_TITLE) or "")
+    issued = load_object(issue) if issue is not None else {}
+    title = "" if answer else str(issued.get(ISSUE_TITLE) or "")
     return title, text
 
 

@@ -110,7 +110,9 @@ sides call it, so a correction of a rule reaches both sides, and a test fails wh
     command reads the file `answers.md` of the folder and no title; else the file `change-request.md` of the folder
     and the title of the issue, with no call of the code host. A file that is missing or a link adds no text, as the
     two steps "Check the result for private material" and "Take and check the result of the correction" of the
-    workflow `run` choose today. `--answer` with no `--result`, and a first run with no `--issue`, cannot run.
+    workflow `run` choose today. `--answer` with no `--result`, and a first run with no `--issue`, cannot run. The
+    file of `--issue` is read whenever it is given, so a missing or malformed file cannot run also for an answer,
+    whose check takes no title.
     `--request` and `--title` keep their meaning, since the local run and the tests of the work item 253 may use
     them; a run gives the same hits with the new options as with the options of today for the same text.
 - The test class of the shared steps, `LocalRun` of `tests/test_run_calls_the_commands.py`, gets a list `RULES` with
@@ -168,7 +170,8 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/test_one_function_for_each_shared_rule.py::ToolAsAuthor.test_both_sides_keep_the_same_lines`
 4. Rule 3: for a real report of each reviewer, for text before the marker, spaces after the commit, capital letters,
    no line `Commit:`, and each of the cases 3 to 8, the facts collector, the facts of the local run, and
-   `has_commit` give the same commit, or none, as the case says.
+   `has_commit` give the same commit, or none, as the case says. The marker of each reviewer in `charter_review.py`
+   is the object of `charter_facts_github.py`, and `charter_review.py` holds no literal of a marker.
    test: `tests/test_one_function_for_each_shared_rule.py::CommitLine.test_the_three_readers_give_the_same_commit`
 5. Rule 4: for a text with each of the six forms (case 9) and lines of no form, the answer lines of the code host
    and of the local run are the same lines; a line in a list or in code marks is an answer line of the local run
@@ -196,7 +199,7 @@ Each check proves one sentence of the goal or of the scope.
 10. Command B: for a first run and for an answer, `private` with `--result`, `--issue`, and `--answer` gives the same
     output and exit code as the options of today for the text that the step chooses; a missing file and a link add no
     text, as the step passes no such file; `--answer` with no `--result`, a first run with no `--issue`, `--issue`
-    alone, and a missing file of the issue cannot run.
+    alone, a missing file of the issue, and a missing or malformed file of the issue with `--answer` cannot run.
     test: `tests/test_one_function_for_each_shared_rule.py::PrivateCommand.test_the_command_chooses_the_text_as_the_step_did`
 11. The "done" line of the issue #240 as a whole: the three workflows `review-code`, `review-intents`, and `run`,
    each in the workflow of this repo and in its template, call the script commands of Charter for their steps of
@@ -214,9 +217,16 @@ Each check proves one sentence of the goal or of the scope.
 13. The existing tests pass, each with the checks it has today; the three tests of
     `tests/test_charter_facts_github.py` assert the same facts with commits of 40 characters.
     command: `python3 -m unittest discover -s tests`
-14. The quality checks and the contract checks of this repo pass. The product test passes as before: its scenarios
-    give a result with the subtype `success`, a report with its line `Commit:` under the marker and its line of the
-    severity, and answer lines that each side takes today, so no scenario of it shows a change; checks 1 to 10 do.
+14. The quality checks and the contract checks of this repo pass. The product test passes, and its new scenario "one
+    rule on both sides", after the scenario "the verdict of a local run" on the same clone and folder, shows three of
+    the changes through the commands of `charter/bin`: case 1, a local run whose agent ends with `error_max_turns` and
+    `is_error` false prints `outcome: failed agent`, pushes no branch, and opens no change request; case 10, the review
+    of a local run and `charter-review code` both refuse a report with no line of the highest open severity, and no
+    report is written; case 3, a report whose line `Commit:` stands after a blank line under the marker names no
+    commit, so the verdict of a local run in an agent tier is not ready, says that the newest report names no commit
+    of the head commit, and merges nothing. The other
+    cases change a value that no command of `charter/bin` prints apart from these three (the facts of the code host, a
+    record of an answer, the text of an answer), and checks 1 to 10 show them.
     command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`
     command: `python3 charter/scripts/charter_check.py all charter.toml`
     command: `python3 tests/product.py`
