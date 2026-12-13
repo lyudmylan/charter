@@ -128,7 +128,7 @@ class Temp(unittest.TestCase):
     the record of the run, and the fake tools."""
 
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
+        self.dir = Path(tempfile.mkdtemp()).resolve()  # the program prints resolved paths; on macOS TMPDIR is a link
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         self.clone, self.folder, self.home = self.dir / "clone", self.dir / "person", self.dir / "home"
         self.origin, self.fake = self.dir / "origin.git", self.dir / "fake"
