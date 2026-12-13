@@ -18,7 +18,9 @@ Intent: `intents/work-item-252.md`, checks 1 to 11.
    reads the three headings of the contract into `start.headings`. `ready(issue, headings)` compares the whole lines,
    without trailing blanks, with them and names each missing heading in the order goal, checks, out of scope. A
    function `checks_part(body, heading)` gives the part under the heading of the checks, to the next heading line of
-   the same or a higher level, or to the end. The texts `BRIEF`, `ANSWER_BRIEF`, `SMALL_BRIEF`, `REVIEW_BRIEF`, and
+   the same or a higher level, or to the end; the run puts that part, with a label, after the text of the issue in
+   the brief of the run and of the answers, and into `checks.md` of the review folder, which the briefs of the
+   reviewer name. The texts `BRIEF`, `ANSWER_BRIEF`, `SMALL_BRIEF`, `REVIEW_BRIEF`, and
    `SECOND_BRIEF` get a sentence with the three headings and the rule of the part of the checks; the text of the issue
    stays as it is, under the line that marks it as data, and in `/review/issue.md`. The docstring names the headings
    of the contract.

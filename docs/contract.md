@@ -1603,7 +1603,7 @@ The program, not the agent, does each step, in this order, and stops at the firs
    of the contract, and says that the acceptance checks are the part of the issue under the heading of the checks,
    to the next heading line of the same or a higher level, or to the end of the text; it tells the agent to
    change only the clone, to commit nothing, and to end with a summary of the change, then the text of the issue
-   under the line that marks it as data. The text of the issue serves as the intent; the brief names no file of
+   and its part under the heading of the checks, as the program reads it, under the line that marks them as data. The text of the issue serves as the intent; the brief names no file of
    Charter, holds no word `Charter`, and asks for no intent file and no plan file.
 4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
    `run/<N>` from it, and one fresh container with the command of `charter-container run` and one more mount, the
@@ -1668,7 +1668,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
    where it was at the end, also after a failure.
 3. The review folder, a temporary folder outside the clone and outside the folder of the person: the diff files, with
    `charter-review diffs` against the merge base of the base branch, in `diff/`; the title and the text of the issue,
-   in `issue.md`; a copy of `SKILL.md` and `judgments.md` of the skill; the earlier reports of the same issue from
+   in `issue.md`; the part of the issue under the heading of the checks, as the program reads it, in `checks.md`;
+   a copy of `SKILL.md` and `judgments.md` of the skill; the earlier reports of the same issue from
    `reviews/`, newest last, in `earlier-reports.md`; and, when the newest one names a commit that the clone holds,
    the diff from that commit to the head commit in `since.diff`.
 4. The reviewer in a fresh container of the image of `charter-container`, with the command line of
@@ -1681,7 +1682,7 @@ The program, not the agent, does each step, in this order, and stops at the firs
    `--dangerously-skip-permissions`.
 5. The brief: a fixed text. The reviewer follows `/review/SKILL.md` at the depth `deep`; the intent is the text of
    the issue in `/review/issue.md`, with the three headings of the contract of the person, and the acceptance checks
-   are the part under the heading of the checks; the run has no intent file and no plan, so their absence is no
+   are the part under the heading of the checks, also in `/review/checks.md`; the run has no intent file and no plan, so their absence is no
    finding; the
    diff files are listed in `/review/diff/index.md`; the results of the checks are not given; the report holds the
    line `Commit: <head commit>`; the earlier reports and `since.diff` when they exist; the report is the final
@@ -1733,8 +1734,8 @@ The program, not the agent, does each step, and stops at the first step that fai
    (the clone at `/workspace`, its `.git` read only over `/workspace/.git`, the token of Claude by its name only,
    `-p`, the brief, `--output-format json`, `--dangerously-skip-permissions`). The brief is a fixed text with the
    instruction files, the threshold, the check commands, and the three headings of the contract of the person, with
-   the part under the heading of the checks as the acceptance checks, then the newest report and the text of the issue under
-   the line that marks them as data; it asks for one line for each finding, `Corrected: <finding>: <what changed>`,
+   the part under the heading of the checks as the acceptance checks, then the newest report, the text of the issue, and
+   its part under the heading of the checks under the line that marks them as data; it asks for one line for each finding, `Corrected: <finding>: <what changed>`,
    `Dropped finding: <finding>: <reason>`, or `For a person: <finding>: <reason>`. For the answer on the small points
    (`small=true` of the decision), the brief of the small points: each finding below the threshold and each note
    decided one time, `Corrected:` or `Dropped finding:`; no point moves to an issue.
