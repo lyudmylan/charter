@@ -1004,7 +1004,7 @@ def reviewed(start: Start, folder: Path, work: Path, base: str, head: str, found
     read."""
     (work / "changed").write_bytes(git_out(start.root, "diff", "--name-only", "-z", f"{base}...HEAD"))
     changed = rv.changed_all(work / "changed")
-    model = str(start.values.get(cg.FIELD_MODEL.format(role=ROLE_CODE_REVIEWER)) or cg.DEFAULT_MODELS[ROLE_CODE_REVIEWER])
+    model = cg.model_of(start.values, ROLE_CODE_REVIEWER)
     turns = rv.turns(rv.changed_code(work / "changed"))
     review_say(f"the reviewer reads the change at {head}, {len(changed)} changed paths")
     reviewer(reviewer_command(start, folder, review_brief(start, base, head, found), model, turns), work / FIRST_RESULT)

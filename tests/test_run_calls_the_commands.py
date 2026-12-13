@@ -4,9 +4,13 @@ Intent: run-calls-the-script-commands. Run: python3 -m unittest discover -s test
 
 Each test names the intent and the check that it implements, in its docstring. No test calls the code host and no
 test runs an agent: the step of the outcome runs with `bash -e`, the scripts of this version or no scripts, and a
-stand-in for `gh` on the path.
+stand-in for `gh` on the path. The class `LocalRun` reads the local run as code and runs each command of a shared step
+with its function replaced by a stand-in.
 """
 
+import ast
+import contextlib
+import io
 import json
 import re
 import shutil
@@ -14,10 +18,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
+import charter_check as cc  # noqa: E402
+import charter_gate as cg  # noqa: E402
+import charter_review as rv  # noqa: E402
 import charter_run as cr  # noqa: E402
 from test_run import (AGENT_STEP, AGAIN_STEP, ANSWER_PUBLISH_STEP, BRANCH_STEP, BRIEF_STEP, DECIDE_STEP,  # noqa: E402
                       FETCH_STEP, FIND_STEP, FORM_STEP, GATE_STEP, INSTALL_STEP, MOVE_STEP, NO_NUMBER_STEP,
@@ -146,6 +154,142 @@ class Steps(Temp):
                     expected = " ".join(reason.split()) if reason else \
                         "the run stopped before its result; the log of the job names the cause"
                     self.assertEqual(copy[-1], f"Reason: {expected}")
+
+
+LOCAL = ROOT / "charter" / "scripts" / "charter_local.py"
+ALL_WORKFLOWS = {name: ((WORKFLOWS / name).read_text(), (TEMPLATES / name).read_text())
+                 for name in ("review-code.yml", "review-intents.yml", "run.yml", "verdict.yml")}
+REACHED = object()       # a stand-in that stops the command where it reaches the function of the step
+# Each step that a workflow of the factory and the local run both do: the module, the functions behind it (the last one
+# stops the command; each other one gives the value next to it), the workflows that call its command, the arguments of
+# the command, and the names that the local run must not use, since they are the rule inside the function.
+SHARED = {
+    "the report out of the output of a reviewer": (
+        rv, {"extract": REACHED}, ("review-code.yml", "review-intents.yml"), ["extract", "--result", "{f}", "--out", "{o}"],
+        ("CODE_MARKER", "INTENT_MARKER", "REVIEWERS", "report_of", "result_text")),
+    "the report of the round": (
+        rv, {"round_report": REACHED}, ("review-code.yml", "review-intents.yml"),
+        ["round", "--first", "{f}", "--second", "{f}", "--out", "{o}"],
+        ("CODE_MARKER", "INTENT_MARKER", "REVIEWERS", "text_of_a_read")),
+    "the list of the second read": (
+        rv, {"second_lines": REACHED}, ("review-code.yml",),
+        ["second", "--report", "{f}", "--changed", "{c}", "--diffs", "{d}", "--base", "main", "--out", "{o}"],
+        ("not_read", "diff_name")),
+    "the check of a complete report": (
+        rv, {"has_commit": True, "code_report": REACHED}, ("review-code.yml",),
+        ["code", "--report", "{f}", "--changed", "{c}", "--commit", "1111111"],
+        ("CODE_MARKER", "COMMIT_START", "not_read", "unread_line")),
+    "the diff files of the review": (
+        rv, {"write_diffs": REACHED}, ("review-code.yml",), ["diffs", "--base", "main", "--out", "{d}"], ("DIFF_INDEX",)),
+    "the limit of turns of the reviewer": (
+        rv, {"turns": REACHED}, ("review-code.yml",), ["turns", "--changed", "{c}"], ()),
+    "the gate of the boundary": (
+        cg, {"effective": "{e}", "gate_boundary": REACHED}, ("run.yml",),
+        ["boundary", "--contract", "{k}", "--changed", "{c}"], ("FIELD_NO_WRITE",)),
+    "the decision on an answer": (
+        cg, {"load_facts": {}, "effective": "{e}", "answer_of": REACHED}, ("run.yml",),
+        ["answer", "--facts", "{f}", "--contract", "{k}"], ("answer_state", "RUN_BRANCH", "review_loop_state")),
+    "the verdict and its evidence record": (
+        cg, {"load_facts": {}, "effective": "{e}", "gate_verdict": (True, [], {}), "build_record": REACHED}, ("verdict.yml",),
+        ["verdict", "--facts", "{f}", "--contract", "{k}"], ("merge_decision", "tier_of_change", "gate_plan", "RECORD_KEYS")),
+    "the model of an agent role": (
+        cg, {"effective": "{e}", "model_of": REACHED}, ("review-code.yml", "review-intents.yml", "run.yml"),
+        ["model", "--role", "code_reviewer", "--contract", "{k}"], ("FIELD_MODEL", "DEFAULT_MODELS")),
+}
+# The literals of the rules of the shared steps: the local run holds none of them as a text of its own.
+RULE_TEXTS = (rv.CODE_MARKER, rv.INTENT_MARKER, cc.FIELD_NO_WRITE, cg.FIELD_MODEL.split("{")[0],
+              *cg.DEFAULT_MODELS.values())
+
+
+class Reached(Exception):
+    pass
+
+
+def calls_command(text: str, script: str, command: str) -> bool:
+    """Whether a step of the workflow text runs the command of the script with an option other than `--help`. A step
+    that names the script in the variable SCRIPT counts as well."""
+    call = re.compile(rf'{script}\.py"? {command} --(?!help\b)')
+    for step in re.split(r"\n      - ", text):
+        named = re.search(r'^\s*SCRIPT="[^"]*/([\w.]+)"$', step, re.M)
+        if named:
+            step = step.replace('"$SCRIPT"', f'{named.group(1)}"')
+        if call.search(step):
+            return True
+    return False
+
+
+def local_code() -> tuple[dict[str, str], set[tuple[str, str]], set[tuple[str, str]], set[str], list[str]]:
+    """The local run as code: its aliases of the scripts, the calls and the names that it takes from them, the names of
+    its own functions, and its texts."""
+    tree = ast.parse(LOCAL.read_text())
+    aliases = {alias.asname or alias.name: alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+               for alias in node.names}
+    used = {(aliases[node.value.id], node.attr) for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases}
+    called = {(aliases[node.func.value.id], node.func.attr) for node in ast.walk(tree)
+              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+              and isinstance(node.func.value, ast.Name) and node.func.value.id in aliases}
+    defined = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    texts = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+    return aliases, called, used, defined, texts
+
+
+class LocalRun(Temp):
+    def command_reaches(self, module, functions: dict, argv: list[str]) -> dict:
+        """Run the command of the module with each function of the step replaced; returns the stand-ins."""
+        files = {"f": self.dir / "file.md", "o": self.dir / "out.md", "c": self.dir / "changed", "d": self.dir / "diff",
+                 "k": self.dir / "charter.toml"}
+        files["f"].write_text("report\n")
+        files["c"].write_bytes(b"app.py\0")
+        effective = cc.Effective({}, {}, [], "", {})
+        stand_ins = {}
+        with contextlib.ExitStack() as stack:
+            for name, value in functions.items():
+                if value is REACHED:
+                    stand_in = mock.MagicMock(side_effect=Reached)
+                else:
+                    stand_in = mock.MagicMock(return_value=effective if value == "{e}" else value)
+                stand_ins[name] = stack.enter_context(mock.patch.object(module, name, stand_in))
+            args = [str(files[a[1]]) if a.startswith("{") else a for a in argv]
+            with self.assertRaises(Reached), contextlib.redirect_stdout(io.StringIO()):
+                module.main(args)
+        return stand_ins
+
+    def test_the_local_run_and_the_workflows_call_one_function_for_each_shared_step(self):
+        """run-calls-the-script-commands, check 6."""
+        aliases, called, used, defined, texts = local_code()
+        for step, (module, functions, workflows, argv, internals) in SHARED.items():
+            with self.subTest(step=step):
+                name = module.__name__
+                self.assertIn(name, aliases.values())
+                target = list(functions)[-1]
+                # The local run calls the function of the step, and defines no function of that name itself.
+                self.assertIn((name, target), called)
+                self.assertNotIn(target, defined)
+                # The command of the script reaches that same function through its `main`.
+                for function, stand_in in self.command_reaches(module, functions, argv).items():
+                    self.assertTrue(stand_in.called, function)
+                # Each workflow of the step, and its template, calls that command, not only its help.
+                for workflow in workflows:
+                    for text in ALL_WORKFLOWS[workflow]:
+                        self.assertTrue(calls_command(text, name, argv[0]), workflow)
+                # The local run takes no name of the rule inside the function.
+                for internal in internals:
+                    self.assertNotIn((name, internal), used, internal)
+        # The local run writes no text of the rules of these steps itself.
+        for text in texts:
+            for rule in RULE_TEXTS:
+                self.assertNotIn(rule, text)
+
+    def test_the_check_of_private_material_is_not_shared_yet(self):
+        """run-calls-the-script-commands, check 6: the local run calls the function, and no workflow calls the
+        command yet."""
+        _, called, _, defined, _ = local_code()
+        self.assertIn(("charter_run", "private_check"), called)
+        self.assertNotIn("private_check", defined)
+        for workflow, texts in ALL_WORKFLOWS.items():
+            for text in texts:
+                self.assertFalse(calls_command(text, "charter_run", "private"), workflow)
 
 
 def one_line(text: str) -> str:
