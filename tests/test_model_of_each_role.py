@@ -39,6 +39,7 @@ GIT_USER = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
 
 SETTINGS_STEP, PLANNER_STEP, AGAIN_STEP, AGENT_STEP = ("Write the settings of the run", "Run the planner", "Run the planner again",
                                                        "Run the agent")
+CORRECTION_STEP = "Run the agent for the correction"   # a-run-on-the-code-host-checks-private-material
 TIER_STEP, MODEL_STEP = "Read the tier of the change and the depth of its review", "Read the model of the reviewer"
 RUN_FILES = {"this workflow": (WORKFLOWS / "run.yml").read_text(), "the template": (TEMPLATES / "run.yml").read_text()}
 # The reviewer workflows: the step that reads the model, and the id of that step.
@@ -240,16 +241,17 @@ class Run(Temp):
 
     def test_each_call_of_an_agent_takes_its_model(self):
         """model-of-each-role, check 5: each call of `claude -p` takes the model of its step: the two runs of the
-        planner take the model of the planner, and the run of the agent, which also answers the findings, takes the
-        model of the developer. With a model the call passes `--model <name>`, with an empty one no `--model`. The
+        planner take the model of the planner, and the run of the agent, which also answers the findings, and the agent
+        of a correction of private material take the model of the developer. With a model the call passes `--model <name>`, with an empty one no `--model`. The
         steps are the same text in the workflow and in its template."""
         for name, text in RUN_FILES.items():
             with self.subTest(file=name):
                 calls = re.findall(r"^ *claude -p .*$", text, re.M)
-                self.assertEqual(len(calls), 3)
+                self.assertEqual(len(calls), 4)
                 for call in calls:
                     self.assertTrue(call.strip().startswith('claude -p ${MODEL:+--model "$MODEL"} --settings "$SETTINGS"'), call)
-                for step, role in ((PLANNER_STEP, "planner"), (AGAIN_STEP, "planner"), (AGENT_STEP, "developer")):
+                for step, role in ((PLANNER_STEP, "planner"), (AGAIN_STEP, "planner"), (AGENT_STEP, "developer"),
+                                   (CORRECTION_STEP, "developer")):
                     block = step_text(text, step)
                     self.assertIn(f"          MODEL: ${{{{ steps.settings.outputs.{role}_model }}}}\n", block)
                     self.assertEqual(block.count("claude -p"), 1)

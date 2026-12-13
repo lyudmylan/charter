@@ -69,8 +69,8 @@ does and why; a line on the work of the agent, such as "Nothing is committed.", 
 Also, a run checks its own change for private material before it publishes it, with the patterns of the verdict:
 the added lines, the commit messages, the title, and the text of the change request. The check runs outside the
 agent and tells the agent only the place and the field of each hit, never the pattern or the value, and
-the agent corrects each hit once. A hit that stays still publishes, and the verdict gives the merge to a person. The
-local run does it now; the run on the code host does it after a person adds its step to the workflow of the run.
+the agent corrects each hit once. A hit that stays still publishes, and the verdict gives the merge to a person.
+The local run and the run on the code host do it, for a first run and for an answer.
 The reviewer of the code reviews the change request of a local run in a container of its own, and its report is a
 file in the folder of the person, with the head commit that it describes; the change request gets no comment. On
 the code host the account of the workflow posts each report, and the verdict counts only a report of that account;

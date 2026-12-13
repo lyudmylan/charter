@@ -43,7 +43,9 @@ PROBE_LINES = {
 }
 RUNNER_FILES = ("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STATE")
 BRIEFS = {PLANNER_STEP: ("planner-brief.md", "planner.json"), AGAIN_STEP: ("planner-again-brief.md", "planner-again.json"),
-          AGENT_STEP: ("brief.md", "agent.json")}
+          AGENT_STEP: ("brief.md", "agent.json"),
+          # a-run-on-the-code-host-checks-private-material: the agent of a correction.
+          "Run the agent for the correction": ("private-brief.md", "agent-private.json")}
 SANDBOX_SENTENCES = ("The sandbox of this machine puts empty files and folders into this folder, with names such as "
                      "`.bashrc`, `.gitconfig`, `.mcp.json`, and `.claude`.",
                      "They are not of the repo and not of your work: leave them, and do not report them as a change.")
@@ -180,8 +182,8 @@ class Probes(Temp):
 
 class Agents(Temp):
     def test_the_agent_gets_no_file_of_the_runner(self):
-        """points-of-the-workflow-files, check 4: the command of the planner, of its second try, and of the
-        developer starts with none of the five variables of the runner, and with the token of the model."""
+        """points-of-the-workflow-files, check 4: the command of the planner, of its second try, of the
+        developer, and of the agent of a correction starts with none of the five variables of the runner, and with the token of the model."""
         for where, folder in FOLDERS.items():
             text = (folder / "run.yml").read_text()
             for name, (brief, result) in BRIEFS.items():
