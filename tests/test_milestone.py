@@ -503,10 +503,10 @@ class Texts(unittest.TestCase):
             # answer-to-the-gate-of-the-documents the row E26, removed-test-file the row E27, and
             # answer-at-the-limit the row E28, second-try-of-the-intent-reviewer the row E29, and
             # model-of-each-role the row E30, person-points-stop-the-factory the row E31, and
-            # move-of-charter-needs-no-intent the row E32, private-material-in-each-change the row E33, and
-            # review-code-calls-the-script-commands the row E34.
+            # move-of-charter-needs-no-intent the row E32, private-material-in-each-change the row E33,
+            # review-code-calls-the-script-commands the row E34, and review-intents-calls-the-script-commands the row E35.
             later = [row for row in rows if row.startswith("| ")]
-            self.assertIn(found[0], later[-20:], "the new row is the last of its group, or before E16 to E34")
+            self.assertIn(found[0], later[-21:], "the new row is the last of its group, or before E16 to E35")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())

@@ -82,7 +82,9 @@ class Reports(Temp):
         that marker on. A marker that the report quotes in its text does not move the start. The reviewer of the code
         cuts its first report and the report of its second read by the same rule. review-code-calls-the-script-commands,
         check 4: the steps of the reviewer of the code run with the scripts of this version, and its report holds the
-        line of the files not read."""
+        line of the files not read. review-intents-calls-the-script-commands, check 4: the step of the intent reviewer
+        runs with the scripts of this version too, with a command `close` that passes, because the report holds no
+        answers."""
         for name, marker in MARKERS.items():
             report = f"{marker}\nCommit: {HEAD}\n\n| item | finding |\nA line that quotes {marker} in its text.\n\nHighest open severity: low"
             cases = {"two markers": (f"{marker}\nI write the report now, and it starts at {marker} below.\n{report}", report),
@@ -100,9 +102,9 @@ class Reports(Temp):
                 code = name == "review-code.yml"
                 for case, (result, posted) in cases.items():
                     with self.subTest(file=name, where=where, case=case):
-                        self.assertEqual(self.post(step, result, scripts=code), posted)
+                        self.assertEqual(self.post(step, result, close_passes=not code), posted)
                         if code:
-                            self.assertEqual(self.post(step, result, second=True, scripts=True), posted)
+                            self.assertEqual(self.post(step, result, second=True), posted)
                             self.assertEqual(self.first(run_block(text, FIRST_STEP), result), posted)
 
     def record(self, folder: Path, result: str) -> Path:
@@ -110,12 +112,11 @@ class Reports(Temp):
         path.write_text(json.dumps([{"type": "system"}, {"type": "result", "result": result}]))
         return path
 
-    def post(self, step: str, result: str, second: bool = False, scripts: bool = False) -> str | None:
-        """Runs the post step with a record of the reviewer; with `second`, the record is the one of the second read;
-        with `scripts`, the folder of the runner holds the scripts of this version."""
+    def post(self, step: str, result: str, second: bool = False, close_passes: bool = False) -> str | None:
+        """Runs the post step with a record of the reviewer and the scripts of this version; with `second`, the record
+        is the one of the second read; with `close_passes`, the command `close` of the review script passes."""
         folder = self.folder("post")
-        if scripts:
-            with_scripts(folder / "temp")
+        with_scripts(folder / "temp", close_passes=close_passes)
         fake(folder, "gh", 'cp "$5" "$POSTED"\n')
         record = self.record(folder, result)
         env = {"RUNNER_TEMP": str(folder / "temp"), "PR_NUMBER": "7", "EXECUTION_FILE": str(record), "POSTED": str(folder / "posted"),

@@ -1025,6 +1025,16 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
   starts when `close` cannot run, or when the first run left no record. When `close` ends with another code
   than 0 or 1, the step of the first try prints that code (version 0.3.57). When a second try started and
   left no record, the step that posts says that the second try left no record (version 0.3.57).
+- The step of the first try and the step that posts take the report out of the final answer of the reviewer with
+  `charter-review extract --reviewer intent`, and the step that posts chooses the report of the round with
+  `charter-review round --reviewer intent` (version 0.3.72). These are the commands of the workflow `review-code` and
+  of the review of a local run, so a correction of their logic reaches each of them. Before that version the workflow
+  did the same steps in shell, with `jq` and `awk`. The step that posts now prints which try gave the report of the
+  round. A fetched Charter without the option `--reviewer`, a version before 0.3.71, posts no report: the step of the
+  first try prints `the command extract of Charter gave no answer, or it has no option --reviewer: no first report and
+  no second try`, the step that posts prints `the command round of Charter gave no answer, or it has no option
+  --reviewer: no report to post`, and the last step fails the run. Before the version 0.3.72 a Charter with no review
+  script posted the report with no check of its answers.
 
 `charter-review severity --report <file>` prints that line for a report, with no check against a change.
 
