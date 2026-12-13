@@ -218,6 +218,11 @@ class Record(lv.Temp):
         self.assertIn("started", data)
         self.assertIn(f"record: {self.folder / 'records'}", result.stdout)
         self.assertFalse([p for p in self.clone.rglob("*.json") if ".git" not in p.parts])
+        # Nothing of the record goes into the clone or the change request: no change, no push, no write to the code host.
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+        self.assertEqual(self.git("rev-parse", "run/7", cwd=self.origin).strip(), self.head)
+        self.assertEqual(sorted({tuple(args[:2]) for args in self.calls(self.gh_log)}),
+                         [("api", "user"), ("issue", "view"), ("pr", "view")])
         # A review with no complete report writes a record with `failed agent`.
         result = self.review(FAKE_RESULTS='["no-marker.json"]')
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
