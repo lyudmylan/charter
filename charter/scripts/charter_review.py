@@ -37,12 +37,15 @@ Commands:
                                        With --commit SHA, a report whose first line with the marker
                                        `<!-- charter-code-review -->` has no line `Commit: SHA` directly under it
                                        is not complete too: exit 1, and the message names the commit.
-  extract --result FILE --out FILE     Write to the out file the report of the output of the agent, the JSON of
+  extract --result FILE --out FILE [--reviewer code|intent]
+                                       Write to the out file the report of the output of the agent, the JSON of
                                        `claude --output-format json`, a single object or a list: the text of the
                                        last entry of type `result`, from the marker line that a line `Commit:`
                                        follows directly (the last such line), else from the first line with the
                                        marker, in each case from the last marker of that line, to the end of the
                                        text. No marker, or a file that is no such JSON: no out file, exit 1.
+                                       The marker is the one of the reviewer of the code, or with --reviewer
+                                       intent the one of the intent reviewer.
   second  --report FILE --changed FILE --diffs DIR --base REF --out FILE [--as DIR]
                                        The second read: write to the out file one line for each changed file
                                        outside intents/ and plans/ that the line `Files not read:` of the report
@@ -51,11 +54,13 @@ Commands:
                                        none. An empty file for `none` and for a report that is not complete.
                                        Print that a second read starts and the count of the files, or that none
                                        starts.
-  round   --first FILE --second FILE --out FILE
+  round   --first FILE --second FILE --out FILE [--reviewer code|intent]
                                        Write to the out file the report of the round: the file of the second
                                        read when its text holds the marker, else the one of the first read. The
                                        text of a file is the text of its result when it is the JSON of the agent,
-                                       else the file as it is. With neither: no out file, exit 1.
+                                       else the file as it is. With neither: no out file, exit 1. With --reviewer
+                                       intent, the marker is the one of the intent reviewer, and the messages
+                                       name a try, the word of that workflow, in place of a read.
   turns   --changed FILE               Print the limit of the turns of the reviewer of the code: 40, and 2 more for
                                        each changed file outside intents/ and plans/, at most 120.
   diffs   --base REF --out DIR [--root DIR]
@@ -218,9 +223,9 @@ MSG = {
     "no_second": "no second read: the first report names no changed file as not read, or it is not complete",
     "second_line_diff": "- {path}: the diff file {folder}/{name}",
     "second_line_git": "- {path}: no diff file; read it with git diff {base}...HEAD -- {path}",
-    "round_second": "the report of the round is the report of the second read",
-    "round_first": "the report of the round is the report of the first read",
-    "round_none": "no report of the round: neither the second read nor the first read holds the marker {marker}",
+    "round_second": "the report of the round is the report of the second {read}",
+    "round_first": "the report of the round is the report of the first {read}",
+    "round_none": "no report of the round: neither the second {read} nor the first {read} holds the marker {marker}",
     "no_file_in": "no file: {path}",
 }
 
@@ -699,6 +704,11 @@ def write_not_read(path: Path, report: str | None, changed: list[str]) -> None:
 CODE_MARKER = "<!-- charter-code-review -->"
 COMMIT_START = "Commit:"
 RESULT_TYPE = "result"
+# The commands `extract` and `round` serve both reviewers: the marker of each, and the word of its workflow for a
+# run of the reviewer in the round. The reviewer of the code is the default.
+INTENT_MARKER = "<!-- charter-intent-review -->"
+REVIEWERS = {"code": (CODE_MARKER, "read"), "intent": (INTENT_MARKER, "try")}
+DEFAULT_REVIEWER = "code"
 
 
 def flattened(value: object) -> list:
@@ -721,34 +731,35 @@ def result_text(text: str) -> str | None:
     return value if isinstance(value, str) else ""
 
 
-def report_of(text: str) -> str | None:
-    """The report in the final answer, as the `awk` step of the workflow takes it: from the last marker line that a
+def report_of(text: str, marker: str = CODE_MARKER) -> str | None:
+    """The report in the final answer, as the `awk` step of the workflow took it: from the last marker line that a
     line `Commit:` follows directly, else from the first line with the marker; in each case from the last marker of
     that line, to the end of the text. None when no line holds the marker."""
     lines = (text + "\n").split("\n")[:-1]
-    first = next((at for at, line in enumerate(lines) if CODE_MARKER in line), None)
+    first = next((at for at, line in enumerate(lines) if marker in line), None)
     start = None
     for at in range(1, len(lines)):
-        if lines[at].startswith(COMMIT_START) and CODE_MARKER in lines[at - 1]:
+        if lines[at].startswith(COMMIT_START) and marker in lines[at - 1]:
             start = at - 1
     start = first if start is None else start
     if start is None:
         return None
-    head = lines[start][lines[start].rfind(CODE_MARKER):]
+    head = lines[start][lines[start].rfind(marker):]
     return "".join(f"{line}\n" for line in [head, *lines[start + 1:]])
 
 
-def extract(result: Path, out: Path) -> tuple[bool, str]:
+def extract(result: Path, out: Path, reviewer: str = DEFAULT_REVIEWER) -> tuple[bool, str]:
     """Write the report of the output of the agent to the out file; whether it did, and the message."""
+    marker = REVIEWERS[reviewer][0]
     try:
         text = result_text(result.read_text(errors="replace"))
     except OSError:
         raise cc.CannotRun(msg("no_file_in", path=result))
     if text is None:
         return False, msg("no_result", path=result)
-    report = report_of(text)
+    report = report_of(text, marker)
     if report is None:
-        return False, msg("no_marker", marker=CODE_MARKER)
+        return False, msg("no_marker", marker=marker)
     write_text_file(out, report)
     return True, msg("extracted", lines=report.count("\n"), path=out)
 
@@ -798,19 +809,20 @@ def text_of_a_read(path: Path) -> str | None:
     return text if result is None else result
 
 
-def round_report(first: Path, second: Path, out: Path) -> tuple[bool, str]:
+def round_report(first: Path, second: Path, out: Path, reviewer: str = DEFAULT_REVIEWER) -> tuple[bool, str]:
     """Copy to the out file the file of the second read when its text holds the marker, else the one of the first
     read; whether it did, and the message. One second read at most: a second read that names files again is the
     report of the round."""
+    marker, read = REVIEWERS[reviewer]
     for path, message in ((second, "round_second"), (first, "round_first")):
         text = text_of_a_read(path)
-        if text is not None and CODE_MARKER in text:
+        if text is not None and marker in text:
             try:
                 out.write_bytes(path.read_bytes())
             except OSError as error:
                 raise cc.CannotRun(msg("no_out", path=out, detail=error))
-            return True, msg(message)
-    return False, msg("round_none", marker=CODE_MARKER)
+            return True, msg(message, read=read)
+    return False, msg("round_none", read=read, marker=marker)
 
 
 def write_text_file(path: Path, text: str) -> None:
@@ -838,6 +850,9 @@ def main(argv: list[str] | None = None) -> int:
         if name == "second":
             command.add_argument("--as", dest="as_folder", default=None,
                                  help="the folder of the diff files as the reviewer sees it; default: --diffs")
+        if name in ("extract", "round"):
+            command.add_argument("--reviewer", choices=sorted(REVIEWERS), default=DEFAULT_REVIEWER,
+                                 help="the reviewer whose marker the report holds; default: code")
         command.add_argument("--root", default=".")
     args = parser.parse_args(argv)
     root = Path(args.root)
@@ -856,11 +871,11 @@ def main(argv: list[str] | None = None) -> int:
             print(msg("diffs", count=write_diffs(args.base, Path(args.out), root), out=args.out))
             return 0
         if args.command == "extract":
-            written, message = extract(Path(args.result), Path(args.out))
+            written, message = extract(Path(args.result), Path(args.out), args.reviewer)
             print(message)
             return 0 if written else 1
         if args.command == "round":
-            written, message = round_report(Path(args.first), Path(args.second), Path(args.out))
+            written, message = round_report(Path(args.first), Path(args.second), Path(args.out), args.reviewer)
             print(message)
             return 0 if written else 1
         path = Path(args.report)
