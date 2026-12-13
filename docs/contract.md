@@ -441,6 +441,14 @@ No step after the agent runs a file of the folder that the agent wrote in: the s
 and the quality commands run in the workflow `tests` of the change request. The change request then goes
 through `tests`, the reviewers, and `verdict` as any other, and the merge follows the tier.
 
+The workflow calls a command of the scripts of Charter for each step that holds logic of the factory, and a test
+pins the command of each step (version 0.3.76). The shell of its steps reads and writes the code host, holds a
+token, starts the agent in the sandbox, checks the rules of this workflow alone, or passes the outputs of a step as
+options. The step of the outcome keeps one copy in shell: when `outcome` gives no comment, as with no scripts, the
+step writes the marker line and the lines `Outcome:`, `Answered commit:`, and `Reason:` itself, so that the issue or
+the change request gets one comment in each case. The step puts the reason on one line with single spaces before
+both, so that copy gives the first lines of the comment of the command.
+
 Each agent of a run works on the model of its role (version 0.3.58). The step that writes the settings reads
 `charter-gate model --role planner --contract charter.toml` and `--role developer`, with the organization
 source, and passes each name to `claude -p --model`: the model of the planner to the two runs of the planner,

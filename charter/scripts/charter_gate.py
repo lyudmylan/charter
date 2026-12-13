@@ -1689,11 +1689,17 @@ def cmd_tier(args) -> int:
     return cc.PASS
 
 
+def model_of(values: dict, role: str) -> str:
+    """The model of one agent role: the value of the contract, else the default of Charter. The command `model` and
+    the review of a local run call it."""
+    return str(values.get(FIELD_MODEL.format(role=role)) or DEFAULT_MODELS[role])
+
+
 def cmd_model(args) -> int:
     """The model of one agent role: the value of the contract, else the default of Charter. The contract check
     refuses a value that is no model name, so the command never prints such a value."""
     e = repo_only(args) if args.repo_only else effective(args)
-    print(e.values.get(FIELD_MODEL.format(role=args.role)) or DEFAULT_MODELS[args.role])
+    print(model_of(e.values, args.role))
     return cc.PASS
 
 
