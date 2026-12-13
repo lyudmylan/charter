@@ -137,6 +137,19 @@ REQUEST_FIELDS = ("request.title", "request.body", "request.commit")
 REQUEST_PLACES = ("number", "title", "summary")
 PLACE = re.compile(r"\{([^{}\n]*)\}")
 
+# The headings of a ready issue of a local run, in the contract of a person: each field one whole heading line with
+# its level, because the run compares whole lines. A field with no value keeps the heading of today.
+ISSUE_HEADINGS = {"issue.goal": "## Goal", "issue.checks": "## Acceptance checks",
+                  "issue.out_of_scope": "## Out of scope"}
+ISSUE_FIELDS = tuple(ISSUE_HEADINGS)
+HEADING_LINE = re.compile(r"(#{1,6}) \S(?:[^\r\n]*\S)?")
+
+
+def issue_headings(values: dict) -> dict[str, str]:
+    """The three headings of a ready issue of a contract, field -> heading line, with the headings of today for the
+    fields with no value."""
+    return {field: str(values.get(field) or default) for field, default in ISSUE_HEADINGS.items()}
+
 # Path patterns: `*` and `?` stay inside one segment; `**` crosses segments.
 PATH_WILDCARDS = "*?"
 SEGMENT_SEPARATOR = "/"
@@ -217,6 +230,9 @@ MSG = {
     "bad_host": "expected bare host names, with no scheme, port, path, wildcard, or space: {hosts}",
     "bad_request": "expected one text",
     "bad_place": "a place in braces that is not {{number}}, {{title}}, or {{summary}}: {places}",
+    "bad_heading": "expected one heading line: one to six #, one space, and a name, on one line, such as "
+                   "\"### Done when\": {value!r}",
+    "same_heading": "{name}: fields {field} and {other} name the same heading {heading!r}",
     "lock_unknown": "{name}: lock names an unknown field {field}",
     "lock_no_value": "{name}: locked field without value: {field}",
     "not_repo": "{name}: not a repo contract",
@@ -472,7 +488,21 @@ def validate(data: dict, fields: dict, name: str) -> Validated:
                 errors.append(msg("bad_value", name=name, field=path, problem=msg(
                     "bad_place", places=", ".join("{" + place + "}" for place in dict.fromkeys(places)))))
                 continue
+        if path in ISSUE_FIELDS:
+            if not isinstance(value, str):
+                errors.append(msg("bad_value", name=name, field=path, problem=msg("bad_request")))
+                continue
+            if not HEADING_LINE.fullmatch(value):
+                errors.append(msg("bad_value", name=name, field=path, problem=msg("bad_heading", value=value)))
+                continue
         values[path] = value
+
+    if any(field in values for field in ISSUE_FIELDS):
+        seen: dict[str, str] = {}
+        for field, heading in issue_headings(values).items():
+            if heading in seen:
+                errors.append(msg("same_heading", name=name, field=seen[heading], other=field, heading=heading))
+            seen.setdefault(heading, field)
 
     for lock in locks:
         if match_field(lock, fields) is None:

@@ -135,6 +135,18 @@ note = "The text of the change request of a local run, with the places of reques
 kind = "text"
 note = "The message of the commit of a local run, with the places of request.title. Without a value: {title}."
 
+[fields."issue.goal"]
+kind = "text"
+note = "The heading line of the goal of a ready issue of a local run, in the contract of a person: a whole heading line with its level, one to six #, one space, and a name, on one line, such as ### Goal. Two of the three headings are never the same. Without a value: ## Goal."
+
+[fields."issue.checks"]
+kind = "text"
+note = "The heading line of the acceptance checks of a ready issue of a local run, in the form of issue.goal. The part of the issue under it, to the next heading line of the same or a higher level, is the acceptance checks of the agent and of the reviewer of the code. Without a value: ## Acceptance checks."
+
+[fields."issue.out_of_scope"]
+kind = "text"
+note = "The heading line of what is out of scope in a ready issue of a local run, in the form of issue.goal. Without a value: ## Out of scope."
+
 [fields."documents.code_paths"]
 kind = "set"
 note = "Path patterns. When a file under one of them changes, a necessary document must change too, or the change carries a recorded reason."

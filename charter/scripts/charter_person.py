@@ -4,14 +4,21 @@ the local clone of the repo. Python 3.11 or later, standard library only.
 
   charter-person --folder DIR --repo NAME --person LOGIN --quality COMMAND [--quality COMMAND]...
                  [--target CLONE] [--branch NAME] [--instructions FILE]...
+                 [--goal-heading LINE] [--checks-heading LINE] [--out-of-scope-heading LINE]
 
 The folder gets the contract of the person, `charter.toml`, and an empty folder `records/` for the records of the
 runs. The clone gets no file: its work tree and its index stay as they are. Each value comes from a flag; when a
 required flag is missing and the terminal is interactive, the command asks.
 
+The table `[issue]` of the contract names the heading lines of a ready issue of a local run: `--goal-heading`,
+`--checks-heading`, and `--out-of-scope-heading`, each a whole heading line with its level, such as `### Done when`;
+without an option, `## Goal`, `## Acceptance checks`, and `## Out of scope`. The command asks no question for them.
+
 It refuses, and writes nothing, when the folder is the work tree of the clone or is inside it, when the folder
-holds the contract of another repo, or when an instruction file is not a path relative to the clone. When the
-folder holds the contract of the same repo, it writes nothing and says that the folder is set up already.
+holds the contract of another repo, when an instruction file is not a path relative to the clone, or when a heading
+is not of the form of a heading line: one to six `#`, one space, and a name, on one line. When the
+folder holds the contract of the same repo, it writes nothing and says that the folder is set up already, and that
+the options, the headings among them, change nothing in that contract.
 
 Exit codes: 0 done or set up already, 1 refused, 2 the command could not run.
 """
@@ -38,6 +45,10 @@ DEFAULT_BRANCH = "main"
 GIT_TOP_LEVEL = [cc.GIT, "-c", "core.hooksPath=/dev/null", "rev-parse", "--show-toplevel"]   # no hook of the clone
 
 # flag -> the question for the interactive mode. The order is the order of the questions.
+# flag -> the field of `[issue]` that it gives; no question asks for it.
+HEADING_FLAGS = {"goal_heading": "issue.goal", "checks_heading": "issue.checks",
+                 "out_of_scope_heading": "issue.out_of_scope"}
+
 ASKED = {
     "folder": "The folder of the person, beside the clone of the repo",
     "repo": "The name of the repo",
@@ -54,7 +65,11 @@ MSG = {
     "other_repo": "refused: the folder holds the contract of another repo: {name}. One folder serves one repo.",
     "no_repo_name": "refused: the folder holds a contract that names no repo: {path}",
     "bad_instructions": "refused: an instruction file is not a path relative to the clone: {path}",
-    "set_up": "set up already: the folder holds the contract of {name}; nothing written",
+    "bad_heading": "refused: --{flag} is not a heading line: one to six #, one space, and a name, on one line, such "
+                   "as \"### Done when\": {value!r}",
+    "same_heading": "refused: --{flag} and --{other} name the same heading: {value!r}",
+    "set_up": "set up already: the folder holds the contract of {name}; nothing written, and the options change "
+              "nothing in it: edit the contract to change a value, such as the table [issue]",
     "written": "written: {path}",
     "next": "\nThe checks, from the folder of the person:\n"
             "  charter-check all {contract} --root {target}\n"
@@ -105,7 +120,27 @@ def values_of(args: argparse.Namespace) -> dict[str, str]:
         "person": cs.toml_text(args.person),
         "instructions": cs.toml_list(list(args.instructions)),
         "quality": cs.toml_list(list(args.quality)),
+        **{flag: cs.toml_text(heading_of(args, flag)) for flag in HEADING_FLAGS},
     }
+
+
+def heading_of(args: argparse.Namespace, flag: str) -> str:
+    """The heading line of a flag, or the heading of today of its field."""
+    value = getattr(args, flag, None)
+    return cc.ISSUE_HEADINGS[HEADING_FLAGS[flag]] if value is None else value
+
+
+def bad_heading(args: argparse.Namespace) -> str | None:
+    """The message of the first heading that is not of the form of a heading line or equals another, or None."""
+    seen: dict[str, str] = {}
+    for flag in HEADING_FLAGS:
+        value = heading_of(args, flag)
+        if not cc.HEADING_LINE.fullmatch(value):
+            return msg("bad_heading", flag=flag.replace("_", "-"), value=value)
+        if value in seen:
+            return msg("same_heading", flag=seen[value].replace("_", "-"), other=flag.replace("_", "-"), value=value)
+        seen[value] = flag
+    return None
 
 
 def set_up(args: argparse.Namespace, out) -> int:
@@ -117,6 +152,10 @@ def set_up(args: argparse.Namespace, out) -> int:
     top = work_tree(target)
     if is_inside(folder, top):
         print(msg("inside", folder=folder.resolve(), top=top), file=out)
+        return cc.FAIL
+    bad = bad_heading(args)
+    if bad:
+        print(bad, file=out)
         return cc.FAIL
     contract = folder / CONTRACT_FILE
     if contract.exists():
@@ -179,6 +218,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quality", action="append", default=[], help="a check command of the repo; repeatable")
     parser.add_argument("--instructions", action="append", default=[],
                         help="an instruction file of the repo that an agent reads, relative to the clone; repeatable")
+    for flag, field in HEADING_FLAGS.items():
+        parser.add_argument("--" + flag.replace("_", "-"), dest=flag,
+                            help=f"the heading line of {field} of a ready issue, with its level; "
+                                 f"default: {cc.ISSUE_HEADINGS[field]}")
     args = parser.parse_args(argv)
     try:
         missing = ask_missing(args, sys.stdin.isatty())

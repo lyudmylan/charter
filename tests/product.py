@@ -244,6 +244,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not list_of_a_local_run(work):
         return False
+    if not headings_of_a_local_run(work):
+        return False
     if not gate_of_private_material(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
@@ -1131,6 +1133,79 @@ def list_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("a list of issues of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "queue", "HEAD (no branch)"))
+
+
+# The fake gh of the scenario "the headings of a ready issue of a local run": the issue has the text of FAKE_BODY.
+HEADINGS_GH = r'''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(["gh", *args]) + "\n")
+if args[:2] == ["api", "user"]:
+    print("bob")
+elif args[:2] == ["issue", "view"]:
+    print(json.dumps({"number": 7, "title": "The app greets", "state": "OPEN", "body": os.environ["FAKE_BODY"]}))
+elif args[:2] == ["pr", "create"]:
+    print("https://github.com/bob/headings-app/pull/1")
+'''
+HEADINGS = ("### Goal", "### Done when", "### Out of scope")
+
+
+def headings_of_a_local_run(work: Path) -> bool:
+    """The scenario "the headings of a ready issue of a local run": with a clone, a bare origin, and a folder of a person
+    written by `charter-person` with the three headings of level three, a fake `gh` and the fake `docker` of the
+    scenario "a local run" on the path, `charter-local --issue` on an issue with the headings of today prints
+    `outcome: not ready` and names `### Done when`, and on an issue with `### Goal`, `### Done when`, and
+    `### Out of scope` prints `outcome: published`; the fake `gh` records no `gh issue edit` and no `gh issue comment`,
+    and the clone has no change."""
+    clone, folder, origin = work / "headings-app", work / "headings-person", work / "headings-origin.git"
+    fake = work / "headings-fake"
+    (clone / "src").mkdir(parents=True)
+    fake.mkdir()
+    (clone / APP).write_text(APP_TEXT)
+    for args in (["init", "-q", "-b", "main"], ["config", "user.name", "bob"],
+                 ["config", "user.email", "bob@example.invalid"], ["add", "."], ["commit", "-q", "-m", "one"],
+                 ["init", "-q", "--bare", str(origin)], ["remote", "add", "origin", str(origin)],
+                 ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
+    if not step("the headings of a ready issue, the folder",
+                command("charter-person", "--folder", str(folder), "--target", str(clone), "--repo", "headings-app",
+                        "--person", "bob", "--quality", PRODUCT_COMMAND, "--goal-heading", HEADINGS[0],
+                        "--checks-heading", HEADINGS[1], "--out-of-scope-heading", HEADINGS[2], cwd=work), 0,
+                "written:"):
+        return False
+    if not step("the headings of a ready issue, the contract", file(folder / CONTRACT), 0,
+                '[issue]\ngoal = "### Goal"\nchecks = "### Done when"\nout_of_scope = "### Out of scope"\n'):
+        return False
+    (fake / "gh").write_text(HEADINGS_GH)
+    (fake / "gh").chmod(0o755)
+    shutil.copy(work / "fake" / "docker", fake / "docker")
+    log = work / "headings.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token", "FAKE_LOG": str(log)}
+
+    def run(goal: str, checks: str, out: str) -> subprocess.CompletedProcess:
+        text = f"{goal}\n\nA greeting.\n\n{checks}\n\n1. It greets.\n\n{out}\n\nNone.\n"
+        return subprocess.run([str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone),
+                               "--issue", "7"], cwd=work, capture_output=True, text=True, check=False,
+                              env={**env, "FAKE_BODY": text})
+
+    if not step("the headings of a ready issue, an issue in the form of today",
+                run("## Goal", "## Acceptance checks", "## Out of scope"), 1, "outcome: not ready", "`### Done when`",
+                absent=("outcome: published",)):
+        return False
+    if not step("the headings of a ready issue, an issue in the form of the repo", run(*HEADINGS), 0,
+                "outcome: published", "https://github.com/bob/headings-app/pull/1"):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    written = [c for c in calls if c[:3] in (["gh", "issue", "edit"], ["gh", "issue", "comment"])]
+    shown = subprocess.CompletedProcess([], 0 if not written else 1, json.dumps(written), "")
+    if not step("the headings of a ready issue, no write to the issue", shown, 0):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("the headings of a ready issue, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "records"))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
