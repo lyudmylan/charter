@@ -290,6 +290,12 @@ class Setup(unittest.TestCase):
                 self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
                 self.assertIn("refused: --", done.stdout)
                 self.assertFalse((self.dir / "refused").exists())
+        written = (self.dir / "named" / "charter.toml").read_text()
+        again = self.person("named", "--checks-heading", "### Other")
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertIn("set up already", again.stdout)
+        self.assertIn("the options change nothing in it", again.stdout)
+        self.assertEqual((self.dir / "named" / "charter.toml").read_text(), written)
         template = (ROOT / "charter" / "templates" / "person.toml").read_text()
         self.assertRegex(template, r"(?m)^\[issue\]\ngoal = %\{goal_heading\}\nchecks = %\{checks_heading\}\n"
                                    r"out_of_scope = %\{out_of_scope_heading\}$")

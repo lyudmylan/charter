@@ -1521,7 +1521,8 @@ relative to the clone, as `instructions.read`. A missing value is named, as in t
 and writes nothing, a folder that is the work tree of the clone or is inside it (the top level that git gives, or
 the clone itself when it is no git work tree), an instruction file that is not a path relative to the clone, and a
 folder that holds the contract of another repo: it names that repo, because one folder serves one repo. A folder
-with the contract of the same repo gets no write, and the command says that it is set up already.
+with the contract of the same repo gets no write, and the command says that it is set up already and that the
+options, the headings of `[issue]` among them, change nothing in that contract: the person edits the contract.
 
 The checks of a person run from the folder with the root of the code at the clone:
 `charter-check all <folder>/charter.toml --root <clone>` and

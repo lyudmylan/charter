@@ -14,19 +14,20 @@ Intent: `intents/work-item-252.md`, checks 1 to 11.
    no value.
 2. `charter/schema/contract.toml`: the three fields, kind `text`, each with a note on the form and the value with no
    line.
-3. `charter/scripts/charter_local.py`: `READY_HEADINGS` stays as the headings of today, from `charter_check`; the start
-   reads the three headings of the contract into `start.headings`. `ready(issue, headings)` compares the whole lines,
+3. `charter/scripts/charter_local.py`: `READY_HEADINGS` goes; the headings of today come from
+   `charter_check.ISSUE_HEADINGS`; the start reads the three headings of the contract into `start.headings`. `ready(issue, headings)` compares the whole lines,
    without trailing blanks, with them and names each missing heading in the order goal, checks, out of scope. A
    function `checks_part(body, heading)` gives the part under the heading of the checks, to the next heading line of
    the same or a higher level, or to the end; the run puts that part, with a label, after the text of the issue in
    the brief of the run and of the answers, and into `checks.md` of the review folder, which the briefs of the
-   reviewer name. The texts `BRIEF`, `ANSWER_BRIEF`, `SMALL_BRIEF`, `REVIEW_BRIEF`, and
-   `SECOND_BRIEF` get a sentence with the three headings and the rule of the part of the checks; the text of the issue
+   reviewer name. The texts `BRIEF`, `ANSWER_BRIEF`, `SMALL_BRIEF` (the brief of the small
+   points), `REVIEW_BRIEF`, and `SECOND_BRIEF` (the brief of the second read of the reviewer of the code) get a sentence with the three headings and the rule of the part of the checks; the text of the issue
    stays as it is, under the line that marks it as data, and in `/review/issue.md`. The docstring names the headings
    of the contract.
 4. `charter/scripts/charter_person.py`: the options `--goal-heading`, `--checks-heading`, `--out-of-scope-heading`,
    each optional, default the heading of today; a value that is not of the form refuses with exit code 1 before any
-   write. The template gets the places `%{goal_heading}`, `%{checks_heading}`, `%{out_of_scope_heading}`. The
+   write. In a folder that holds the contract of the same repo, the message "set up already" says that the options
+   change nothing in that contract. The template gets the places `%{goal_heading}`, `%{checks_heading}`, `%{out_of_scope_heading}`. The
    docstring names the options.
 5. `charter/templates/person.toml`: the table `[issue]` with its comment and three fields.
 6. Documents: `docs/product.md` (the level of a person), `docs/contract.md` (the table of fields, the folder of a

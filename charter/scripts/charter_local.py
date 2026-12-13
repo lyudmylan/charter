@@ -160,8 +160,7 @@ CHECK_ARG = "--check"
 CLAUDE_ARGS = ("--output-format", "json", "--dangerously-skip-permissions")
 STATE_OPEN = "open"
 # The headings of a ready issue: the table [issue] of the contract of a person, each field a whole heading line with
-# its level; these are the headings of today, for a field with no value.
-READY_HEADINGS = tuple(cc.ISSUE_HEADINGS.values())
+# its level; cc.ISSUE_HEADINGS holds the headings of today, for a field with no value.
 FIELD_GOAL, FIELD_CHECKS, FIELD_OUT_OF_SCOPE = cc.ISSUE_FIELDS
 HEADING_LEVEL = re.compile(r"^(#{1,6}) \S")       # the start of charter_check.HEADING_LINE: one space, then a name
 # The label of the containers of a list: the program of the list gives it to each step in this variable.

@@ -17,7 +17,8 @@ without an option, `## Goal`, `## Acceptance checks`, and `## Out of scope`. The
 It refuses, and writes nothing, when the folder is the work tree of the clone or is inside it, when the folder
 holds the contract of another repo, when an instruction file is not a path relative to the clone, or when a heading
 is not of the form of a heading line: one to six `#`, one space, and a name, on one line. When the
-folder holds the contract of the same repo, it writes nothing and says that the folder is set up already.
+folder holds the contract of the same repo, it writes nothing and says that the folder is set up already, and that
+the options, the headings among them, change nothing in that contract.
 
 Exit codes: 0 done or set up already, 1 refused, 2 the command could not run.
 """
@@ -67,7 +68,8 @@ MSG = {
     "bad_heading": "refused: --{flag} is not a heading line: one to six #, one space, and a name, on one line, such "
                    "as \"### Done when\": {value!r}",
     "same_heading": "refused: --{flag} and --{other} name the same heading: {value!r}",
-    "set_up": "set up already: the folder holds the contract of {name}; nothing written",
+    "set_up": "set up already: the folder holds the contract of {name}; nothing written, and the options change "
+              "nothing in it: edit the contract to change a value, such as the table [issue]",
     "written": "written: {path}",
     "next": "\nThe checks, from the folder of the person:\n"
             "  charter-check all {contract} --root {target}\n"
