@@ -544,7 +544,9 @@ class Texts(unittest.TestCase):
         """a-run-on-the-code-host-checks-private-material, check 11."""
         versions = [json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for plugin in ("charter", "charter-practices")]
-        self.assertEqual(versions, ["0.3.77", "0.3.77"])
+        # one-function-for-each-shared-rule: a later version keeps the check; both manifests name the same version.
+        self.assertEqual(versions[0], versions[1])
+        self.assertGreaterEqual(tuple(int(part) for part in versions[0].split(".")), (0, 3, 77))
         product = " ".join((ROOT / "docs" / "product.md").read_text().split())
         self.assertIn("The local run and the run on the code host do it, for a first run and for an answer", product)
         contract = " ".join((ROOT / "docs" / "contract.md").read_text().split())

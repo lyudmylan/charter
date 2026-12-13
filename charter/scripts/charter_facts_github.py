@@ -106,7 +106,10 @@ ISSUE_BODY = "body"
 REVIEW_MARKER = "<!-- charter-intent-review -->"
 # A report of the reviewer of the code: the same form, with its own marker, so that the two reviews stay apart.
 CODE_REVIEW_MARKER = "<!-- charter-code-review -->"
-COMMIT_LINE = re.compile(r"^Commit:\s*([0-9a-fA-F]+)\s*$", re.MULTILINE)
+# The line of a report that names the commit it covers: directly under the first line with the marker, `Commit:`, one
+# space, the commit, and only spaces or tabs after it. Each reader of the line calls `commit_of_report`: the facts of
+# the code host, `has_commit` of `charter_review.py`, and the local run.
+REPORT_COMMIT_LINE = re.compile(r"Commit: ([0-9a-fA-F]{7,64})[ \t]*")
 # The comment of an answer of an agent on a change request names the head commit whose reports it answered.
 ANSWERED_LINE = re.compile(r"^Answered commit:\s*([0-9a-fA-F]{7,64})\s*$", re.MULTILINE)
 # The comment of the answer on the small points holds one more line: the counts of what the agent did.
@@ -477,14 +480,25 @@ def newest_report(comments: list[dict], author: str, marker: str) -> str | None:
     return None
 
 
+def commit_of_report(report: str, marker: str = CODE_REVIEW_MARKER) -> str | None:
+    """The commit of the line `Commit:` directly under the first line of the report that holds the marker, as the
+    report writes it; None when that line is no such line."""
+    lines = report.splitlines()
+    at = next((i for i, line in enumerate(lines) if marker in line), None)
+    if at is None or at + 1 >= len(lines):
+        return None
+    found = REPORT_COMMIT_LINE.fullmatch(lines[at + 1])
+    return found.group(1) if found else None
+
+
 def report_commit(comments: list[dict], author: str, marker: str) -> str | None:
-    """The line `Commit:` of the newest report with the marker; None before the first report, or when the
-    newest report has no such line."""
+    """The line `Commit:` of the newest report with the marker, in small letters; None before the first report, or
+    when the newest report has no such line."""
     for comment in reversed(comments):
         body = comment.get(COMMENT_BODY) or ""
         if (comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and marker in body:
-            match = COMMIT_LINE.search(body)
-            return match.group(1).lower() if match else None
+            found = commit_of_report(body, marker)
+            return found.lower() if found else None
     return None
 
 

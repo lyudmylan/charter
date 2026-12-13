@@ -249,7 +249,7 @@ correct a hit:
 
 ```
 python3 charter/scripts/charter_run.py private --contract FILE --root DIR --base COMMIT [--request FILE] [--title TEXT]
-                                              [--source PATH] [--cache-dir DIR]
+                                              [--result DIR [--issue FILE] [--answer]] [--source PATH] [--cache-dir DIR]
 ```
 
 The command `charter_run.py private` reads the effective contract with its organization source, as the command
@@ -270,6 +270,15 @@ hit: the message of the commit 1a2b3c4: matches a pattern of text.session_link_p
 Exit codes: 0 no hit, or a contract with no text pattern, with one line that says that it checked nothing; 1 at
 least one hit; 2 cannot run, such as a contract that fails its checks, a base that is no commit, or a file of
 `--request` that is missing.
+
+With `--result DIR` in place of `--request` and `--title` (version 0.3.78), the command chooses the text as the step of
+a run on the code host chooses it today: with `--answer` the file `answers.md` of the folder of the result of the
+agent, and no title; else the file `change-request.md` of that folder and the title of the issue in the file of
+`--issue`, the issue as JSON that the run keeps, so the command reads no code host. A file of the folder that is missing
+or a link adds no text, as the step passes no such file. `--answer` with no `--result`, and a first run with no
+`--issue`, cannot run. The options `--request` and `--title` keep their meaning. The change request of the workflow
+`run` after this one calls the command with `--result`; the workflow of this repo takes the scripts of its base
+branch, so the options are on the main branch first.
 
 The option `--private FILE` of `charter_run.py brief` takes the output of the command `private` and writes the brief
 of a correction for the developer: each hit by its place and field; that the patterns of the organization are not on
@@ -443,7 +452,9 @@ The steps, in this order:
 8. `result`: a copy of `.git`, made before the agent, replaces the `.git` of the folder, so no
    configuration and no hook of the agent runs. The folder `.charter-run/` moves out and is never committed.
    The script commits what the agent left and lists the changed paths with a NUL character between them.
-   An agent that ended in an error or wrote a reason, or a branch with no change, ends the run as blocked.
+   An agent that ended in an error or wrote a reason, or a branch with no change, ends the run as blocked. An
+   error is no result, the field `is_error` true, or a field `subtype` that is not `success`: the function
+   `agent_failed` of `charter_run.py`, which the local run calls too (version 0.3.78).
 9. `charter-gate boundary` on that list, with the contract of the main branch. The step fetches the
    organization source again, with its token. Then the check of private material, and on a hit one correction turn
    of the agent and the steps 8 and 9 again, as the section "Private material before a run publishes" says
@@ -451,7 +462,8 @@ The steps, in this order:
 10. The publishing, only when the two steps before passed: a script pushes the branch `run/<number>` with
     no hook and opens the change request, with `Closes #<number>` as its first line. `text` writes that
     line and then the text of the agent, without a line of it that only links the same issue and without a
-    line that names a tool as the author. The block of the run says that an agent built the change. It uses the secret
+    line that names a tool as the author, the function `names_a_tool` of `charter_run.py`, which the summary of a
+    local run calls too (version 0.3.78). The block of the run says that an agent built the change. It uses the secret
     `CHARTER_RUN_TOKEN`, a token that a person creates, because a change request that the token of the
     workflow opens starts no workflow. Without the secret nothing is published. So step 2 also reads whether
     the secret has a value, and with no value the run ends there as blocked, before an agent works. That
@@ -567,7 +579,10 @@ The job `run` then works as for an issue, with these differences:
 4. The publishing: a script pushes the commit to the branch, with no force, and changes the text of the
    change request. `body` keeps the text and adds each line `Dropped finding:` of the answers that the text
    does not hold yet; no other line of the agent reaches the text. The script writes the words
-   `by the agent of a run:` right after `Dropped finding:`. The words tell a person and the reviewers that
+   `by the agent of a run:` right after `Dropped finding:`, one time also when the reason starts with them in any
+   case. The answer lines are the lines of the file of the answers with one of the six forms, the function
+   `answer_lines_in` of `charter_run.py`, and the line of a dropped finding is the function `dropped_by_agent`;
+   the answers of a local run call both (version 0.3.78). The words tell a person and the reviewers that
    no person dropped the finding. The reviewer of intents reads the line as each dropped finding, so the
    finding is closed for it. The reviewer of the code judges the reason, and the verdict merges a change
    request that holds such a line only when that reviewer accepts each reason: see "The merge by the
@@ -1199,7 +1214,10 @@ the command gives an empty output and one line in the log, and the action takes 
 The collecting step, given `--code-review-workflow review-code.yml`, writes `code_review_reports`, the
 severity line of each report of the code review, oldest first, apart from the reports of the intent
 review; `code_review_commit`, the line `Commit:` of the newest one; and `head_commit`, the commit that the
-facts describe. The verdict counts the round as for the intents and prints one line,
+facts describe. The line `Commit:` is the one directly under its first marker line, with one space and a commit of 7
+to 64 hexadecimal characters: the function `commit_of_report` of `charter_facts_github.py`, which `has_commit` of
+`charter_review.py` and the local run call too (version 0.3.78). A report with the line in another place gives no
+commit, and the verdict does not take it as the report of the head commit. The verdict counts the round as for the intents and prints one line,
 `code review: round <n> of <limit>, highest open severity <level>: ...`, with the count of all reports as for the intents.
 
 A report holds one line before the severity line: `Files not read: none`, or `Files not read: <path>, <path>`
@@ -1209,7 +1227,8 @@ later round starts from the diff of the round, and such a file would stay unread
 the reviewer says; code checks its form and its paths. After the reviewer, the step that posts the report runs
 `charter-review code --report <file> --changed <file>`, where the second file holds the changed paths as
 `git diff --name-only -z` writes them. A report with no such line is not complete: the step posts nothing, and
-the run fails and is no round. A changed file under `intents/` or `plans/` leaves the line, and the log
+the run fails and is no round. A report with no line `Highest open severity:` is not complete either (version
+0.3.78): the function `has_severity` of `charter_review.py`, which the review of a local run calls too. A changed file under `intents/` or `plans/` leaves the line, and the log
 names it; a line with no path left says `none`. A path that is no changed file stays in the line, and the log
 names it: code cannot say which file the reviewer meant, so the review stays open. The command changes no
 other line. The collecting step writes `code_review_unread`, the list of the
@@ -1301,6 +1320,11 @@ line that a person changed apart reach this case. The commands (version 0.3.65):
   with `--reviewer code`, they do as before; the review of a local run calls them with no option.
 - `code --commit <sha>`: a report with no line `Commit: <sha>` directly under its first marker line is not complete,
   the exit code 1, and the message names the commit. Without `--commit`, `code` does as before.
+- `commit --report <file> --commit <sha> [--reviewer code|intent]` (version 0.3.78): whether the report names the
+  commit in the line `Commit: <sha>` directly under its first line with the marker of the reviewer, the function
+  `commit_of_report` that the facts read; the exit code 0, else 1, with one line that names the commit. `--report -`
+  reads the report from the standard input, as the last step of the workflows of the reviewers holds the body of the
+  newest comment. The change request of the workflows after this one calls it in place of the `grep` of that step.
 
 A step of this workflow asks the fetched Charter whether it has a command, with `--help`, before it uses the
 command. The error of the script stays in the log, and the step prints one line when the command gives no
@@ -1690,7 +1714,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
    or the branches that the program runs git on afterwards. `claude` gets `-p`, the brief, `--output-format json`,
    and `--dangerously-skip-permissions`: the container is the boundary of a local run. Its result goes into a
    temporary folder. The changes of the work tree then become one commit of the program on `run/<N>`, by the git
-   identity of the person. An exit code that is not 0, or a result that is an error, gives "failed agent".
+   identity of the person. An exit code that is not 0, or a result that is an error, gives "failed agent". A
+   result is an error as on the code host, the function `agent_failed` of `charter_run.py`: no result, `is_error`
+   true, or a `subtype` that is not `success` (version 0.3.78; before, a local run read only `is_error`).
 5. Each command of `checks.quality` runs in a fresh container of the same image, with the same mounts and firewall
    and no token of Claude, as `--check COMMAND`: the entry script runs the one command with `sh -c` as the user that
    is not root, after the firewall, in place of `claude`. The agent changed the code that the checks run, so they do
@@ -1724,7 +1750,7 @@ and `commit`, the message of the commit. Each can hold the places `{number}` (th
 and names it. The template writes `title = "{title}"`, `commit = "{title}"`, and `body = "Closes #{number}\n\n{summary}"`;
 with no table the program uses the same. The program adds no text of Charter, no marker, and no block of a run, and
 it removes each line of the summary that names a tool as the author, such as `Co-Authored-By:` or `Generated with`,
-as `charter_run.py text` does. It also removes each line of the summary that holds the word `charter` in any case
+with the function `names_a_tool` of `charter_run.py` that `charter_run.py text` calls. It also removes each line of the summary that holds the word `charter` in any case
 (also in a line of the repo's own words, such as "the royal charter"), a comment marker `<!--`, or a closing keyword
 (`close`, `fix`, `resolve` and their forms) followed by an issue number, `#N`, `owner/repo#N`, `GH-N`, or the address
 of an issue: the form of `[request]` alone gives such text. It also removes each line in which a word `nothing`,
@@ -1790,7 +1816,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
 6. The report: `extract`, then `code --commit` with the head commit. When the report names changed files as not
    read, `second`, and one more container with the brief of the second read and the first report and the list in
    the review folder; then `round`, `extract`, and `code --commit` again. A report with no line of the highest open
-   severity is not complete.
+   severity is not complete: the function `has_severity` of `charter_review.py`, which the command `code` calls too
+   (version 0.3.78). The line `Commit:` of each report that the program reads is the one directly under its first
+   marker line, the function `commit_of_report` of `charter_facts_github.py` that the facts of the code host call.
 7. The report of the round is one file in `reviews/` of the folder of the person, `<stamp>-issue-<N>-<commit>.md`,
    with the line `Commit: <head commit>`. The program prints its path and its line of the highest open severity.
 8. The record of the review (version 0.3.75): one JSON file in `records/` of the folder of the person,
@@ -1847,7 +1875,11 @@ The program, not the agent, does each step, and stops at the first step that fai
    its part under the heading of the checks under the line that marks them as data; it asks for one line for each finding, `Corrected: <finding>: <what changed>`,
    `Dropped finding: <finding>: <reason>`, or `For a person: <finding>: <reason>`. For the answer on the small points
    (`small=true` of the decision), the brief of the small points: each finding below the threshold and each note
-   decided one time, `Corrected:` or `Dropped finding:`; no point moves to an issue.
+   decided one time, `Corrected:` or `Dropped finding:`; no point moves to an issue. The program takes a list
+   marker and the code marks off each line of the final text of the agent, and then reads the lines of the six forms
+   of the code host with the function `answer_lines_in` of `charter_run.py` (version 0.3.78): a line `Moved:`,
+   `Left on the intent:`, or `No document change:` goes into the record too, and no count reads it. A dropped line of
+   an earlier answer reaches the reviewer in the form of the function `dropped_by_agent`, as on the code host.
 5. Each command of `checks.quality` in a fresh container with no token of Claude, the gate `boundary` on the changed
    paths of the answer, and no changed file of `instructions.read`. Then one commit of the program by the git identity
    of the person, with a message of its own (version 0.3.75): `Answer round <round> of the review: <title of the
