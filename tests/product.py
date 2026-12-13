@@ -246,6 +246,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not headings_of_a_local_run(work):
         return False
+    if not private_before_publish(work):
+        return False
     if not gate_of_private_material(repo, work):
         return False
     # The step of the merge tries again: the workflow `verdict` that the setup step wrote holds the tries and the wait.
@@ -1206,6 +1208,80 @@ def headings_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the headings of a ready issue, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "records"))
+
+
+# The fake docker of the scenario "private material before a local run publishes": the first turn of the agent writes
+# the app with a mail address of the domain of FAKE_DOMAIN, each later turn writes it without; a check passes.
+PRIVATE_DOCKER = r'''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(["docker", *args]) + "\n")
+if "--check" in args:
+    sys.exit(0)
+mount = next(args[i + 1] for i, a in enumerate(args) if a == "--mount" and ",target=/workspace" in args[i + 1])
+source = mount.split(",")[1].split("=", 1)[1]
+counter = os.environ["FAKE_COUNTER"]
+turn = int(open(counter).read()) if os.path.exists(counter) else 0
+open(counter, "w").write(str(turn + 1))
+owner = "alice" + os.environ["FAKE_DOMAIN"] if turn == 0 else "the team"
+with open(os.path.join(source, "src", "app.py"), "w") as app:
+    app.write('print("hello from the sample product")\nOWNER = "' + owner + '"\n')
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "The app greets.",
+                  "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}))
+'''
+
+
+def private_before_publish(work: Path) -> bool:
+    """The scenario "private material before a local run publishes": with a clone, a bare origin, and a folder of a
+    person whose contract holds a pattern of private material, a fake `gh` and a fake `docker` on the path,
+    `charter-local --issue` on a ready issue whose first agent turn adds a line with a value of that pattern prints the
+    hit with its place and field, starts a second turn, and prints `outcome: published`; no commit of the branch in the
+    bare origin holds a value of the pattern."""
+    clone, folder, origin = work / "private-app", work / "private-person", work / "private-origin.git"
+    fake = work / "private-fake"
+    (clone / "src").mkdir(parents=True)
+    fake.mkdir()
+    (clone / APP).write_text(APP_TEXT)
+    for args in (["init", "-q", "-b", "main"], ["config", "user.name", "bob"],
+                 ["config", "user.email", "bob@example.invalid"], ["add", "."], ["commit", "-q", "-m", "one"],
+                 ["init", "-q", "--bare", str(origin)], ["remote", "add", "origin", str(origin)],
+                 ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
+    if not step("private material before a local run publishes, the folder",
+                command("charter-person", "--folder", str(folder), "--target", str(clone), "--repo", "private-app",
+                        "--person", "bob", "--quality", PRODUCT_COMMAND, cwd=work), 0, "written:"):
+        return False
+    # The pattern of the contract of the person: the domain of a mail address, built from its parts.
+    domain = "@" + "example" + ".com"
+    contract = folder / CONTRACT
+    contract.write_text(contract.read_text() + f"\n[text]\nprivate_material_patterns = {json.dumps([domain])}\n")
+    shutil.copy(work / "fake" / "gh", fake / "gh")
+    (fake / "docker").write_text(PRIVATE_DOCKER)
+    (fake / "docker").chmod(0o755)
+    log = work / "private.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token", "FAKE_LOG": str(log),
+           "FAKE_DOMAIN": domain, "FAKE_COUNTER": str(work / "private.count")}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--issue", "7"],
+                         cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("private material before a local run publishes, the run", run, 0,
+                "local run: private material: src/app.py:2: matches a pattern of text.private_material_patterns",
+                "local run: the agent corrects the hits of private material: 1", "outcome: published", absent=(domain,)):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    agents = [c for c in calls if c[0] == "docker" and "--check" not in c]
+    turns = subprocess.CompletedProcess([], 0 if len(agents) == 2 else 1, json.dumps(agents[1:]), "")
+    if not step("private material before a local run publishes, the second turn", turns, 0,
+                "src/app.py:2: matches a pattern of text.private_material_patterns"):
+        return False
+    tree = subprocess.run(["git", "-C", str(origin), "grep", "-c", domain, "run/7"], capture_output=True, text=True)
+    diff = subprocess.run(["git", "-C", str(origin), "log", "-p", "--format=%H%n%B", "main..run/7"],
+                          capture_output=True, text=True)
+    pushed = subprocess.CompletedProcess([], 0 if tree.returncode == 1 and diff.returncode == 0 else 1,
+                                         diff.stdout, tree.stdout)
+    return step("private material before a local run publishes, the branch in the origin", pushed, 0, "the team",
+                absent=(domain,))
 
 
 def verdict_waits(repo: Path, work: Path) -> bool:
