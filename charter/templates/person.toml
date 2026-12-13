@@ -29,6 +29,16 @@ title = "{title}"
 body = "Closes #{number}\n\n{summary}"
 commit = "{title}"
 
+# The heading lines of a ready issue of a local run, as the issues of the repo write them: each a whole line with its
+# level, such as "### Done when", because the run compares whole lines. An issue that lacks one is not ready. The part
+# of the issue under the heading of the checks, to the next heading line of the same or a higher level, is the
+# acceptance checks of the agent and of the reviewer of the code. The run reads the issue as it is and writes nothing
+# to it. Without a value: "## Goal", "## Acceptance checks", "## Out of scope".
+[issue]
+goal = %{goal_heading}
+checks = %{checks_heading}
+out_of_scope = %{out_of_scope_heading}
+
 # The answers of a local run, charter-local --answer: the program starts each answer to the findings of the reviewer
 # of the code. Set "person" to start none.
 [run]

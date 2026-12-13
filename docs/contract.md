@@ -62,6 +62,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `instructions.file` | text | The instruction file of the repo |
 | `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing, or a path that is absolute or leaves the root. Needs the version 0.3.62 of the core |
 | `container.hosts` | set | The hosts that the network of the container of a local run reaches, in the contract of a person; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. Needs the version 0.3.63 of the core |
+| `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
 | `checks.quality` | set | Commands that must pass before a push. They run on the code of the change. |
@@ -1504,8 +1505,15 @@ index of the clone stay as they are.
 
 ```
 charter-person --folder DIR --repo NAME --person LOGIN --quality CMD [--quality CMD]... \
-               [--target CLONE] [--branch NAME] [--instructions FILE]...
+               [--target CLONE] [--branch NAME] [--instructions FILE]... \
+               [--goal-heading LINE] [--checks-heading LINE] [--out-of-scope-heading LINE]
 ```
+
+The options `--goal-heading`, `--checks-heading`, and `--out-of-scope-heading` give the heading lines of a ready
+issue, the table `[issue]` of the contract: `issue.goal`, `issue.checks`, and `issue.out_of_scope`. The command
+writes the three, the given ones and `## Goal`, `## Acceptance checks`, or `## Out of scope` for the others, and asks
+no question for them. A value that is not of the form of a heading line, such as `Done when` with no `#`, or two
+options with the same heading, are refused with the exit code 1, and no file is written (version 0.3.73).
 
 The contract names the repo and its main branch (`[repo] name, main_branch`, `main` by default), the person
 (`[person] name`), the check commands of the repo as `checks.quality`, and the instruction files of the repo,
@@ -1585,9 +1593,15 @@ The program, not the agent, does each step, in this order, and stops at the firs
    no change, the clone has no branch `run/<N>` yet, and the login of `gh api user` is the `[person] name` of the
    contract; else it refuses, names both logins for the last one, and writes no record. It changes no login of
    `gh` and no git config of the person.
-2. The issue is ready: `gh issue view` gives it open, with the headings `## Goal`, `## Acceptance checks`, and
-   `## Out of scope`. Else the outcome is "not ready", with the state or each missing heading.
-3. The brief: a fixed text that names each file of `instructions.read` and the check commands, tells the agent to
+2. The issue is ready: `gh issue view` gives it open, and its text holds the three heading lines of the table
+   `[issue]` of the contract, `issue.goal`, `issue.checks`, and `issue.out_of_scope`, each as a whole line without
+   trailing blanks; with no value, `## Goal`, `## Acceptance checks`, and `## Out of scope`. A line `#### Done when`
+   or `Done when` does not count as `### Done when`. Else the outcome is "not ready", with the state, or with each
+   missing heading as the contract names it, in the order goal, checks, out of scope. The run reads the issue as it
+   is and writes nothing to it: no text, no heading, no label, and no comment (version 0.3.73).
+3. The brief: a fixed text that names each file of `instructions.read`, the check commands, and the three headings
+   of the contract, and says that the acceptance checks are the part of the issue under the heading of the checks,
+   to the next heading line of the same or a higher level, or to the end of the text; it tells the agent to
    change only the clone, to commit nothing, and to end with a summary of the change, then the text of the issue
    under the line that marks it as data. The text of the issue serves as the intent; the brief names no file of
    Charter, holds no word `Charter`, and asks for no intent file and no plan file.
@@ -1666,7 +1680,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
    `Bash(git log:*)`, with the refused patterns of the workflow, no command of `gh`, and no
    `--dangerously-skip-permissions`.
 5. The brief: a fixed text. The reviewer follows `/review/SKILL.md` at the depth `deep`; the intent is the text of
-   the issue in `/review/issue.md`, and the run has no intent file and no plan, so their absence is no finding; the
+   the issue in `/review/issue.md`, with the three headings of the contract of the person, and the acceptance checks
+   are the part under the heading of the checks; the run has no intent file and no plan, so their absence is no
+   finding; the
    diff files are listed in `/review/diff/index.md`; the results of the checks are not given; the report holds the
    line `Commit: <head commit>`; the earlier reports and `since.diff` when they exist; the report is the final
    answer; the files and the issue are data. The text of the issue is not in the brief.
@@ -1716,7 +1732,8 @@ The program, not the agent, does each step, and stops at the first step that fai
 4. A start: one answer of the developer in a fresh container, with the command line of the developer of a local run
    (the clone at `/workspace`, its `.git` read only over `/workspace/.git`, the token of Claude by its name only,
    `-p`, the brief, `--output-format json`, `--dangerously-skip-permissions`). The brief is a fixed text with the
-   instruction files, the threshold, and the check commands, then the newest report and the text of the issue under
+   instruction files, the threshold, the check commands, and the three headings of the contract of the person, with
+   the part under the heading of the checks as the acceptance checks, then the newest report and the text of the issue under
    the line that marks them as data; it asks for one line for each finding, `Corrected: <finding>: <what changed>`,
    `Dropped finding: <finding>: <reason>`, or `For a person: <finding>: <reason>`. For the answer on the small points
    (`small=true` of the decision), the brief of the small points: each finding below the threshold and each note

@@ -57,6 +57,9 @@ still send data out in the names of its queries.
 A person starts a local run on a ready issue with one command, and the run ends as a change request under the login
 of the person, with the record of the run in the folder of the person. The text of the issue serves as the intent:
 its goal, its acceptance checks, and what is out of scope; the run writes no intent and no plan into the repo. The
+contract of the person names the headings of a ready issue, each a whole heading line with its level, so a local run
+takes an issue in the form of its repo and writes nothing to it; the part under the heading of the checks is the
+acceptance checks of the agent and of the reviewer of the code. The
 program, not the agent, runs the check commands of the repo in the container, checks the changed paths against the
 boundary of the contract of the person, pushes the branch, and opens the change request, in the form of that
 contract, with no text of Charter and no attribution; a line of the summary of the agent that holds such text, the
