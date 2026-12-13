@@ -1701,7 +1701,9 @@ of an issue: the form of `[request]` alone gives such text. It also removes each
 `not`, or `never` stands at most three words before a word `committed` or `pushed`, in any case, such as "Nothing is
 committed." or "The change is not pushed.": a sentence on the work of the agent, not on the change, since the program
 commits and pushes (version 0.3.75); a line such as "The hook no longer runs on push." stays. The brief of a
-correction of private material asks for the same summary. Such a line is lost from the summary.
+correction of private material asks for the same summary. Such a line is lost from the summary, also a line on the
+change itself, such as "The cache is not committed to the repo.", with no notice: the pattern reads the words, not
+whose work the line is about.
 
 The record of the run: one JSON file in `records/` of the folder of the person for each run that passes the start,
 also for one that fails, with `issue`, `branch`, `outcome` (`published`, `not ready`, `no change`, `failed check`,

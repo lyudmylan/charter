@@ -36,7 +36,8 @@ and dropped in part, with its reason.
 - Point 1. A test reads the command of the reviewer of a local run, as `reviewer_command` of
   `charter/scripts/charter_local.py` builds it, and checks that each path of `--allowedTools` and of
   `--disallowedTools` in the form `Tool(//<path>)` is the target of one of its two mounts, `/workspace` or `/review`,
-  or a path inside one, and that each of the two targets has `Read`, `Glob`, and `Grep`. A change of `REVIEW_TOOLS`
+  or a path inside one; a refused tool may also be on `/proc`, the mount that the container tool gives each
+  container, and an allowed tool on `/proc` fails. Each of the two targets has `Read`, `Glob`, and `Grep`. A change of `REVIEW_TOOLS`
   or of the mounts that breaks this fails the test. The values of `REVIEW_TOOLS` and `REVIEW_DENIED` do not change.
 - Point 2. Step 6 of the brief of a local run, `BRIEF` of `charter_local.py`, and the last step of the brief of a
   correction of private material, `PRIVATE_BRIEF`, say that the summary holds only what the change does and why, and
@@ -107,7 +108,7 @@ Each check proves one point, or one sentence of the scope.
 ## Automatic checks
 
 1. Point 1: each path of the allowed and the refused tools of the command of the reviewer of a local run is a mount
-   target of that command or inside one, and each of `/workspace` and `/review` has `Read`, `Glob`, and `Grep`; a
+   target of that command or inside one, or, for a refused tool only, on `/proc`, and each of `/workspace` and `/review` has `Read`, `Glob`, and `Grep`; a
    command with a changed mount target fails the same check.
    test: `tests/test_small_points_of_the_local_run.py::Tools.test_each_path_of_the_tools_of_the_reviewer_is_a_mount`
 2. Point 2: the brief of a local run and the brief of a correction ask for a summary of what the change does and
@@ -150,7 +151,7 @@ Each check proves one point, or one sentence of the scope.
 ## Manual checks
 
 11. Point 2 with a model: after a local run of a real issue, the text of the change request holds what the change
-   does and why, and no sentence on the work rules of the agent. who: the leader, on the computer of the leader. Not
+   does and why, and no sentence on the work of the agent. who: the leader, on the computer of the leader. Not
    automatic: it needs a container tool, a network, a real code host with a login, and a model call, and a run of an
    agent has none of them.
 12. Point 6: on macOS with Docker Desktop, `gh` logged in as the person, and a token of Claude, after

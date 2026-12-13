@@ -155,7 +155,9 @@ class Answer(la.Temp):
                              FAKE_TITLE="A person  sees\na greeting")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.records()[-1]["kind"], "small points")
+        # The one-line form of "A person  sees\na greeting" is `la.TITLE`.
         self.assertEqual(self.message_of(self.origin_head()), f"Answer the small points of the review: {la.TITLE}")
+        self.assertEqual(cl.answer_message({"title": "A  b\nc"}, 1, False), "Answer round 1 of the review: A b c")
         # The form `commit` of `[request]` gives the message of the first commit only.
         self.assertEqual(cl.answer_message({"title": la.TITLE}, 2, False), f"Answer round 2 of the review: {la.TITLE}")
 
