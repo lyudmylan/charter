@@ -102,8 +102,9 @@ Commands:
                                        FILE. The effective contract comes with its organization source, as for
                                        `charter_check.py boundary`. One line `hit: <place>: matches a pattern of
                                        <field>` for each hit, never the value; exit 1 on a hit. A contract with no
-                                       text pattern checks nothing and says so. A base that is no commit, or a
-                                       contract that fails its checks, cannot run.
+                                       text pattern checks nothing and says so. A base that is no commit, a
+                                       contract that fails its checks, or a FILE of --request that is missing,
+                                       cannot run.
 
 FILE of --issue is the issue as JSON of the code host: number, title, body, state. FILE of --agent is the
 JSON that `claude -p --output-format json` printed.
@@ -1320,7 +1321,8 @@ def cmd_private(args) -> int:
     e = cc.effective_contract(args.contract, args.schema, args.source, args.cache_dir)
     if e.failures:
         raise cc.CannotRun("; ".join(e.failures))
-    text = cc.read_text(args.request) if args.request is not None and args.request.is_file() else ""
+    # A FILE of --request that is missing cannot run: a text checked against nothing would pass a hit unseen.
+    text = cc.read_text(args.request) if args.request is not None else ""
     added = local_added_text(args.root, args.base, args.title or "", text)
     hits = private_check(e, added)
     if hits is None:

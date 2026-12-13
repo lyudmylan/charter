@@ -268,7 +268,8 @@ hit: the message of the commit 1a2b3c4: matches a pattern of text.session_link_p
 ```
 
 Exit codes: 0 no hit, or a contract with no text pattern, with one line that says that it checked nothing; 1 at
-least one hit; 2 cannot run, such as a contract that fails its checks or a base that is no commit.
+least one hit; 2 cannot run, such as a contract that fails its checks, a base that is no commit, or a file of
+`--request` that is missing.
 
 The option `--private FILE` of `charter_run.py brief` takes the output of the command `private` and writes the brief
 of a correction for the developer: each hit by its place and field; that the patterns of the organization are not on

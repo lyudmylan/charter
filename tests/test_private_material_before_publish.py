@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -169,7 +170,8 @@ class Check(Repo):
     def test_the_command_and_the_gate_agree(self):
         """work-item-253, check 2: for the same added text, the hits of the command are the hits of the gate `private`
         on the facts that the collector writes; a change with no hit exits with 0; a contract with no text pattern
-        exits with 0 and says that it checked nothing; a base that is not a commit exits with 2."""
+        exits with 0 and says that it checked nothing; a base that is not a commit, a contract that fails its checks, a
+        missing file of the text, and a patch that cannot be numbered exit with 2."""
         self.the_change()
         # More forms of a change: a deleted file with a value, a renamed file with a changed line, a binary file, an
         # empty file, and a file with two parts.
@@ -217,6 +219,16 @@ class Check(Repo):
         broken.write_text("schema = 1\n[repo]\n")
         code, out = self.private(contract=broken)
         self.assertEqual(code, cc.CANNOT_RUN, out)
+        # A file of --request that is missing cannot run, so a hit in the text never passes unseen.
+        self.request.unlink()
+        code, out = self.private("--request", str(self.request))
+        self.assertEqual(code, cc.CANNOT_RUN, out)
+        self.assertIn(f"no file: {self.request}", out)
+        # A patch whose lines cannot be numbered cannot run, so no miss stays silent.
+        with mock.patch.object(cf, "patch_lines", return_value=None):
+            code, out = self.private()
+        self.assertEqual(code, cc.CANNOT_RUN, out)
+        self.assertIn("whose lines cannot be numbered", out)
 
 
 class Brief(Repo):
