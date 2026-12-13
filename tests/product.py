@@ -1236,8 +1236,8 @@ def private_before_publish(work: Path) -> bool:
     """The scenario "private material before a local run publishes": with a clone, a bare origin, and a folder of a
     person whose contract holds a pattern of private material, a fake `gh` and a fake `docker` on the path,
     `charter-local --issue` on a ready issue whose first agent turn adds a line with a value of that pattern prints the
-    hit with its place and field, starts a second turn, and prints `outcome: published`; the branch in the bare origin
-    holds no value of the pattern."""
+    hit with its place and field, starts a second turn, and prints `outcome: published`; no commit of the branch in the
+    bare origin holds a value of the pattern."""
     clone, folder, origin = work / "private-app", work / "private-person", work / "private-origin.git"
     fake = work / "private-fake"
     (clone / "src").mkdir(parents=True)
@@ -1267,7 +1267,7 @@ def private_before_publish(work: Path) -> bool:
                          cwd=work, capture_output=True, text=True, check=False, env=env)
     if not step("private material before a local run publishes, the run", run, 0,
                 "local run: private material: src/app.py:2: matches a pattern of text.private_material_patterns",
-                "local run: the agent corrects 1 hits of private material", "outcome: published", absent=(domain,)):
+                "local run: the agent corrects the hits of private material: 1", "outcome: published", absent=(domain,)):
         return False
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     agents = [c for c in calls if c[0] == "docker" and "--check" not in c]
@@ -1276,7 +1276,8 @@ def private_before_publish(work: Path) -> bool:
                 "src/app.py:2: matches a pattern of text.private_material_patterns"):
         return False
     tree = subprocess.run(["git", "-C", str(origin), "grep", "-c", domain, "run/7"], capture_output=True, text=True)
-    diff = subprocess.run(["git", "-C", str(origin), "diff", "main", "run/7"], capture_output=True, text=True)
+    diff = subprocess.run(["git", "-C", str(origin), "log", "-p", "--format=%H%n%B", "main..run/7"],
+                          capture_output=True, text=True)
     pushed = subprocess.CompletedProcess([], 0 if tree.returncode == 1 and diff.returncode == 0 else 1,
                                          diff.stdout, tree.stdout)
     return step("private material before a local run publishes, the branch in the origin", pushed, 0, "the team",

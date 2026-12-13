@@ -299,22 +299,22 @@ class Local(tl.Temp):
         return self.local(FAKE_TURNS=json.dumps(list(turns)), FAKE_COUNTER=str(self.dir / "counter"))
 
     def branch(self) -> str:
-        """The tree of the pushed branch and its diff against the main branch."""
+        """The tree of the pushed branch, and each commit of it after the main branch, with its message and patch."""
         files = self.git("ls-tree", "-r", "--name-only", "run/7", cwd=self.origin).split()
         tree = "".join(self.git("show", f"run/7:{path}", cwd=self.origin) for path in files)
-        return tree + self.git("diff", "main", "run/7", cwd=self.origin)
+        return tree + self.git("log", "-p", "--format=%H%n%B", "main..run/7", cwd=self.origin)
 
     def test_the_agent_corrects_a_hit_before_the_push(self):
         """work-item-253, check 4: the first turn adds a line with a mail address; the program prints the hit with its
         place and field, starts a second container whose brief names the hit, and after the second turn removes the
-        line publishes; the pushed branch holds no sample value; the record counts one hit before and none after."""
+        line publishes; the pushed branch holds one commit after its base, and no commit of it holds a sample value; the record counts one hit before and none after."""
         result = self.turns({"app.py": f"print('hello')\nowner = '{MAIL}'\n"},
                             {"app.py": "print('hello')\nowner = 'the team'\n"})
         out = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, out)
         hit = f"app.py:2: matches a pattern of {PRIVATE}"
         self.assertIn(f"local run: private material: {hit}\n", result.stdout)
-        self.assertIn("local run: the agent corrects 1 hits of private material", result.stdout)
+        self.assertIn("local run: the agent corrects the hits of private material: 1", result.stdout)
         self.assertIn("outcome: published", result.stdout)
         agents = self.agent_calls()
         self.assertEqual(len(agents), 2)
@@ -325,7 +325,7 @@ class Local(tl.Temp):
         no_value(self, second)
         self.assertNotIn(MAIL, self.branch())
         self.assertEqual(self.git("show", "run/7:app.py", cwd=self.origin), "print('hello')\nowner = 'the team'\n")
-        self.assertEqual(len(self.git("rev-list", "main..run/7", cwd=self.origin).split()), 2)
+        self.assertEqual(len(self.git("rev-list", "main..run/7", cwd=self.origin).split()), 1)
         self.assertEqual(len(self.pr_calls()), 1)
         record = self.records()[0]
         self.assertEqual((record["private_hits_before"], record["private_hits_after"]), (1, 0))

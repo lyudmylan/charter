@@ -64,8 +64,9 @@ program, not the agent, runs the check commands of the repo in the container, ch
 boundary of the contract of the person, pushes the branch, and opens the change request, in the form of that
 contract, with no text of Charter and no attribution; a line of the summary of the agent that holds such text, the
 word charter, or a link that closes an issue is dropped from the change request.
-Also, a run checks its own change for private material before it publishes it, with the patterns of the verdict: the added lines, the commit messages, the title, and the text of the change request. The check runs
-outside the agent and tells the agent only the place and the field of each hit, never the pattern or the value, and
+Also, a run checks its own change for private material before it publishes it, with the patterns of the verdict:
+the added lines, the commit messages, the title, and the text of the change request. The check runs outside the
+agent and tells the agent only the place and the field of each hit, never the pattern or the value, and
 the agent corrects each hit once. A hit that stays still publishes, and the verdict gives the merge to a person. The
 local run does it now; the run on the code host does it after a person adds its step to the workflow of the run.
 The reviewer of the code reviews the change request of a local run in a container of its own, and its report is a

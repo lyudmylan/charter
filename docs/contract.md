@@ -281,7 +281,7 @@ The local run does the check before its push, see "The local run". The run on th
 workflow `run`, which a run of an agent does not change; a person adds it in a work item of its own: after the step
 "Check the result against the boundary", with the source of the organization fetched, run `charter_run.py private`
 on the commit of the result with `out/agent/change-request.md` and the title of the issue; on the exit code 1, run
-the agent once more with the brief of `brief --private`, take its result as a new commit, and check again. A hit that
+the agent once more with the brief of `brief --private`, fold its result into the commit of the result, and check again. A hit that
 stays publishes as today, and the verdict gives the merge to a person.
 
 Three rules of the gates:
@@ -1667,11 +1667,12 @@ The program, not the agent, does each step, in this order, and stops at the firs
    pattern checks nothing. On a hit the program prints one line for each hit, `local run: private material: <place>:
    matches a pattern of <field>`, and the agent works once more in a fresh container of the same form, on the same
    branch, with a brief that names each hit by its place and field and never the value: remove or replace the named
-   text, change nothing else, and end with the whole summary again. Its change becomes one more commit, the texts
+   text, change nothing else, and end with the whole summary again. Its change joins the commit of the run, made
+   again with the same message, so no commit that the run pushes holds the text that the turn removed; the texts
    are filled again from the result of that turn, steps 5 and 6 run again, and the change is checked again. A
    failed second turn gives "failed agent". A hit that stays does not stop the run: the program prints it, `local
-   run: private material stays, ...`, publishes as today, and the verdict gives the merge to a person. The first
-   commit stays in the history of the branch: the correction is one more commit.
+   run: private material stays, ...`, publishes as today, and the verdict gives the merge to a person. The branch
+   holds one commit after its base.
 7. `git push origin run/<N>`, with no force.
 8. `gh pr create --base <main branch> --head run/<N>`, with the title and the text of `[request]`.
 

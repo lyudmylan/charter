@@ -24,7 +24,7 @@ Intent: `intents/work-item-253.md`, checks 1 to 11.
 3. `charter/scripts/charter_local.py`: after the checks and the gate of the boundary, before the push, the check of
    private material with the contract of the person, the commits of `run/<N>` against the base, the filled title, and
    the filled text. On a hit: one line for each hit, one more agent turn in a container of the same form on the same
-   branch with a brief that names the hits (`correction_brief`), its change one more commit, the texts filled again
+   branch with a brief that names the hits (`correction_brief`), its change joined to the commit of the run with the same message (`commit_changes(..., amend=True)`), so no pushed commit holds the removed text, the texts filled again
    from that turn, the checks and the gate again, the check again; a hit that stays is printed and publishes as today.
    A failed second turn ends the run as "failed agent". The record gets `private_hits_before` and
    `private_hits_after` (counts only) when the contract holds a text pattern, so a record of a contract with none keeps

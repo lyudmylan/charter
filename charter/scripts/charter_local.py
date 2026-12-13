@@ -23,8 +23,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
      material, with the rules of the gate `private` of the verdict and the contract of the person, on the commits of
      `run/<N>` against its base, the filled title, the filled text, and the commit message of the form. On a hit, one
      line for each hit, place and field, and one more turn of the agent in a container of the same form, with a brief
-     that names the hits: its change is one more commit, the texts are filled again, steps 5 and 6 run again, and the
-     change is checked again. A hit that stays is printed and publishes as today; the verdict gives the merge to a
+     that names the hits: its change joins the commit of the run, made again with the same message, so no pushed
+     commit holds the removed text; the texts are filled again, steps 5 and 6 run again, and the change is checked
+     again. A hit that stays is printed and publishes as today; the verdict gives the merge to a
      person. The record counts the hits before and after the correction, and holds no value;
   7. the push of the branch to `origin`, with no force;
   8. the change request, `gh pr create`, in the form of `[request]` of the contract.
@@ -347,7 +348,7 @@ MSG = {
     "private_found": "private material: {hit}",
     "private_stays": "private material stays, and the verdict gives the merge to a person: {hit}",
     "private_ok": "no private material in the change",
-    "private_turn": "the agent corrects {count} hits of private material",
+    "private_turn": "the agent corrects the hits of private material: {count}",
 }
 
 
@@ -623,13 +624,13 @@ def checks(start: Start) -> None:
 # ---------------------------------------------------------------------------
 
 
-def commit_changes(start: Start, message: str) -> str | None:
+def commit_changes(start: Start, message: str, amend: bool = False) -> str | None:
     """The changes of the work tree as one commit on the branch of the run, by the git identity of the person, or
-    None when there is no change."""
+    None when there is no change. With `amend`, the changes join the commit of the run, made again with `message`."""
     git(start.root, "add", "--all")
     if not git(start.root, "status", "--porcelain").stdout.strip():
         return None
-    git(start.root, "commit", "--quiet", "--message", message)
+    git(start.root, "commit", "--quiet", *(["--amend"] if amend else []), "--message", message)
     return git(start.root, "rev-parse", "HEAD").stdout.strip()
 
 
@@ -741,7 +742,8 @@ def private_brief(start: Start, issue: dict, hits: list[str]) -> str:
 
 def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict[str, str], work: Path) -> dict[str, str]:
     """The check of private material before the push. On a hit, one more turn of the agent in a container of the same
-    form, on the same branch, with a brief that names each hit: its change is one more commit, the texts are filled
+    form, on the same branch, with a brief that names each hit: its change joins the commit of the run, made again
+    with the same message, so no commit that the run pushes holds the text that the turn removed; the texts are filled
     again from its result, the checks and the gate run again, and the change is checked again. A hit that stays is
     printed and does not stop the run. Returns the texts of the change request."""
     hits = private_of(start, base, filled)
@@ -756,8 +758,9 @@ def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict
     say(msg("private_turn", count=len(hits)))
     result, failure = agent(start, private_brief(start, issue, hits), work / SECOND_AGENT_FILE)
     record.second = result
-    filled = texts(start, issue, summary_of(result))
-    record.commit = commit_changes(start, filled[FIELD_COMMIT]) or record.commit
+    message = filled[FIELD_COMMIT]
+    filled = {**texts(start, issue, summary_of(result)), FIELD_COMMIT: message}
+    record.commit = commit_changes(start, message, amend=True) or record.commit
     tidy(start.root)
     if failure:
         raise Ended(FAILED_AGENT, failure)

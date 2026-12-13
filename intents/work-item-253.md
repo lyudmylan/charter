@@ -35,7 +35,8 @@ A run finds private material in its own change before it publishes it, and corre
   the commits of the branch of the run against its base, the filled title, the filled text, and the commit message of
   the form. On a hit, the program prints one line for each hit, place and field, and the agent works once more in a
   container of the same form, on the same branch, with a brief that names the hits as the brief of a correction does;
-  its change becomes one more commit of the branch, the texts are filled again from the result of that turn, the
+  its change joins the commit of the run, made again with the same message, so that no commit that the run pushes
+  holds the text that the turn removed; the texts are filled again from the result of that turn, the
   checks of the contract run again, and the change is checked again. A hit that stays after that turn does not stop
   the run: the run publishes as today, prints the hits that stay, and the verdict keeps its rule of today and gives
   the merge to a person. A change with no hit publishes as today, with no second turn. The record of the run says how
@@ -46,8 +47,8 @@ A run finds private material in its own change before it publishes it, and corre
   `charter_run.py brief --private`, and the change request names, in its section `## For the leader`, the step that a
   person adds in a work item of its own: after the step "Check the result against the boundary", with the source
   fetched, run `charter_run.py private` on the commit of the result, `out/agent/change-request.md`, and the title of
-  the issue; on exit code 1, run the agent once more with the brief of a correction, take its result as a new commit,
-  and check again; a hit that stays publishes as today.
+  the issue; on exit code 1, run the agent once more with the brief of a correction, fold its result into the commit of
+  the result, and check again; a hit that stays publishes as today.
 - `docs/product.md`: a run checks its own change against the patterns of the verdict before it publishes it, and the
   agent corrects each hit once; a hit that stays goes to a person by the verdict; the local run does it now, and the
   run on the code host after the step of its workflow. `docs/contract.md`: the command `private` of `charter_run.py`,
@@ -88,8 +89,9 @@ Each check proves one sentence of the goal or of the scope.
    search, and the name of the repo, give no hit, as in the gate `private`.
    test: `tests/test_private_material_before_publish.py::Check.test_the_command_finds_each_hit_with_the_rules_of_the_verdict`
 2. For the same added text, the hits of `charter_run.py private` are the hits of the gate `private` of
-   `charter_gate.py` on the facts that the collector writes for it; a change with no hit exits with 0; a contract with
-   no text pattern exits with 0 and says that it checked nothing; a base that is not a commit exits with 2.
+   `charter_gate.py` on the facts that the collector writes for it; a change with no hit exits with 0; a binary
+   file and an empty file add no line; a contract with no text pattern exits with 0 and says that it checked nothing;
+   a base that is not a commit exits with 2.
    test: `tests/test_private_material_before_publish.py::Check.test_the_command_and_the_gate_agree`
 3. `charter_run.py brief --private FILE` writes a brief that names each place and field of the file, says that the
    title and the commit message come from the issue, holds no pattern of the contract, and keeps the text of the issue
@@ -98,7 +100,8 @@ Each check proves one sentence of the goal or of the scope.
 4. A local run whose first agent turn, as the fake `docker` writes it, adds a line with a sample mail address: the
    program prints the hit with its place and field, starts a second container whose brief names the hit, and after
    the second turn removes the line publishes with `outcome: published`; the branch pushed to the fake origin holds
-   no sample value; the record counts one hit before and none after; no line of the output holds the value.
+   one commit after its base, and no commit of it holds a sample value; the record counts one hit before and none
+   after; no line of the output holds the value.
    test: `tests/test_private_material_before_publish.py::Local.test_the_agent_corrects_a_hit_before_the_push`
 5. A local run whose second turn leaves the hit still publishes, prints the hit that stays, and the record counts it;
    a local run with no hit starts one container and publishes as today; a contract of a person with no text pattern
@@ -118,7 +121,7 @@ Each check proves one sentence of the goal or of the scope.
    the clone, the bare origin, and a folder of a person whose contract holds a pattern of private material, a fake
    `gh` and a fake `docker` on the path, `charter-local --issue` on a ready issue whose first agent turn adds a line
    with a value of that pattern prints the hit with its place and field, starts a second turn, and prints
-   `outcome: published`; the branch in the bare origin holds no value of the pattern.
+   `outcome: published`; no commit of the branch in the bare origin holds a value of the pattern.
    command: `python3 tests/product.py`
 
 ## Manual checks

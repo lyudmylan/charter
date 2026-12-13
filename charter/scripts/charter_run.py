@@ -584,6 +584,7 @@ MSG = {
     "private_none": "the contract holds no text pattern, so this command checked nothing",
     "private_count": "{count} hits of private material: remove or replace the text at each place",
     "not_a_commit": "the base is no commit: {base}",
+    "patch_not_numbered": "git gives a patch of {path} whose lines cannot be numbered",
     "private_alone": "--private takes no --reports and no --role planner",
     "private_no_hit": "the file of --private names no hit: {path}",
 }
@@ -1265,12 +1266,14 @@ def local_added_text(root: Path, base: str, title: str = "", text: str = "") -> 
     from the code host: the added lines of each changed file of `<base>..HEAD` with their numbers in the new file, the
     title, the text, and the message of each commit of `<base>..HEAD`, the oldest first, as the code host lists them. A deleted file adds no text; a binary file and
     an empty file have no part in their diff, so they add no line, as in the collector. Git reads each file, so no file
-    is a file not read."""
+    is a file not read; a patch whose lines cannot be numbered cannot run, so no miss stays silent."""
     commit = commit_of(root, base)
     lines: list[dict] = []
     for paths in changed_files(root, commit):
         patch = git(root, *DIFF_ONE, commit, "HEAD", "--", *(LITERAL + path for path in paths)).stdout
-        found = cf.patch_lines(patch.decode(errors="replace")) or []
+        found = cf.patch_lines(patch.decode(errors="replace"))
+        if found is None:
+            raise cc.CannotRun(msg("patch_not_numbered", path=paths[-1]))
         lines += [{cg.ADDED_PATH: paths[-1], cg.ADDED_LINE: number, cg.ADDED_LINE_TEXT: line} for number, line in found]
     log = git(root, "log", "-z", "--reverse", "--format=%H%n%B", f"{commit}..HEAD").stdout.decode(errors="replace")
     commits = []
