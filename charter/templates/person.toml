@@ -19,7 +19,7 @@ read = [%{instructions}]
 [isolation]
 # The kind: "sandbox-runtime", the sandbox runtime of Anthropic, the command srt of the package
 # @anthropic-ai/sandbox-runtime, on this computer with no image; or "container", a container tool and an image that
-# charter-container build makes. A command of the local run refuses a contract with no kind or another value.
+# charter-container build makes. Without a value: sandbox-runtime. A command of the local run refuses another value.
 kind = %{isolation}
 # The hosts that the network of an agent reaches, for both kinds: each other connection is refused. The host of the
 # model is api.anthropic.com. Add the hosts of the tools of the repo, such as a package registry. Each is a bare host

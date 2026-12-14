@@ -12,7 +12,7 @@ leader with the real runtime.
 2. `charter/scripts/charter_container.py`, the one place of the rules of the isolation:
    - `isolation_of(contract)`, in the place of `hosts_of`: it reads `[isolation]` and gives the kind, the tool, the
      hosts, the folders of `isolation.read` with `~/` expanded, and the name of the repo, or it refuses with one line
-     that names the field: no `[person]`, `container.hosts` still there, no `isolation.kind` or another value, a tool
+     that names the field: no `[person]`, `container.hosts` still there, another value of `isolation.kind`, a tool
      that is not one word, a tool with the kind `sandbox-runtime`, `isolation.read` with the kind `container`, a path
      of `isolation.read` that is not absolute, no hosts, and a host that is not a bare name.
    - `tool_of(isolation)`: the tool on the search path, or "cannot run" with the name of the tool; for the sandbox
@@ -56,7 +56,7 @@ leader with the real runtime.
 7. Documents: `docs/product.md`, `docs/contract.md` (the fields, the folder of a person, the isolation of a local run,
    the local run, the review, the answers, the verdict, the list), `docs/decisions.md` (the row B9), the head
    comments of the three scripts.
-8. Both manifests: 0.3.80.
+8. Both manifests: 0.4.0. The middle digit rises, by the rule of the row D20 of `docs/decisions.md`.
 
 ## Files
 
@@ -78,7 +78,8 @@ the step, and then runs the command string with `sh -c`, so a stand-in `claude` 
 prints a result, and a check runs as it is. A stand-in `podman` and the fake `docker` of the tests of the local run
 log their arguments.
 
-- `Fields`, check 1: the checker on a contract with each field, and each refusal of `charter-container run` and
+- `Fields`, check 1: the checker on a contract with each field, a contract with no kind (it gets `sandbox-runtime`,
+  test `test_a_contract_with_no_kind_runs_in_the_sandbox_runtime`), and each refusal of `charter-container run` and
   `build` and of `charter-local`: exit code 1, one line that names the field, and no call of a tool.
 - `Person`, check 2: `charter-person` with no option and with `--isolation container`, and the checker on both.
 - `ContainerTool`, check 3: the printed build and run with `podman` and with no tool; the commands of an agent, a

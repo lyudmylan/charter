@@ -191,6 +191,19 @@ class Tools(Stand, lr.Temp):
 
 
 class Fields(Tools):
+    def test_a_contract_with_no_kind_runs_in_the_sandbox_runtime(self):
+        """isolation-of-a-local-run, check 1."""
+        set_isolation(self.contract, f'hosts = ["{MODEL_HOST}"]\n')
+        result = self.command("charter-check", "all", str(self.contract), "--root", str(self.clone))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        printed = self.command("charter-container", "--contract", str(self.contract), "--root", str(self.clone), "run",
+                               "--print", "--", "-p", "hello")
+        self.assertEqual(printed.returncode, 0, printed.stdout + printed.stderr)
+        command, rest = printed.stdout.split("\n\n", 1)
+        self.assertEqual(command.splitlines()[0], "srt")
+        settings = json.loads(rest.rsplit("\n\n", 1)[0])
+        self.assertEqual(settings["network"]["allowedDomains"], [MODEL_HOST])
+
     def test_the_checker_takes_each_field_and_each_command_refuses_with_the_line_of_its_field(self):
         """isolation-of-a-local-run, check 1."""
         for lines in (f'kind = "sandbox-runtime"\nhosts = ["{MODEL_HOST}"]\nread = ["~/tools", "/opt/tools"]\n',
@@ -201,7 +214,7 @@ class Fields(Tools):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         good = f'hosts = ["{MODEL_HOST}"]\n'
         cases = {
-            "no kind": (good, "isolation.kind"),
+            "a tool with the default kind": ('tool = "podman"\n' + good, "isolation.tool"),
             "another kind": ('kind = "vm"\n' + good, "isolation.kind"),
             "the field of today": ('kind = "container"\n' + good + f'\n[container]\nhosts = ["{MODEL_HOST}"]\n',
                                    "isolation.hosts"),

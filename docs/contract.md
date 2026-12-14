@@ -61,10 +61,10 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `documents.absent` | set | Path patterns that the repo must not hold: the contract checks fail when a file is under one of them. The setup step writes the folders of decision files. Needs the version 0.3.5 of the core |
 | `instructions.file` | text | The instruction file of the repo |
 | `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing, or a path that is absolute or leaves the root. Needs the version 0.3.62 of the core |
-| `isolation.kind` | text | The isolation of a local run, in the contract of a person: `sandbox-runtime`, the sandbox runtime of Anthropic, or `container`, a container tool. `charter-person` writes `sandbox-runtime`, or with `--isolation container` the other kind. A command of the local run refuses a contract with no value or another value, and names the field. Needs the version 0.3.80 of the core |
-| `isolation.tool` | text | The command of the container tool, for the kind `container`: one word, a name on the search path or a path, with no space, that does not start with `-`. Without a value: `docker`. A command of the local run refuses another value, and the field with the kind `sandbox-runtime`, since a setting with no effect misleads. Needs the version 0.3.80 of the core |
-| `isolation.hosts` | set | The hosts that the network of an agent of a local run reaches, for both kinds; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. It replaces `container.hosts` (version 0.3.63), which goes from the schema: a command of the local run refuses a contract that still holds it and names the new field. Needs the version 0.3.80 of the core |
-| `isolation.read` | set | More folders that a run with the kind `sandbox-runtime` can read, each an absolute path or a path that starts with `~/`, such as the tools of the repo in the home folder of the person. A command of the local run refuses another path, and the field with the kind `container`. Needs the version 0.3.80 of the core |
+| `isolation.kind` | text | The isolation of a local run, in the contract of a person: `sandbox-runtime`, the sandbox runtime of Anthropic, or `container`, a container tool. `charter-person` writes `sandbox-runtime`, or with `--isolation container` the other kind. Without a value: `sandbox-runtime`. A command of the local run refuses another value, and names the field. Needs the version 0.4.0 of the core |
+| `isolation.tool` | text | The command of the container tool, for the kind `container`: one word, a name on the search path or a path, with no space, that does not start with `-`. Without a value: `docker`. A command of the local run refuses another value, and the field with the kind `sandbox-runtime`, since a setting with no effect misleads. Needs the version 0.4.0 of the core |
+| `isolation.hosts` | set | The hosts that the network of an agent of a local run reaches, for both kinds; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. It replaces `container.hosts` (version 0.3.63), which goes from the schema: a command of the local run refuses a contract that still holds it and names the new field. Needs the version 0.4.0 of the core |
+| `isolation.read` | set | More folders that a run with the kind `sandbox-runtime` can read, each an absolute path or a path that starts with `~/`, such as the tools of the repo in the home folder of the person. A command of the local run refuses another path, and the field with the kind `container`. Needs the version 0.4.0 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
@@ -1631,7 +1631,7 @@ charter-person --folder DIR --repo NAME --person LOGIN --quality CMD [--quality 
 
 The contract gets the table `[isolation]`: `kind = "sandbox-runtime"` and `hosts = ["api.anthropic.com"]`; with
 `--isolation container`, the kind `container`. The template has a comment for each field of the table, `tool` and
-`read` among them (version 0.3.80).
+`read` among them (version 0.4.0).
 
 The options `--goal-heading`, `--checks-heading`, and `--out-of-scope-heading` give the heading lines of a ready
 issue, the table `[issue]` of the contract: `issue.goal`, `issue.checks`, and `issue.out_of_scope`. The command
@@ -1658,7 +1658,7 @@ The checks of a person run from the folder with the root of the code at the clon
 the person names, `isolation.kind`, with the clone of the repo and no file of Charter. Its network reaches only the
 hosts of `isolation.hosts`. On the code host each run gets a fresh machine; on the computer of a person, the
 isolation is the boundary, because an agent there could reach the files, the logins, and the other repos of the
-person. Two kinds (version 0.3.80): `sandbox-runtime`, the value of a new contract, and `container`. The leader
+person. Two kinds (version 0.4.0): `sandbox-runtime`, the default, and `container`. The leader
 decided on 2026-12-14 that the isolation is a setting; row B9 of `docs/decisions.md` holds the sources.
 
 ```
@@ -1756,12 +1756,14 @@ neither, `run` refuses and names the two. No token of the code host goes in, and
 With `--print`, a subcommand prints the command, one argument per line, and runs nothing; for the sandbox runtime it
 prints the settings and the names of the environment too, never a value, and makes no folder of a step. `build
 --print` of the kind `container` still writes the recipe. The command refuses, with the exit code 1, one line that
-names the field, and no command: a contract with no `[person]`; a contract that still has `container.hosts`; no
-`isolation.kind`, or another value; an `isolation.tool` that is not one word, or one with the kind
-`sandbox-runtime`; an `isolation.read` with the kind `container`, or a path of it that is not absolute and does not
-start with `~/`; no or an empty `isolation.hosts`, or a host that is not a bare name; a folder of the person that is
-the clone or inside it; and a root that is no folder. So no local run changes its isolation without a change of its
-contract by the person. With no `--print` and no tool of the kind on the path it cannot run, the exit code 2. A
+names the field, and no command: a contract with no `[person]`; a contract that still has `container.hosts`;
+another value of `isolation.kind`; an `isolation.tool` that is not one word, or one with the kind `sandbox-runtime`,
+also when the kind comes from the default; an `isolation.read` with the kind `container`, or a path of it that is not
+absolute and does not start with `~/`; no or an empty `isolation.hosts`, or a host that is not a bare name; a folder of
+the person that is the clone or inside it; and a root that is no folder. A contract with no `isolation.kind` gets the
+kind `sandbox-runtime` (the leader decided the default on 2026-12-14). Each contract from before the version 0.4.0
+has `container.hosts` and is refused until the person moves the hosts, so no such contract changes its isolation
+without a change by the person. With no `--print` and no tool of the kind on the path it cannot run, the exit code 2. A
 sandbox of Claude Code inside a container is not used: bubblewrap does not start in a default container. Windows is
 not covered.
 
@@ -1866,7 +1868,7 @@ contract of the person holds a text pattern and the check of private material ra
 `private_hits_before`, the count of the hits of the first check, and `private_hits_after`, the count after the
 correction, or `null` when no correction ran; it holds no value. Each record of a local run, of a run, a review, and
 an answer, holds `isolation`, the kind of the contract, and `isolation_version`, the line that `srt --version` gives
-for the sandbox runtime, else `null` (version 0.3.80). Nothing of the record goes into the clone or the
+for the sandbox runtime, else `null` (version 0.4.0). Nothing of the record goes into the clone or the
 change request.
 
 ### The review of a local run
@@ -1901,7 +1903,7 @@ The program, not the agent, does each step, in this order, and stops at the firs
    `charter-container run`, except for the mounts: the clone read only at `/workspace`, and the review folder read
    only at `/review`, and no other mount. With the kind `sandbox-runtime`: `srt` with the clone and the review folder
    open for reads only, and the folder of the step the one open write; the brief, the second brief, and both lists
-   of tools name their real places in the place of `/workspace` and `/review` (version 0.3.80). The reviewer writes
+   of tools name their real places in the place of `/workspace` and `/review` (version 0.4.0). The reviewer writes
    no file that outlives the step: its report is its final answer, the output of the step. `claude` gets the brief with `-p`, `--output-format json`, the model of
    `models.code_reviewer` or its default, `--max-turns` of `charter-review turns`, `--permission-mode dontAsk`, and
    the closed list of the workflow: `Read`, `Glob`, and `Grep` of `/workspace` and `/review`, `Bash(git diff:*)`, and
@@ -2144,7 +2146,7 @@ ends the agent that works: `<tool> kill` of the running containers with the labe
 (`<tool> ps --quiet --filter label=charter-local-queue=<label>`), with the tool of the contract that the list read
 at its start, then SIGTERM to the process group of the step, and
 SIGKILL when it still runs after a few seconds. The sandbox runtime has no container: `srt` runs in a process group
-of its own, and the SIGTERM to the step makes `charter-local` end that group before it ends (version 0.3.80). It starts no new step; the issue stays at its step in `queue.json`.
+of its own, and the SIGTERM to the step makes `charter-local` end that group before it ends (version 0.4.0). It starts no new step; the issue stays at its step in `queue.json`.
 A step that ends with a code other than 0 while `queue.stop` is there was ended by the stop: the issue stays at its
 step too.
 A Ctrl-C or a SIGTERM of the program does the same. A `queue.stop` that a later start of `--queue` finds is the stop

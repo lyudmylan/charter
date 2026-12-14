@@ -121,7 +121,7 @@ note = "The instruction files of the repo that an agent reads, relative to the r
 
 [fields."isolation.kind"]
 kind = "text"
-note = "The isolation of a local run, in the contract of a person: sandbox-runtime, the sandbox runtime of Anthropic, the command srt, or container, a container tool. No other value. A command of the local run refuses a contract with no value."
+note = "The isolation of a local run, in the contract of a person: sandbox-runtime, the sandbox runtime of Anthropic, the command srt, or container, a container tool. No other value. Without a value: sandbox-runtime. A command of the local run refuses another value."
 
 [fields."isolation.tool"]
 kind = "text"

@@ -14,7 +14,7 @@ container tool that the person names. Each limit that a local run has today hold
   has no check that passes there. The sandbox runtime, the package `@anthropic-ai/sandbox-runtime` with the command
   `srt`, limits the files and the network of a program on the computer itself, with no image and no shared folder. The
   tests of 2026-12-13 and 2026-12-14 are in the comments of the issue. The leader decided on 2026-12-14: the isolation
-  is a setting, the sandbox runtime is the value of a new contract, and a person can change it.
+  is a setting, the sandbox runtime is its default, and a person can change it.
 - The sources. The documentation of Claude Code, the page "Sandbox environments", says that a session that skips the
   permission prompts always runs inside a container, a virtual machine, or the sandbox runtime, as a user that is not
   root, and that the sandboxed Bash tool alone is not enough for such a run. The page of the Agent SDK "Securely
@@ -23,7 +23,7 @@ container tool that the person names. Each limit that a local run has today hold
   modes" names the sandbox runtime in its table of the common setups, and only containers and virtual machines in two
   other places. Both pages call the runtime a beta research preview.
 - The settings, new fields of the schema in the contract of a person, in the table `[isolation]`:
-  - `isolation.kind`, text: `sandbox-runtime` or `container`. No other value.
+  - `isolation.kind`, text: `sandbox-runtime` or `container`. No other value. Without a value: `sandbox-runtime`.
   - `isolation.tool`, text: the command of the container tool, for the kind `container`. Without a value: `docker`.
     The value is one word, a name on the search path or a path, with no space, and does not start with `-`. A tool
     that takes the options that `run_command` and `build_command` of `charter/scripts/charter_container.py` give needs
@@ -32,12 +32,15 @@ container tool that the person names. Each limit that a local run has today hold
     rule of a bare host name of today. It replaces `container.hosts`, which goes from the schema.
   - `isolation.read`, a set: more folders that a run can read, for the kind `sandbox-runtime`, each an absolute path or
     a path that starts with `~/`. It is for the tools of a repo that are in the home folder of the person.
-- What a command of the local run refuses, with one line that names the field, and starts nothing: a contract with no
-  `isolation.kind`, or with another value; a contract that still has `container.hosts`, with the name of the new
-  field; a value of `isolation.tool` that is not one word; `isolation.tool` with the kind `sandbox-runtime`, and
-  `isolation.read` with the kind `container`, since a setting with no effect misleads; a path of `isolation.read` that
-  is not absolute. So no local run changes its isolation without a change of its contract by the person. The refusals
-  of today stay: no hosts, a host that is not a bare name, no `[person]`, the folder of the person inside the clone.
+- What a command of the local run refuses, with one line that names the field, and starts nothing: a contract whose
+  `isolation.kind` is another value; a contract that still has `container.hosts`, with the name of the new
+  field; a value of `isolation.tool` that is not one word; `isolation.tool` with the kind `sandbox-runtime`, also when
+  that kind comes from the default, and `isolation.read` with the kind `container`, since a setting with no effect
+  misleads; a path of `isolation.read` that is not absolute. The refusals of today stay: no hosts, a host that is not
+  a bare name, no `[person]`, the folder of the person inside the clone.
+- The default. A contract with no `isolation.kind` runs with the kind `sandbox-runtime`, and the record of the run
+  names that kind. Each contract of today has `container.hosts`, and a command refuses it until the person moves the
+  hosts. So no contract of today changes its isolation without a change by the person.
 - `charter-person` writes the table `[isolation]` in a new contract, with `kind = "sandbox-runtime"` and the host of
   the model. A new option `--isolation KIND` gives the other kind. `charter/templates/person.toml` has the table, with
   a comment for each field.
@@ -83,7 +86,9 @@ container tool that the person names. Each limit that a local run has today hold
   computer; a tool that ignores `TMPDIR` and writes into the temporary folder of the user fails; the package is a beta
   research preview, tested at version 0.0.83 on macOS. `docs/decisions.md`: the row B9 changes. The boundary of a
   local run is the kind that the person chose, with the sources above and the date.
-- Both manifests name the next version after 0.3.79.
+- Both manifests name the version 0.4.0. The leader decided the rule of the versions on 2026-12-14, the row D20 of
+  `docs/decisions.md`: the middle digit rises when an adopter must change a contract or a file by hand. Here each
+  contract of a person from before needs the table `[isolation]`.
 - The product test, `tests/product.py`: the scenarios of the local run use a contract with the table `[isolation]`,
   and a new scenario, "the isolation of a run", shows the command of each kind for one contract.
 
@@ -110,7 +115,10 @@ environment, and its settings file to a file. No test starts the real runtime or
 
 1. The fields. The checker accepts a contract of a person with each field of `[isolation]`. Each refusal of the list
    "What a command of the local run refuses" gives exit code 1 and one line that names its field, and starts nothing.
+   A contract with no `isolation.kind` passes the checker, and the printed command of `charter-container run` for it
+   is the command of the kind `sandbox-runtime`.
    test: `tests/test_isolation_of_a_local_run.py::Fields.test_the_checker_takes_each_field_and_each_command_refuses_with_the_line_of_its_field`
+   test: `tests/test_isolation_of_a_local_run.py::Fields.test_a_contract_with_no_kind_runs_in_the_sandbox_runtime`
 2. `charter-person` writes `kind = "sandbox-runtime"` and the host of the model; with `--isolation container` it
    writes that kind. The contract that it writes passes the checker.
    test: `tests/test_isolation_of_a_local_run.py::Person.test_charter_person_writes_the_kind_and_the_host_of_the_model`

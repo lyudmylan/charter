@@ -30,11 +30,12 @@ CLAUDE_CODE_OAUTH_TOKEN. No token of the code host goes in.
 With --print, a subcommand prints the command, one argument per line, and for the sandbox runtime the settings and the
 names of the environment too, and runs nothing.
 
-It refuses, and starts nothing: a contract with no [person]; a contract that still has container.hosts; no
-isolation.kind, or another value; an isolation.tool that is not one word, or one with the kind sandbox-runtime; an
-isolation.read with the kind container, or a path of it that is not absolute; no or an empty isolation.hosts, or a
-host that is not a bare name; a folder of the person that is the clone or inside it; a root that is no folder; a
-toolchain file with a marker line; and a run with no token of Claude.
+It refuses, and starts nothing: a contract with no [person]; a contract that still has container.hosts; an
+isolation.kind that is not one of the two (no kind is sandbox-runtime); an isolation.tool that is not one word, or one
+with the kind sandbox-runtime, also when the kind comes from the default; an isolation.read with the kind container,
+or a path of it that is not absolute; no or an empty isolation.hosts, or a host that is not a bare name; a folder of
+the person that is the clone or inside it; a root that is no folder; a toolchain file with a marker line; and a run
+with no token of Claude.
 
 Exit codes: 0 done, 1 refused, 2 the command could not run; else the exit code of the tool.
 """
@@ -100,6 +101,7 @@ OLD_HOSTS = "container.hosts"
 TABLE_OLD, KEY_OLD = OLD_HOSTS.split(".")
 KINDS = cc.ISOLATION_KINDS
 KIND_SANDBOX, KIND_CONTAINER = KINDS
+DEFAULT_KIND = KIND_SANDBOX      # a contract with no isolation.kind gets the sandbox runtime
 DEFAULT_TOOL = "docker"
 # A tool is one word: a name on the search path or a path, with no space, that does not start with a hyphen.
 ONE_WORD = re.compile(r"[^\s-]\S*")
@@ -134,7 +136,6 @@ INTERRUPTED = 130
 MSG = {
     "not_person": "refused: {path} is not the contract of a person: it has no [{table}]",
     "old_hosts": "refused: {path} holds {old}: the field is now {field}; move the hosts there",
-    "no_kind": "refused: {path} has no {field}: set it to {kinds}",
     "bad_kind": "refused: {path}: {field}: not {kinds}: {value!r}",
     "bad_tool": "refused: {path}: {field}: not one word, a name or a path with no space that does not start with -: "
                 "{value!r}",
@@ -201,9 +202,7 @@ def isolation_of(contract: Path) -> Isolation:
         raise Refused(msg("old_hosts", path=contract, old=OLD_HOSTS, field=FIELD_HOSTS))
     table = data.get(TABLE_ISOLATION)
     table = table if isinstance(table, dict) else {}
-    kind = table.get(KEY_KIND)
-    if kind is None:
-        raise Refused(msg("no_kind", path=contract, field=FIELD_KIND, kinds=kinds_text()))
+    kind = table.get(KEY_KIND, DEFAULT_KIND)
     if kind not in KINDS:
         raise Refused(msg("bad_kind", path=contract, field=FIELD_KIND, kinds=kinds_text(), value=kind))
     if KEY_TOOL in table:
