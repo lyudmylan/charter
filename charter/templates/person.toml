@@ -15,11 +15,22 @@ name = %{person}
 [instructions]
 read = [%{instructions}]
 
-# The hosts that the network of the container of a local run reaches: charter-container run refuses each other
-# connection. The host of the model is api.anthropic.com. Add the hosts of the tools of the repo, such as a package
-# registry. Each is a bare host name: no scheme, no port, no path, no wildcard.
-[container]
+# The isolation of a local run: the agent, each check command, and the reviewer of the code run in it.
+[isolation]
+# The kind: "sandbox-runtime", the sandbox runtime of Anthropic, the command srt of the package
+# @anthropic-ai/sandbox-runtime, on this computer with no image; or "container", a container tool and an image that
+# charter-container build makes. A command of the local run refuses a contract with no kind or another value.
+kind = %{isolation}
+# The hosts that the network of an agent reaches, for both kinds: each other connection is refused. The host of the
+# model is api.anthropic.com. Add the hosts of the tools of the repo, such as a package registry. Each is a bare host
+# name: no scheme, no port, no path, no wildcard.
 hosts = ["api.anthropic.com"]
+# Only for the kind "container": the command of the container tool, one word, a name on the search path or a path.
+# Without a value: docker.
+# tool = "docker"
+# Only for the kind "sandbox-runtime": more folders that a run can read, each an absolute path or a path that starts
+# with ~/, such as the tools of the repo in your home folder. The clone and the program claude are open without it.
+# read = ["~/.local/share/mise"]
 
 # The form of the change request of a local run, charter-local: its title, its text, and the message of its
 # commit. The places: {number}, the number of the issue; {title}, the title of the issue; {summary}, the summary

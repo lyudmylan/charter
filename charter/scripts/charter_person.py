@@ -3,12 +3,16 @@
 the local clone of the repo. Python 3.11 or later, standard library only.
 
   charter-person --folder DIR --repo NAME --person LOGIN --quality COMMAND [--quality COMMAND]...
-                 [--target CLONE] [--branch NAME] [--instructions FILE]...
+                 [--target CLONE] [--branch NAME] [--instructions FILE]... [--isolation KIND]
                  [--goal-heading LINE] [--checks-heading LINE] [--out-of-scope-heading LINE]
 
 The folder gets the contract of the person, `charter.toml`, and an empty folder `records/` for the records of the
 runs. The clone gets no file: its work tree and its index stay as they are. Each value comes from a flag; when a
 required flag is missing and the terminal is interactive, the command asks.
+
+The table `[isolation]` of the contract names the isolation of a local run, with the host of the model in
+`isolation.hosts`: the kind `sandbox-runtime`, the sandbox runtime of Anthropic, or with `--isolation container` the
+kind `container`, a container tool.
 
 The table `[issue]` of the contract names the heading lines of a ready issue of a local run: `--goal-heading`,
 `--checks-heading`, and `--out-of-scope-heading`, each a whole heading line with its level, such as `### Done when`;
@@ -42,6 +46,9 @@ TEMPLATE = "person.toml"
 CONTRACT_FILE = cs.CONTRACT_FILE
 RECORDS_DIR = "records"
 DEFAULT_BRANCH = "main"
+# The kinds of the isolation of a local run, and the kind of a new contract: the sandbox runtime.
+ISOLATION_KINDS = cc.ISOLATION_KINDS
+DEFAULT_ISOLATION = ISOLATION_KINDS[0]
 GIT_TOP_LEVEL = [cc.GIT, "-c", "core.hooksPath=/dev/null", "rev-parse", "--show-toplevel"]   # no hook of the clone
 
 # flag -> the question for the interactive mode. The order is the order of the questions.
@@ -120,6 +127,7 @@ def values_of(args: argparse.Namespace) -> dict[str, str]:
         "person": cs.toml_text(args.person),
         "instructions": cs.toml_list(list(args.instructions)),
         "quality": cs.toml_list(list(args.quality)),
+        "isolation": cs.toml_text(args.isolation),
         **{flag: cs.toml_text(heading_of(args, flag)) for flag in HEADING_FLAGS},
     }
 
@@ -218,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quality", action="append", default=[], help="a check command of the repo; repeatable")
     parser.add_argument("--instructions", action="append", default=[],
                         help="an instruction file of the repo that an agent reads, relative to the clone; repeatable")
+    parser.add_argument("--isolation", choices=ISOLATION_KINDS, default=DEFAULT_ISOLATION, metavar="KIND",
+                        help=f"the isolation of a local run, {' or '.join(ISOLATION_KINDS)}; default: {DEFAULT_ISOLATION}")
     for flag, field in HEADING_FLAGS.items():
         parser.add_argument("--" + flag.replace("_", "-"), dest=flag,
                             help=f"the heading line of {field} of a ready issue, with its level; "
