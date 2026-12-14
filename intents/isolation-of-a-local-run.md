@@ -25,9 +25,9 @@ container tool that the person names. Each limit that a local run has today hold
 - The settings, new fields of the schema in the contract of a person, in the table `[isolation]`:
   - `isolation.kind`, text: `sandbox-runtime` or `container`. No other value.
   - `isolation.tool`, text: the command of the container tool, for the kind `container`. Without a value: `docker`.
-    The value is one word, a name on the search path or a path, with no space, and does not start with `-`. Each tool
-    that takes the options that `run_command` and `build_command` of `charter/scripts/charter_container.py` give works
-    with no change of Charter.
+    The value is one word, a name on the search path or a path, with no space, and does not start with `-`. A tool
+    that takes the options that `run_command` and `build_command` of `charter/scripts/charter_container.py` give needs
+    no change of Charter. The tests prove this with one other name of a tool, and with no real tool.
   - `isolation.hosts`, a set: the hosts that the network of an agent of a local run reaches, for both kinds, with the
     rule of a bare host name of today. It replaces `container.hosts`, which goes from the schema.
   - `isolation.read`, a set: more folders that a run can read, for the kind `sandbox-runtime`, each an absolute path or
@@ -53,7 +53,8 @@ container tool that the person names. Each limit that a local run has today hold
      person, with its home folder, its temporary folder, and its settings file. The settings close that file for
      writes. The program removes the folder at the end of the step, also when the step fails, as a container goes
      with its end. At that end the program also ends each process of the step that still runs, as the end of a
-     container ends each process in it.
+     container ends each process in it. One limit stays, and the documents name it: a process that makes a session of
+     its own leaves the group of the step, and the end of the step does not end it.
   3. The temporary folder. The runtime sets `TMPDIR` to one folder that each sandbox of the computer shares. The
      settings close that folder for writes, and the command inside the sandbox sets `TMPDIR` to the temporary folder of
      the step before it starts the program. So no file of the repo stays in a shared folder.
@@ -100,7 +101,8 @@ container tool that the person names. Each limit that a local run has today hold
 
 ## Acceptance checks
 
-Checks 1 to 9 are automatic, in `tests/test_isolation_of_a_local_run.py`. They use `--print` or a stand-in for the
+Checks 1 to 12 are automatic. Checks 10 to 12 are commands. Checks 1 to 9 are tests in
+`tests/test_isolation_of_a_local_run.py`. They use `--print` or a stand-in for the
 command `srt` and for the container tool: a small program on the search path that writes its arguments, its
 environment, and its settings file to a file. No test starts the real runtime or a real container tool.
 
@@ -165,8 +167,9 @@ environment, and its settings file to a file. No test starts the real runtime or
     `sandbox-runtime`, `charter-local --issue` takes a ready issue of the test repo to a change request, and
     `charter-local --review` writes a complete report. After both, the shared temporary folder of the runtime holds no
     new file, and the folder of the person holds no folder of a step.
-14. Manual, the leader, on the same Mac: inside the sandbox of an agent, a read of the home folder of the person, of
+14. Manual, the leader, on the same Mac, because only the real runtime refuses a read, a write, or a connection, and
+    the tests have a stand-in in its place: inside the sandbox of an agent, a read of the home folder of the person, of
     the folder of the person, and of another repo is refused; a write of `.git` and a write outside the clone are
     refused; a connection to a host outside `isolation.hosts` is refused.
-15. Manual, the leader: the check command of one real repo passes with the kind `sandbox-runtime`, with its tools
-    named in `isolation.read`.
+15. Manual, the leader, because the tools of a real repo are on the computer of the leader, and no test has them: the
+    check command of one real repo passes with the kind `sandbox-runtime`, with its tools named in `isolation.read`.

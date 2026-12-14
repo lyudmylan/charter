@@ -270,7 +270,7 @@ SECOND_AGENT_FILE = "agent-private.json"
 NO_FILES = "the repo names none; read its README when it has one"
 NO_CHECKS = "the repo names none"
 
-# The review of a local run: the reviewer of the code in a container of its own, with the clone and the review folder
+# The review of a local run: the reviewer of the code in a step of its own, with the clone and the review folder
 # read only, and its report a file in `reviews/` of the folder of the person.
 REVIEWS_DIR = "reviews"
 REVIEW_NAME = "{stamp}-issue-{number}-{commit}.md"
@@ -1607,7 +1607,7 @@ def verdict_say(text: str) -> None:
 
 
 def check_results(start: Start) -> tuple[dict[str, str], str]:
-    """Each command of `checks.quality` in a fresh container with no token of Claude, on the commit of the clone:
+    """Each command of `checks.quality` in a fresh step of the isolation with no token of Claude, on the commit of the clone:
     `pass` or `fail` by its exit code, named by its command, and the output of the checks, one line for each command
     and the output of each failed one. A failed command does not stop the others."""
     results: dict[str, str] = {}

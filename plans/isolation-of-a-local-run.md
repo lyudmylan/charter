@@ -83,10 +83,13 @@ log their arguments.
 - `Person`, check 2: `charter-person` with no option and with `--isolation container`, and the checker on both.
 - `ContainerTool`, check 3: the printed build and run with `podman` and with no tool; the commands of an agent, a
   check, and a review of `charter-local` with `podman`; the stop of a list calls `podman`.
-- `Sandbox`, checks 4 to 8: `charter-local --issue` with the kind `sandbox-runtime`: the settings and the environment
-  of the agent and of a check; `--review`: the settings and the brief of the reviewer; the folder of each step is
-  gone after a step that ends with 0 and with another code; no `srt` gives exit code 2; `build` calls no tool; the
-  user root is refused.
-- `Records`, check 9: the records of a run and of a review name the kind and the version; the stop of a list with the
-  kind `sandbox-runtime` ends the process of the running step.
+- `Sandbox`, checks 4 to 6, 8, and 9: `charter-local --issue` with the kind `sandbox-runtime`: the settings and the
+  environment of the agent and of a check; the folder of each step is gone after a step that ends with 0 and with
+  another code, and a process that the step left running is not alive; no `srt` gives exit code 2; `build` calls no
+  tool; the user root is refused; the record of a run names the kind and the version; a signal to `charter-local`
+  ends each process of its step.
+- `SandboxReview`, checks 7 and 9: `--review`: the settings and the brief of the reviewer, and the record of a
+  review.
+- `SandboxList`, check 9: the stop of a list with the kind `sandbox-runtime` ends the process of the running step.
+- `Texts`: the version and the documents.
 - Checks 10 to 12 are the whole suite, the two commands of the checks, and the product test.
