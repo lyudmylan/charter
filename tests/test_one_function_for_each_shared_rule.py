@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 import charter_check as cc  # noqa: E402
+import charter_container as ccont  # noqa: E402
 import charter_facts_github as cf  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_local as cl  # noqa: E402
@@ -67,7 +68,12 @@ class FailedResult(lr.Temp):
         script = self.dir / "agent.py"
         script.write_text(f"import sys\nsys.stdout.write({printed!r})\n")
         start = types.SimpleNamespace(tokens=[])
-        with mock.patch.object(cl, "container", return_value=[sys.executable, str(script)]):
+
+        @contextlib.contextmanager
+        def isolated(*args, **options):
+            yield ccont.Launch([sys.executable, str(script)])
+
+        with mock.patch.object(cl, "isolated", isolated):
             _, failure = cl.agent(start, "the brief", self.dir / "out.json")
         return failure
 

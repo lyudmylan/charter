@@ -23,6 +23,7 @@ TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
 sys.path.insert(0, str(TESTS))
+import charter_container as ccont  # noqa: E402
 import charter_local as cl  # noqa: E402
 import test_local_answer as la  # noqa: E402
 import test_local_review as lv  # noqa: E402
@@ -86,6 +87,7 @@ class Tools(unittest.TestCase):
         (work / "review").mkdir()
         start = cl.Start(work / "person" / "charter.toml", work / "clone", 7)
         start.image, start.hosts, start.tokens = "charter-run-app", ["api.anthropic.com"], []
+        start.isolation = ccont.Isolation("container", "docker", ("api.anthropic.com",), (), "app")
 
         def command() -> list[str]:
             return cl.reviewer_command(start, work / "review", "the brief", "a-model", 10)

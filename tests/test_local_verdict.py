@@ -152,7 +152,8 @@ class Temp(unittest.TestCase):
         self.git("checkout", "-q", "main")
         self.head = self.git("rev-parse", "run/7").strip()
         result = subprocess.run([str(BIN / "charter-person"), "--folder", str(self.folder), "--target", str(self.clone),
-                                 "--repo", "App", "--person", "bob", "--quality", QUALITY, "--instructions", "README.md"],
+                                 "--repo", "App", "--person", "bob", "--quality", QUALITY, "--instructions", "README.md",
+                                 "--isolation", "container"],
                                 capture_output=True, text=True, check=False, env=self.env())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
@@ -671,7 +672,8 @@ class Texts(unittest.TestCase):
         clone.mkdir()
         subprocess.run(["git", "init", "-q", "-b", "main"], cwd=clone, check=True)
         done = subprocess.run([str(BIN / "charter-person"), "--folder", str(folder), "--target", str(clone), "--repo",
-                               "App", "--person", "bob", "--quality", QUALITY], capture_output=True, text=True,
+                               "App", "--person", "bob", "--quality", QUALITY, "--isolation", "container"],
+                              capture_output=True, text=True,
                               check=False)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         done = subprocess.run([str(BIN / "charter-check"), "all", str(folder / "charter.toml"), "--root", str(clone)],

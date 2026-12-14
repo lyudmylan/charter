@@ -299,7 +299,8 @@ class Temp(Helpers, unittest.TestCase):
         self.git("checkout", "-q", "main")
         self.head = self.git("rev-parse", "run/7").strip()
         result = subprocess.run([str(BIN / "charter-person"), "--folder", str(self.folder), "--target", str(self.clone),
-                                 "--repo", "App", "--person", "bob", "--quality", "python3 -m unittest"],
+                                 "--repo", "App", "--person", "bob", "--quality", "python3 -m unittest",
+                                 "--isolation", "container"],
                                 capture_output=True, text=True, check=False, env=self.env())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
