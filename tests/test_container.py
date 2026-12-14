@@ -469,12 +469,12 @@ class Texts(unittest.TestCase):
         self.assertGreater(tuple(int(part) for part in core.split(".")), (0, 3, 62))
         product = (ROOT / "docs" / "product.md").read_text()
         self.assertIn("`charter-container`", product)
-        self.assertRegex(product, r"local run of an agent works in a container")
+        self.assertRegex(product, r"local run of an agent works in the isolation that the contract of the person names")
         contract = (ROOT / "docs" / "contract.md").read_text()
-        self.assertIn("`container.hosts`", contract)
+        self.assertIn("`isolation.hosts`", contract)
         self.assertIn("`charter-container`", contract)
         decisions = (ROOT / "docs" / "decisions.md").read_text()
-        self.assertRegex(decisions, r"(?m)^\| [A-Z]\d+ \|[^\n]*container is the boundary of a local run")
+        self.assertRegex(decisions, r"(?m)^\| [A-Z]\d+ \|[^\n]*the kind that the person chose is the boundary of a local run")
 
 
 if __name__ == "__main__":

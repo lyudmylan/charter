@@ -7,7 +7,9 @@ library only.
 
 The program, not the agent, does each step, in this order, and stops at the first step that fails:
 
-  1. the start: the contract of the person, its hosts, the folder of the person beside the clone, a token of Claude,
+  1. the start: the contract of the person, its isolation (`isolation.kind`, the tool of that kind on the search
+     path, and its hosts), the user that is not root for the sandbox runtime, the folder of the person beside the
+     clone, a token of Claude,
      a clone with a `.git` folder and no change, no local branch `run/<N>` yet, and the login of `gh` that is the
      `[person] name` of the contract;
   2. the issue is ready: open, with the three heading lines of `[issue]` of the contract, `issue.goal`, `issue.checks`,
@@ -15,14 +17,16 @@ The program, not the agent, does each step, in this order, and stops at the firs
      `## Out of scope`;
   3. the brief: a fixed text with the instruction files of the repo and the three headings, then the text of the
      issue as data, as it is; the part of the issue under the heading of the checks is the acceptance checks;
-  4. the agent: the branch `run/<N>` from the main branch of `origin`, and one fresh container of the image of
-     `charter-container`, with the `.git` folder of the clone read only; the changes of the agent become one commit
-     of the program on that branch, by the git identity of the person;
-  5. each command of `checks.quality` in a fresh container, with no token of Claude;
+  4. the agent: the branch `run/<N>` from the main branch of `origin`, and one fresh step in the isolation of the
+     contract, with the `.git` folder of the clone closed for writes: a container of the image of `charter-container`
+     with the tool of the contract, or the sandbox runtime `srt` with the settings of `charter-container`; the changes
+     of the agent become one commit of the program on that branch, by the git identity of the person;
+  5. each command of `checks.quality` in a fresh step of the isolation, with no token of Claude and, with the sandbox
+     runtime, no host;
   6. the gate `boundary` on the changed paths, and no changed file of `instructions.read`; then the check of private
      material, with the rules of the gate `private` of the verdict and the contract of the person, on the commits of
      `run/<N>` against its base, the filled title, the filled text, and the commit message of the form. On a hit, one
-     line for each hit, place and field, and one more turn of the agent in a container of the same form, with a brief
+     line for each hit, place and field, and one more turn of the agent in a step of the same form, with a brief
      that names the hits: its change joins the commit of the run, made again with the same message, so no pushed
      commit holds the removed text; the texts are filled again, steps 5 and 6 run again, and the change is checked
      again. A hit that stays is printed and publishes as today; the verdict gives the merge to a
@@ -32,13 +36,14 @@ The program, not the agent, does each step, in this order, and stops at the firs
 
 Each git command of the program runs with no hook. After a run that publishes nothing, the clone is back on its
 branch, and the changes of the agent stay as a commit on the local branch `run/<N>`. Each run that passes the start
-writes its record, one JSON file, into `records/` of the folder of the person.
+writes its record, one JSON file, into `records/` of the folder of the person; the record of a run, of a review, and
+of an answer names the kind of the isolation and, for the sandbox runtime, the version that `srt --version` gives.
 
-Exit codes: 0 published, 1 refused or not published, 2 the command could not run (no `gh`, no `docker`).
+Exit codes: 0 published, 1 refused or not published, 2 the command could not run (no `gh`, no tool of the isolation).
 
   charter-local --contract FILE --root CLONE --issue N --review [--skill DIR]
 
-The review of the change request of a local run, by the reviewer of the code in a container of its own. The program
+The review of the change request of a local run, by the reviewer of the code in a step of its own. The program
 does each step, in this order, and stops at the first step that fails:
 
   1. the start, as above, except that the local branch `run/<N>` may exist; the skill `change-review` from
@@ -48,8 +53,9 @@ does each step, in this order, and stops at the first step that fails:
   3. the review folder, a temporary folder: the diff files against the merge base, `issue.md`, the part of the
      issue under the heading of the checks in `checks.md`, the skill, the
      earlier reports of the issue in `earlier-reports.md`, and `since.diff`;
-  4. the reviewer in a fresh container, with the clone read only at /workspace and the review folder read only at
-     /review, the brief, and the closed list of tools of the workflow `review-code`;
+  4. the reviewer in a fresh step of the isolation, with the clone and the review folder read only: in a container at
+     /workspace and /review, with the sandbox runtime at their real places, which the brief and the closed list of
+     tools of the workflow `review-code` then name;
   5. the report: `extract` and `code --commit` of `charter_review.py`, and a second read for the files that the
      first report did not read;
   6. the report of the round, one file `reviews/<stamp>-issue-<N>-<commit>.md` of the folder of the person;
@@ -59,7 +65,7 @@ does each step, in this order, and stops at the first step that fails:
      verdict and out of the records of the answers.
 
 It writes nothing to the code host and nothing into the clone. Exit codes: 0 a complete report is written, 1 refused
-or no complete report, 2 the command could not run (no `gh`, no `docker`). When the records of the answers of the
+or no complete report, 2 the command could not run (no `gh`, no tool of the isolation). When the records of the answers of the
 issue hold a line `Dropped finding:`, the review folder holds them in `answers.md`, and the brief names that file.
 
   charter-local --contract FILE --root CLONE --issue N --answer [--skill DIR]
@@ -72,7 +78,8 @@ The program does each step, in this order, and stops at the first step that fail
      --review on that commit;
   3. the decision: `answer_of` of `charter_gate.py`, as a start by the factory, on facts from the local state; its
      reason is printed;
-  4. a start: one answer of the developer in a fresh container, with the newest report and the issue as data;
+  4. a start: one answer of the developer in a fresh step of the isolation, with the newest report and the issue as
+     data;
   5. the checks, the gate `boundary`, one commit of the program with the message `Answer round <round> of the review:
      <title>`, or `Answer the small points of the review: <title>`, and the push of the commit to `run/<N>` of
      `origin`, with no force; the record of the answer in `records/`. An answer that changed no path makes no commit
@@ -83,7 +90,7 @@ The program does each step, in this order, and stops at the first step that fail
 
 A failed answer pushes nothing: its changes stay as a commit on a local branch `run/<N>-answer-<stamp>`. It writes
 nothing to the code host but the push. Exit codes: 0 the loops closed, 1 refused or a failed step, 2 the command
-could not run (no `gh`, no `docker`), 3 a person decides.
+could not run (no `gh`, no tool of the isolation), 3 a person decides.
 
   charter-local --contract FILE --root CLONE --issue N --verdict
 
@@ -91,7 +98,8 @@ The verdict of the change request of a local run, with the decision of the code 
 no token of Claude. The program does each step, in this order, and stops at the first step that fails:
 
   1. the start of --review, with no token of Claude and no skill;
-  2. each command of `checks.quality` on the head commit, in a fresh container with no token: `pass` or `fail`;
+  2. each command of `checks.quality` on the head commit, in a fresh step of the isolation with no token: `pass` or
+     `fail`;
   3. the facts from the local state: the change request, the issue, the changed paths, the results of the checks,
      the reports of the issue in `reviews/`, the records of the answers and of the run in `records/`;
   4. the decision: `gate_verdict` of `charter_gate.py`, and the record of `build_record`; the verdict and each reason
@@ -104,7 +112,8 @@ no token of Claude. The program does each step, in this order, and stops at the 
      verdict is not ready.
 
 It posts no check, no status, no comment, and no review. Exit codes: 0 the verdict merged, 1 not ready, refused, or a
-failed step, 2 the command could not run (no `gh`, no `docker`), 3 the verdict is ready and a person merges.
+failed step, 2 the command could not run (no `gh`, no tool of the isolation), 3 the verdict is ready and a person
+merges.
 
   charter-local --contract FILE --root CLONE --queue N [N ...] [--skill DIR]
 
@@ -115,17 +124,18 @@ step and the last line of the step that starts with `reason: `, `merge: `, or `f
 starts. An exit code 2 of a step stops the list; a run that its start refused stops the list, and the issue stays
 `not started`. The state
 is `queue.json` in the folder of the person, written to a temporary file and renamed after each change; the same
-command continues the list after a stop or a restart. Each container of a step carries the label
-`charter-local-queue=<the label of the list>`. At the end, one line for each issue: `#N: merged`, `#N: waits for a
+command continues the list after a stop or a restart. With the kind `container`, each container of a step carries
+the label `charter-local-queue=<the label of the list>`. At the end, one line for each issue: `#N: merged`, `#N: waits for a
 person: <reason>`, `#N: at <step>`, or `#N: not started`. It writes nothing to the code host but what the steps write.
 Exit codes: 0 each issue merged, 1 a stop or a refused start, 2 the command could not run, 3 an issue waits for a
 person.
 
   charter-local --contract FILE --stop
 
-The stop of a list: the file `queue.stop` in the folder of the person, and `docker kill` of the containers of the
-label of the list. The program of the list looks for that file at the start of each step and each second while a step
-runs; it ends the containers and the process group of the step, and starts no new step.
+The stop of a list: the file `queue.stop` in the folder of the person, and the kill of the containers of the label
+of the list by the container tool of the contract. The program of the list looks for that file at the start of each
+step and each second while a step runs; it ends the containers and the process group of the step, and starts no new
+step. The sandbox runtime has no container: the end of the process group of the step ends `srt` and its agent.
 """
 
 from __future__ import annotations
@@ -2209,7 +2219,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="stop the list of the folder of the person: write queue.stop and kill the containers of "
                              "the list")
     parser.add_argument("--review", action="store_true",
-                        help="review the open change request of the branch run/<N> in a container; the report goes "
+                        help="review the open change request of the branch run/<N> in the isolation of the contract; "
+                             "the report goes "
                              "into reviews/ of the folder of the person")
     parser.add_argument("--answer", action="store_true",
                         help="answer the findings of the reviewer of the code on the change request of run/<N>, up to "

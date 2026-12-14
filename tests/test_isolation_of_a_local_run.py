@@ -631,5 +631,33 @@ class SandboxList(Stand, lq.Temp):
                               capture_output=True, text=True, check=False, env={**os.environ, **self.env()})
 
 
+class Texts(unittest.TestCase):
+    def test_the_version_and_the_documents(self):
+        """isolation-of-a-local-run, the documents of the in scope: the two kinds, the fields, and the row B9."""
+        versions = [json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
+                    for plugin in ("charter", "charter-practices")]
+        self.assertEqual(versions[0], versions[1])
+        self.assertGreater(tuple(int(part) for part in versions[0].split(".")), (0, 3, 79))
+        product = " ".join((ROOT / "docs" / "product.md").read_text().split())
+        for part in ("The sandbox runtime of Anthropic, the kind of a new contract", "a check can pass there and fail on "
+                     "the code host", "the agent runs on the kernel of that computer", "ignores `TMPDIR`",
+                     "beta research preview, tested at version 0.0.83 on macOS", "A container tool that the person names"):
+            self.assertIn(part, product)
+        contract = (ROOT / "docs" / "contract.md").read_text()
+        for field in ("isolation.kind", "isolation.tool", "isolation.hosts", "isolation.read"):
+            self.assertIn(f"| `{field}` |", contract)
+        self.assertIn("### The isolation of a local run\n", contract)
+        self.assertNotIn("| `container.hosts` |", contract)
+        rows = [row for row in (ROOT / "docs" / "decisions.md").read_text().splitlines() if row.startswith("| B9 |")]
+        self.assertEqual(len(rows), 1)
+        for part in ("`isolation.kind`", "Sandbox environments", "Securely deploying AI agents", "beta research preview",
+                     "| 2026-12-14 |"):
+            self.assertIn(part, rows[0])
+        schema = tomllib.loads((ROOT / "charter" / "schema" / "contract.toml").read_text())["fields"]
+        self.assertNotIn("container.hosts", schema)
+        for field in ("isolation.kind", "isolation.tool", "isolation.hosts", "isolation.read"):
+            self.assertIn(field, schema)
+
+
 if __name__ == "__main__":
     unittest.main()

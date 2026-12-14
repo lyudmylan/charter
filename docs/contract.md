@@ -61,7 +61,10 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `documents.absent` | set | Path patterns that the repo must not hold: the contract checks fail when a file is under one of them. The setup step writes the folders of decision files. Needs the version 0.3.5 of the core |
 | `instructions.file` | text | The instruction file of the repo |
 | `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing, or a path that is absolute or leaves the root. Needs the version 0.3.62 of the core |
-| `container.hosts` | set | The hosts that the network of the container of a local run reaches, in the contract of a person; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. Needs the version 0.3.63 of the core |
+| `isolation.kind` | text | The isolation of a local run, in the contract of a person: `sandbox-runtime`, the sandbox runtime of Anthropic, or `container`, a container tool. `charter-person` writes `sandbox-runtime`, or with `--isolation container` the other kind. A command of the local run refuses a contract with no value or another value, and names the field. Needs the version 0.3.80 of the core |
+| `isolation.tool` | text | The command of the container tool, for the kind `container`: one word, a name on the search path or a path, with no space, that does not start with `-`. Without a value: `docker`. A command of the local run refuses another value, and the field with the kind `sandbox-runtime`, since a setting with no effect misleads. Needs the version 0.3.80 of the core |
+| `isolation.hosts` | set | The hosts that the network of an agent of a local run reaches, for both kinds; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. It replaces `container.hosts` (version 0.3.63), which goes from the schema: a command of the local run refuses a contract that still holds it and names the new field. Needs the version 0.3.80 of the core |
+| `isolation.read` | set | More folders that a run with the kind `sandbox-runtime` can read, each an absolute path or a path that starts with `~/`, such as the tools of the repo in the home folder of the person. A command of the local run refuses another path, and the field with the kind `container`. Needs the version 0.3.80 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
@@ -1622,9 +1625,13 @@ index of the clone stay as they are.
 
 ```
 charter-person --folder DIR --repo NAME --person LOGIN --quality CMD [--quality CMD]... \
-               [--target CLONE] [--branch NAME] [--instructions FILE]... \
+               [--target CLONE] [--branch NAME] [--instructions FILE]... [--isolation KIND] \
                [--goal-heading LINE] [--checks-heading LINE] [--out-of-scope-heading LINE]
 ```
+
+The contract gets the table `[isolation]`: `kind = "sandbox-runtime"` and `hosts = ["api.anthropic.com"]`; with
+`--isolation container`, the kind `container`. The template has a comment for each field of the table, `tool` and
+`read` among them (version 0.3.80).
 
 The options `--goal-heading`, `--checks-heading`, and `--out-of-scope-heading` give the heading lines of a ready
 issue, the table `[issue]` of the contract: `issue.goal`, `issue.checks`, and `issue.out_of_scope`. The command
@@ -1645,20 +1652,23 @@ The checks of a person run from the folder with the root of the code at the clon
 `charter-check all <folder>/charter.toml --root <clone>` and
 `charter-gate quality --contract <folder>/charter.toml --root <clone>`.
 
-### The container of a local run
+### The isolation of a local run
 
-`charter-container` starts an agent of a local run, with no person present, in a fresh container that holds the
-clone of the repo and no file of Charter. Its network reaches only the hosts of `container.hosts` of the contract of
-the person. On the code host each run gets a fresh machine; on the computer of a person, the container is the
-boundary, because an agent there could reach the files, the logins, and the other repos of the person.
+`charter-container` starts an agent of a local run, with no person present, in the isolation that the contract of
+the person names, `isolation.kind`, with the clone of the repo and no file of Charter. Its network reaches only the
+hosts of `isolation.hosts`. On the code host each run gets a fresh machine; on the computer of a person, the
+isolation is the boundary, because an agent there could reach the files, the logins, and the other repos of the
+person. Two kinds (version 0.3.80): `sandbox-runtime`, the value of a new contract, and `container`. The leader
+decided on 2026-12-14 that the isolation is a setting; row B9 of `docs/decisions.md` holds the sources.
 
 ```
 charter-container --contract FILE --root CLONE build [--toolchain FILE] [--print]
 charter-container --contract FILE --root CLONE run [--print] [-- ARGS...]
 ```
 
-`build` writes the recipe of the image from `charter/templates/container/` into the folder of the person, under
-`container/`, and builds the image `charter-run-<repo>` from that folder with `docker`. It writes no file into the
+The kind `container`. `build` writes the recipe of the image from `charter/templates/container/` into the folder of
+the person, under `container/`, and builds the image `charter-run-<repo>` from that folder with the container tool
+of the contract, `isolation.tool`, `docker` without a value. It writes no file into the
 clone. The recipe: `Dockerfile` (Node, Claude Code from npm, the tools of the firewall, the user `agent` with the uid
 1001, and the block of the toolchain between `# charter:toolchain:start` and `# charter:toolchain:end`, filled from
 `--toolchain FILE`, Dockerfile steps that install the tools of the repo; a file with a marker line is refused),
@@ -1675,33 +1685,78 @@ FORWARD to DROP, opens loopback and DNS, lets out only the addresses of the host
 error stream: the standard output of the container is the output of `claude` alone, which a local run reads as JSON
 (version 0.3.69). Then the entry script starts `claude` as the owner of the
 clone, or as `agent` when that owner is root, never as uid 0, with no capability and no rule that gives root back.
-The limits of this boundary: DNS is open to each address, so a process in the container can send data out in the
+The limits of this kind: DNS is open to each address, so a process in the container can send data out in the
 names of its queries, and the list does not close that way; the clone is mounted read-write, so the agent can change
 `.git/hooks` and `.git/config` of the clone, which git runs on the computer of the person at its next use there;
-a local run, `charter-local`, closes that way with a second mount of `.git`, read only.
+a local run, `charter-local`, closes that way with a second mount of `.git`, read only. The image takes disk space,
+1.6 GB to 4.6 GB for each repo in the tests of the issue, and on a Mac a file lock does not work on the folder that
+the container tool shares from the computer.
 The run needs a rootful engine: with rootless Docker or Podman the clone belongs to uid 0 in the container, the
 agent then runs as `agent`, which maps to a sub-uid of the person, and cannot write the clone. The local run works on
 a Linux computer with a rootful Docker Engine and on macOS with Docker Desktop, where the manual checks of 2026-12-10
 ran (version 0.3.75); the manual checks of the intents of the local run say "on a Linux computer", and an intent stays
-as it was approved.
+as it was approved. A tool other than `docker` that takes the same options works with no change of Charter: only
+the command of the tool changes, in the build, the run, each check, the review, and the stop of a list.
+
+The kind `sandbox-runtime`: the sandbox runtime of Anthropic, the command `srt` of the package
+`@anthropic-ai/sandbox-runtime`, which limits the files and the network of a program on the computer itself, with no
+image and no shared folder. `build` prints one line, `the kind sandbox-runtime has no image: nothing to build`, calls
+no tool, and ends with 0. `run`, and each step of `charter-local`, starts `srt --settings FILE -c "<command>"`:
+
+1. The folder of the step: a new folder under `steps/` of the folder of the person, with `home/`, its home folder,
+   `tmp/`, its temporary folder, and `settings.json`, the settings of the step. The program removes it at the end of
+   the step, also when the step fails, as a container goes with its end; `steps/` goes when it is empty.
+2. The environment: a new one, with the search path of the person (`PATH`), `HOME` the home folder of the step,
+   `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_TMPDIR` inside that home folder, `LANG` when the person has it, and for an
+   agent and a reviewer each token of Claude that is set, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`; never
+   for a check. No other variable of the person goes in, so no token of the code host goes in.
+3. The temporary folder: the runtime sets `TMPDIR` to one folder that each sandbox of the computer shares,
+   `/tmp/claude`. The settings close that folder for writes, and the command string goes into the clone and sets
+   `TMPDIR` to `tmp/` of the step before it starts `claude ARGS`, or `sh -c COMMAND` for a check. So no file of the
+   repo stays in a shared folder.
+4. Reads: closed for the home folders of the computer, the other volumes, the temporary folders of the computer, in
+   both spellings of macOS, and the folder of the person; open again for the clone, the folder of the step, the
+   folders of the program `claude`, found from the search path with each link resolved, and each folder of
+   `isolation.read`, with `~/` the home folder of the person.
+5. Writes: open for the clone and the folder of the step; closed for `.git` of the clone, for an agent and for a
+   check, as the read-only `.git` of a container: the program makes each commit outside the sandbox.
+6. The network: an agent reaches only the hosts of `isolation.hosts`; a check has an empty list and reaches no host.
+7. The reviewer of the code: the clone is not open for writes, and the review folder is open for reads only. The
+   brief and the lists of the allowed and the refused tools name the real places of the clone and of the review
+   folder in the place of `/workspace` and `/review`. The agent of a run cannot read a report, since the folder of the
+   person is closed.
+8. The start: the program refuses to start as the user root, since Claude Code refuses to skip its permission
+   prompts as root. A missing `srt` is "cannot run", the exit code 2, with the name of the package.
+
+What this kind gives and does not give: the tools of the repo are the tools of the computer of the person, so a
+check can pass there and fail on the code host; the agent runs on the kernel of that computer, the limit that the
+page of the Agent SDK "Securely deploying AI agents" names; a tool that ignores `TMPDIR` and writes into the
+temporary folder of the user fails; and the package is a beta research preview, tested at version 0.0.83 on macOS.
+The runtime on Linux, with bubblewrap, is not tested.
 
 The token of Claude comes from the environment of the person: each of `ANTHROPIC_API_KEY` and
-`CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`), so its value is in no argument, no
-printed line, and no file. With neither, `run` refuses and names the two. No token of the code host goes in, and no
-env file is used.
+`CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`) into a container, and into the new
+environment of `srt` for the sandbox runtime, so its value is in no argument, no printed line, and no file. With
+neither, `run` refuses and names the two. No token of the code host goes in, and no env file is used.
 
-With `--print`, a subcommand prints the command of the container tool, one argument per line, and runs nothing;
-`build --print` still writes the recipe. The command refuses, with the exit code 1 and no command, a contract with
-no `[person]`, no or an empty `container.hosts`, a host that is not a bare name, a folder of the person that is the
-clone or inside it, and a root that is no folder. With no `--print` and no `docker` on the path it cannot run, the
-exit code 2. A sandbox of Claude Code inside the container is not used: bubblewrap does not start in a default
-container. Windows and other container tools are not covered.
+With `--print`, a subcommand prints the command, one argument per line, and runs nothing; for the sandbox runtime it
+prints the settings and the names of the environment too, never a value, and makes no folder of a step. `build
+--print` of the kind `container` still writes the recipe. The command refuses, with the exit code 1, one line that
+names the field, and no command: a contract with no `[person]`; a contract that still has `container.hosts`; no
+`isolation.kind`, or another value; an `isolation.tool` that is not one word, or one with the kind
+`sandbox-runtime`; an `isolation.read` with the kind `container`, or a path of it that is not absolute and does not
+start with `~/`; no or an empty `isolation.hosts`, or a host that is not a bare name; a folder of the person that is
+the clone or inside it; and a root that is no folder. So no local run changes its isolation without a change of its
+contract by the person. With no `--print` and no tool of the kind on the path it cannot run, the exit code 2. A
+sandbox of Claude Code inside a container is not used: bubblewrap does not start in a default container. Windows is
+not covered.
 
 ### The local run
 
 `charter-local` starts a local run on a ready issue of a repo that Charter does not control, with one command, and
 ends it as a change request in that repo under the login of the person. The code host is GitHub, reached with the
-command `gh` of the person; the container tool is `docker`.
+command `gh` of the person; each step runs in the isolation of the contract of the person (see "The isolation of a
+local run").
 
 ```
 charter-local --contract FILE --root CLONE --issue N
@@ -1709,7 +1764,9 @@ charter-local --contract FILE --root CLONE --issue N
 
 The program, not the agent, does each step, in this order, and stops at the first step that fails:
 
-1. The start: the contract has `[person]` and passes its checks, `container.hosts` is set, the folder of the person
+1. The start: the contract has `[person]`, its isolation passes the refusals of `charter-container`, it passes its
+   checks, the tool of the kind is on the search path, the program does not run as root with the sandbox runtime,
+   the folder of the person
    is not the clone or inside it, a token of Claude is set, the `.git` of the clone is a folder, the work tree has
    no change, the clone has no branch `run/<N>` yet, and the login of `gh api user` is the `[person] name` of the
    contract; else it refuses, names both logins for the last one, and writes no record. It changes no login of
@@ -1729,25 +1786,29 @@ The program, not the agent, does each step, in this order, and stops at the firs
    and its part under the heading of the checks, as the program reads it, under the line that marks them as data. The text of the issue serves as the intent; the brief names no file of
    Charter, holds no word `Charter`, and asks for no intent file and no plan file.
 4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
-   `run/<N>` from it, and one fresh container with the command of `charter-container run` and one more mount, the
-   `.git` folder of the clone, read only, over `/workspace/.git`: the agent cannot change the git config, the hooks,
+   `run/<N>` from it, and one fresh step in the isolation of the contract. With the kind `container`: one fresh
+   container with the command of `charter-container run` and one more mount, the `.git` folder of the clone, read
+   only, over `/workspace/.git`; with the kind `sandbox-runtime`: `srt` with the settings of the step, which close
+   `.git` of the clone for writes. So the agent cannot change the git config, the hooks,
    or the branches that the program runs git on afterwards. `claude` gets `-p`, the brief, `--output-format json`,
-   and `--dangerously-skip-permissions`: the container is the boundary of a local run. Its result goes into a
+   and `--dangerously-skip-permissions`: the isolation is the boundary of a local run. Its result goes into a
    temporary folder. The changes of the work tree then become one commit of the program on `run/<N>`, by the git
    identity of the person. An exit code that is not 0, or a result that is an error, gives "failed agent". A
    result is an error as on the code host, the function `agent_failed` of `charter_run.py`: no result, `is_error`
    true, or a `subtype` that is not `success` (version 0.3.78; before, a local run read only `is_error`).
-5. Each command of `checks.quality` runs in a fresh container of the same image, with the same mounts and firewall
-   and no token of Claude, as `--check COMMAND`: the entry script runs the one command with `sh -c` as the user that
-   is not root, after the firewall, in place of `claude`. The agent changed the code that the checks run, so they do
-   not run on the computer of the person. A failed command gives "failed check".
+5. Each command of `checks.quality` runs in a fresh step of the same isolation, with no token of Claude. With the
+   kind `container`: a fresh container of the same image, with the same mounts and firewall, as `--check COMMAND`:
+   the entry script runs the one command with `sh -c` as the user that is not root, after the firewall, in place of
+   `claude`. With the kind `sandbox-runtime`: `srt` with a folder of its own, no host, and `.git` closed for writes,
+   and `sh -c COMMAND` in the clone. The agent changed the code that the checks run, so they do not run on the
+   computer of the person outside the isolation. A failed command gives "failed check".
 6. The gate `boundary` of `charter_gate.py`, with the contract of the person, on each added, changed, or deleted path
    of the branch against the base commit; a changed file of `instructions.read` fails too: "failed gate". No changed
    path gives "no change". Then the check of private material (version 0.3.74), with the function of the gate
    `private` and the contract of the person, as `charter_run.py private` does it: the commits of `run/<N>` against
    the base commit, the filled title, the filled text, and the commit message of the form. A contract with no text
    pattern checks nothing. On a hit the program prints one line for each hit, `local run: private material: <place>:
-   matches a pattern of <field>`, and the agent works once more in a fresh container of the same form, on the same
+   matches a pattern of <field>`, and the agent works once more in a fresh step of the same form, on the same
    branch, with a brief that names each hit by its place and field and never the value: remove or replace the named
    text, change nothing else, and end with the whole summary again. Its change joins the commit of the run, made
    again with the same message, so no commit that the run pushes holds the text that the turn removed; the texts
@@ -1762,7 +1823,8 @@ Each git command of the program runs with `core.hooksPath=/dev/null`. A git or `
 step". After a run that publishes nothing, the clone is back on the branch where it was, nothing is pushed, and the
 changes of the agent stay as one commit on the local branch `run/<N>`, for the person to read. A file that a check
 command left in the work tree is removed; a change of the agent that is in no commit is never removed. The exit
-code: 0 published, 1 refused or not published, 2 cannot run (no `gh`, no `docker`), with the tool named.
+code: 0 published, 1 refused or not published, 2 cannot run (no `gh`, no tool of the isolation), with the tool
+named.
 
 The form of the change request is the table `[request]` of the contract of a person, three texts: `title`, `body`,
 and `commit`, the message of the commit. Each can hold the places `{number}` (the number of the issue), `{title}`
@@ -1788,15 +1850,17 @@ result of the agent, `null` when there is none), `commit`, `url` (the address of
 With a turn of a correction, `turns`, `duration_seconds`, and `cost_usd` are the sums over both turns. When the
 contract of the person holds a text pattern and the check of private material ran, the record also holds
 `private_hits_before`, the count of the hits of the first check, and `private_hits_after`, the count after the
-correction, or `null` when no correction ran; it holds no value. Nothing of the record goes into the clone or the
+correction, or `null` when no correction ran; it holds no value. Each record of a local run, of a run, a review, and
+an answer, holds `isolation`, the kind of the contract, and `isolation_version`, the line that `srt --version` gives
+for the sandbox runtime, else `null` (version 0.3.80). Nothing of the record goes into the clone or the
 change request.
 
 ### The review of a local run
 
-`charter-local --review` reviews the change request of a local run with the reviewer of the code, in a container of
-its own, and its report is a file in the folder of the person (version 0.3.65). On the code host the account of the
+`charter-local --review` reviews the change request of a local run with the reviewer of the code, in a step of its
+own in the isolation of the contract, and its report is a file in the folder of the person (version 0.3.65). On the code host the account of the
 workflow posts each report, and the verdict counts only a report of that account; in a local run the login of the
-person does each write, so the author of a comment proves nothing. A report in a file outside each container of a
+person does each write, so the author of a comment proves nothing. A report in a file outside each step of a
 developer keeps the rule that the author of a change does not write its review.
 
 ```
@@ -1818,10 +1882,13 @@ The program, not the agent, does each step, in this order, and stops at the firs
    a copy of `SKILL.md` and `judgments.md` of the skill; the earlier reports of the same issue from
    `reviews/`, newest last, in `earlier-reports.md`; and, when the newest one names a commit that the clone holds,
    the diff from that commit to the head commit in `since.diff`.
-4. The reviewer in a fresh container of the image of `charter-container`, with the command line of
+4. The reviewer in a fresh step of the isolation. With the kind `container`: a fresh container of the image of
+   `charter-container`, with the command line of
    `charter-container run`, except for the mounts: the clone read only at `/workspace`, and the review folder read
-   only at `/review`, and no other mount. The reviewer writes no file that outlives the container: its report is its
-   final answer, the output of the container. `claude` gets the brief with `-p`, `--output-format json`, the model of
+   only at `/review`, and no other mount. With the kind `sandbox-runtime`: `srt` with the clone and the review folder
+   open for reads only, and the folder of the step the one open write; the brief, the second brief, and both lists
+   of tools name their real places in the place of `/workspace` and `/review` (version 0.3.80). The reviewer writes
+   no file that outlives the step: its report is its final answer, the output of the step. `claude` gets the brief with `-p`, `--output-format json`, the model of
    `models.code_reviewer` or its default, `--max-turns` of `charter-review turns`, `--permission-mode dontAsk`, and
    the closed list of the workflow: `Read`, `Glob`, and `Grep` of `/workspace` and `/review`, `Bash(git diff:*)`, and
    `Bash(git log:*)`, with the refused patterns of the workflow, no command of `gh`, and no
@@ -1853,7 +1920,7 @@ The program, not the agent, does each step, in this order, and stops at the firs
 
 It calls no `gh pr comment` and no other command that writes to the code host, and it writes nothing into the clone.
 The exit code: 0 a complete report is written; 1 refused, or no complete report, with the cause named and no report
-written (the record of step 8 is written); 2 cannot run (no `gh`, no `docker`), with the tool named. A run of `charter-local` without `--review` does
+written (the record of step 8 is written); 2 cannot run (no `gh`, no tool of the isolation), with the tool named. A run of `charter-local` without `--review` does
 as before. The workflow `review-code` calls the same commands since the version 0.3.70.
 
 When the records of the answers of the issue that ended in a push, in `records/`, hold a line `Dropped finding:`, the review folder holds
@@ -1875,7 +1942,7 @@ charter-local --contract FILE --root CLONE --issue N --answer [--skill DIR]
 
 The program, not the agent, does each step, and stops at the first step that fails:
 
-1. The start of `--review`: the contract and its hosts, the folders, a token of Claude, a clone with no change, the
+1. The start of `--review`: the contract and its isolation, the folders, a token of Claude, a clone with no change, the
    login of `gh`, the skill `change-review`, and the change request of `run/<N>` open, with its head commit fetched
    from `origin`.
 2. The report of the head commit: when the newest report of the issue in `reviews/` does not name the head commit in
@@ -1887,8 +1954,9 @@ The program, not the agent, does each step, and stops at the first step that fai
    the commits that the answered records of the issue answered, the count of the lines `For a person:` of the newest
    answered record, and whether an answer on the small points ran. The program prints the reason of each decision.
    The decision of the code host does not change.
-4. A start: one answer of the developer in a fresh container, with the command line of the developer of a local run
-   (the clone at `/workspace`, its `.git` read only over `/workspace/.git`, the token of Claude by its name only,
+4. A start: one answer of the developer in a fresh step of the isolation, with the command line of the developer of
+   a local run (in a container, the clone at `/workspace`, its `.git` read only over `/workspace/.git`; with the
+   sandbox runtime, the settings of an agent, the token of Claude by its name only,
    `-p`, the brief, `--output-format json`, `--dangerously-skip-permissions`). The brief is a fixed text with the
    instruction files, the threshold, the check commands, and the three headings of the contract of the person, with
    the part under the heading of the checks as the acceptance checks, then the newest report, the text of the issue, and
@@ -1900,7 +1968,7 @@ The program, not the agent, does each step, and stops at the first step that fai
    of the code host with the function `answer_lines_in` of `charter_run.py` (version 0.3.78): a line `Moved:`,
    `Left on the intent:`, or `No document change:` goes into the record too, and no count reads it. A dropped line of
    an earlier answer reaches the reviewer in the form of the function `dropped_by_agent`, as on the code host.
-5. Each command of `checks.quality` in a fresh container with no token of Claude, the gate `boundary` on the changed
+5. Each command of `checks.quality` in a fresh step with no token of Claude, the gate `boundary` on the changed
    paths of the answer, and no changed file of `instructions.read`. Then one commit of the program by the git identity
    of the person, with a message of its own (version 0.3.75): `Answer round <round> of the review: <title of the
    issue>`, or `Answer the small points of the review: <title of the issue>`, with the title on one line; the form
@@ -1928,7 +1996,7 @@ the agent), for the small points `corrected` and `dropped` (the counts), `turns`
 `url`, and `started`. Nothing of the record goes into the clone or the change request.
 
 The exit code: 0 the loops closed (no open finding at the threshold or above, and no answer on the small points left
-to run); 1 refused or a failed step; 2 cannot run (no `gh`, no `docker`); 3 a person decides: the limit of rounds, a
+to run); 1 refused or a failed step; 2 cannot run (no `gh`, no tool of the isolation); 3 a person decides: the limit of rounds, a
 line `For a person:` of the newest answer, changed files that the report did not read, a contract with no limit of
 rounds, a contract whose `run.answer_start` is not `factory`, or an open report of a head commit that an answer with
 no changed path handled already. The line for the person names the cause. The template
@@ -1948,11 +2016,11 @@ charter-local --contract FILE --root CLONE --issue N --verdict
 
 The program, not an agent, does each step, and stops at the first step that fails:
 
-1. The start of `--review`: the contract and its hosts, the folders, a clone with no change, the login of `gh`, and
+1. The start of `--review`: the contract and its isolation, the folders, a clone with no change, the login of `gh`, and
    the change request of `run/<N>` open, with its head commit and its base branch fetched from `origin`. No token of
    Claude is needed: the verdict starts no agent.
 2. The quality checks on the head commit: the clone detached at the head commit, each command of `checks.quality` in
-   a fresh container of the image of `charter-container` with no token of Claude. Each command gives one result,
+   a fresh step of the isolation with no token of Claude. Each command gives one result,
    `pass` or `fail`, in the fact `checks`, named by its command. A failed command does not stop the verdict: the
    verdict is then not ready.
 3. The facts, from the local state, in the form of the facts of the code host: the change request, from no fork, its
@@ -1971,7 +2039,7 @@ The program, not an agent, does each step, and stops at the first step that fail
 5. The merge, only when the record says that the verdict merges (`merge_by_verdict` true). The program fetches the
    base branch again. When its tip is not an ancestor of the head commit, the main branch moved: the program merges
    that tip into the head commit in the clone with a merge commit by the git identity of the person and no hook, runs
-   each command of `checks.quality` again in a fresh container on the merge commit, and pushes it to `run/<N>` of
+   each command of `checks.quality` again in a fresh step on the merge commit, and pushes it to `run/<N>` of
    `origin` with no force and no hook. After that push the code host computes whether the change request can merge
    at the new commit, and it refuses a merge until then; so the program prints one line
    `verdict: the merge waits until the code host gives the state of <commit>, up to <seconds> seconds` and asks
@@ -2001,7 +2069,7 @@ status, no comment, and no review, changes no text of the change request, and ca
 the code host. The clone goes back to the branch where it was at the end, also after a failure, with no change.
 
 The exit code: 0 the verdict merged; 1 not ready (also a verdict that waits: no later result comes on the computer of
-the person), refused, `update failed`, `merge refused`, or a failed step; 2 cannot run (no `gh`, no `docker`), with
+the person), refused, `update failed`, `merge refused`, or a failed step; 2 cannot run (no `gh`, no tool of the isolation), with
 the tool named; 3 the verdict is ready and a person merges.
 
 The tier of the contract of a person: the template writes one tier for each path, `[tiers.all]` with
@@ -2042,6 +2110,7 @@ the same folder, flushed to the disk, and renamed, so a stop or a restart of the
 or the new one. It holds `numbers`, the numbers in their order; `issues`, each with its `number`, its `state` (`not
 started`, `at run`, `at answer`, `at verdict`, `merged`, or `waits for a person`), and its `reason`; `pid`, the
 process id of the program that holds the list, null after its end; and `label`, the label of its containers.
+`--queue` refuses a contract whose isolation `charter-container` refuses, and needs `gh` and the tool of its kind.
 
 The continue: the same command with the same numbers in the same order reads `queue.json` and continues the list. An
 issue `merged` or `waits for a person` is not run again; an issue `at answer` or `at verdict` starts again at that
@@ -2054,24 +2123,27 @@ with other numbers to run again. A second program on the same folder while the p
 `queue.json` lives is refused with exit code 1.
 
 The stop: `charter-local --contract FILE --stop`, or a file `queue.stop` that the person writes in the folder of the
-person. `--stop` writes that file, kills the containers of the label of the list, and exits with code 0. The program
+person. `--stop` writes that file, kills the containers of the label of the list with the container tool of the
+contract, and exits with code 0; a contract whose isolation is refused still gets the file. The program
 of the list looks for the file at the start of each step and each second while a step runs; when it finds it, it
-ends the agent that works: `docker kill` of the running containers with the label of the list
-(`docker ps --quiet --filter label=charter-local-queue=<label>`), then SIGTERM to the process group of the step, and
-SIGKILL when it still runs after a few seconds. It starts no new step; the issue stays at its step in `queue.json`.
+ends the agent that works: `<tool> kill` of the running containers with the label of the list
+(`<tool> ps --quiet --filter label=charter-local-queue=<label>`), with the tool of the contract that the list read
+at its start, then SIGTERM to the process group of the step, and
+SIGKILL when it still runs after a few seconds. The sandbox runtime has no container: `srt` and its agent are in the
+process group of the step, and its end ends them (version 0.3.80). It starts no new step; the issue stays at its step in `queue.json`.
 A step that ends with a code other than 0 while `queue.stop` is there was ended by the stop: the issue stays at its
 step too.
 A Ctrl-C or a SIGTERM of the program does the same. A `queue.stop` that a later start of `--queue` finds is the stop
 of an earlier list: the program removes it and says so.
 
 The label: the program gives each step the label of the list in the environment variable `CHARTER_LOCAL_QUEUE`, and
-each container that the step starts carries `--label charter-local-queue=<label>` after `docker run`. A container
+each container that the step starts carries `--label charter-local-queue=<label>` after `<tool> run`. A container
 outside a list gets no label, and its command stays as it is.
 
 The summary, at the end of the list, at a stop, and at a refused start: one line for each issue, in the order of the
 list, `#N: merged`, `#N: waits for a person: <reason>`, `#N: at <step>`, or `#N: not started`, then
 `queue: <the path of queue.json>`. The exit code: 0 each issue merged; 3 the list ended and at least one issue waits
-for a person; 1 a stop, a refused start, or a refused list; 2 cannot run (no `gh`, no `docker`). The program writes
+for a person; 1 a stop, a refused start, or a refused list; 2 cannot run (no `gh`, no tool of the isolation). The program writes
 nothing to the code host but what the steps write: no label, no milestone, no comment, and no change of an issue;
 its one command of `gh` is `gh pr view`.
 
