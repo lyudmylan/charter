@@ -48,7 +48,7 @@ class Temp(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.clone), "add", "."], check=True)
         subprocess.run(["git", *GIT_USER, "-C", str(self.clone), "commit", "-q", "-m", "one"], check=True)
         result = self.command("charter-person", "--folder", str(self.folder), "--target", str(self.clone),
-                              "--repo", "App", "--person", "bob", "--quality", "true")
+                              "--repo", "App", "--person", "bob", "--quality", "true", "--isolation", "container")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
 
@@ -72,12 +72,10 @@ class Temp(unittest.TestCase):
                               capture_output=True, text=True, check=True).stdout
 
     def set_hosts(self, hosts: list[str] | None, contract: Path | None = None) -> None:
-        """Write the contract with other hosts; None removes the table [container]."""
+        """Write the contract with other hosts in the table [isolation]; None removes the field isolation.hosts."""
         path = contract or self.contract
-        text = path.read_text()
-        text = re.sub(r"\n\[container\]\nhosts = \[.*\]\n", "\n", text)
-        if hosts is not None:
-            text += "\n[container]\nhosts = " + json.dumps(hosts) + "\n"
+        text = re.sub(r"(?m)^hosts = \[.*\]\n", "" if hosts is None else "hosts = " + json.dumps(hosts) + "\n",
+                      path.read_text())
         path.write_text(text)
 
 
@@ -85,7 +83,7 @@ class Contract(Temp):
     def test_the_contract_of_a_person_holds_the_list_of_hosts(self):
         """work-item-234, check 1."""
         data = tomllib.loads(self.contract.read_text())
-        self.assertEqual(data["container"]["hosts"], [MODEL_HOST])
+        self.assertEqual(data["isolation"]["hosts"], [MODEL_HOST])
         result = self.command("charter-check", "all", str(self.contract), "--root", str(self.clone))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("pass: all contract checks", result.stdout)
@@ -95,7 +93,7 @@ class Contract(Temp):
                 self.set_hosts([MODEL_HOST, host])
                 result = self.command("charter-check", "all", str(self.contract), "--root", str(self.clone))
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn("container.hosts", result.stdout)
+                self.assertIn("isolation.hosts", result.stdout)
                 self.assertIn(repr(host), result.stdout)
                 self.assertNotIn(repr(MODEL_HOST), result.stdout)
         self.set_hosts([MODEL_HOST, "registry.npmjs.org", "localhost"])
@@ -412,18 +410,19 @@ class Command(Temp):
         token = {"CLAUDE_CODE_OAUTH_TOKEN": CLAUDE_VALUE}
         source = self.dir / "repo.toml"
         source.write_text('schema = 1\n[repo]\nname = "app"\n[source]\naddress = "https://example.com/o/r"\n'
-                          'file = "organization.toml"\nversion = "v1"\n[container]\nhosts = ["api.anthropic.com"]\n')
+                          'file = "organization.toml"\nversion = "v1"\n[isolation]\nkind = "container"\n'
+                          'hosts = ["api.anthropic.com"]\n')
         cases = {"no [person]": (source, self.clone, "not the contract of a person")}
         no_hosts = self.dir / "no-hosts" / "charter.toml"
         no_hosts.parent.mkdir()
         no_hosts.write_text(self.contract.read_text())
         self.set_hosts(None, no_hosts)
-        cases["no container.hosts"] = (no_hosts, self.clone, "no hosts in container.hosts")
+        cases["no isolation.hosts"] = (no_hosts, self.clone, "no hosts in isolation.hosts")
         empty = self.dir / "empty" / "charter.toml"
         empty.parent.mkdir()
         empty.write_text(self.contract.read_text())
         self.set_hosts([], empty)
-        cases["an empty container.hosts"] = (empty, self.clone, "no hosts in container.hosts")
+        cases["an empty isolation.hosts"] = (empty, self.clone, "no hosts in isolation.hosts")
         bad = self.dir / "bad" / "charter.toml"
         bad.parent.mkdir()
         bad.write_text(self.contract.read_text())
@@ -470,12 +469,12 @@ class Texts(unittest.TestCase):
         self.assertGreater(tuple(int(part) for part in core.split(".")), (0, 3, 62))
         product = (ROOT / "docs" / "product.md").read_text()
         self.assertIn("`charter-container`", product)
-        self.assertRegex(product, r"local run of an agent works in a container")
+        self.assertRegex(product, r"local run of an agent works in the isolation that the contract of the person names")
         contract = (ROOT / "docs" / "contract.md").read_text()
-        self.assertIn("`container.hosts`", contract)
+        self.assertIn("`isolation.hosts`", contract)
         self.assertIn("`charter-container`", contract)
         decisions = (ROOT / "docs" / "decisions.md").read_text()
-        self.assertRegex(decisions, r"(?m)^\| [A-Z]\d+ \|[^\n]*container is the boundary of a local run")
+        self.assertRegex(decisions, r"(?m)^\| [A-Z]\d+ \|[^\n]*the kind that the person chose is the boundary of a local run")
 
 
 if __name__ == "__main__":

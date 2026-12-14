@@ -124,10 +124,14 @@ FIELD_NO_PRODUCT_REASON = "checks.no_product_reason"
 MODEL_FIELDS = ("models.planner", "models.developer", "models.intent_reviewer", "models.code_reviewer")
 MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]*(\[1m\])?$")
 
-# The hosts that the network of the container of a local run reaches: each a bare host name, labels of letters, digits,
+# The hosts that the network of an agent of a local run reaches: each a bare host name, labels of letters, digits,
 # and hyphens between dots. A scheme, a port, a path, a wildcard, or a space is no bare name. The value goes into the
-# firewall of the container, so the check takes one form of a name and nothing else.
-HOST_FIELDS = ("container.hosts",)
+# firewall of the container or into the settings of the sandbox runtime, so the check takes one form of a name and
+# nothing else.
+HOST_FIELDS = ("isolation.hosts",)
+# The kinds of `isolation.kind` of the contract of a person: the sandbox runtime of Anthropic, the kind of a new
+# contract, and a container tool. `charter_person.py` writes one, and `charter_container.py` reads it.
+ISOLATION_KINDS = ("sandbox-runtime", "container")
 BARE_HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
                        r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 

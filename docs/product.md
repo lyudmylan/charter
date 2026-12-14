@@ -48,20 +48,28 @@ of the runs live in a folder of the person beside the local clone, and the repo 
 contract names the repo, its main branch, its check commands, and the instruction files of the repo that an
 agent reads; it has no organization source. One folder serves one repo, and the scripts take the root of the
 code apart from the folder of the contract.
-A local run of an agent works in a container that holds the clone and no file of Charter, with a network that
-reaches only the hosts of the contract of the person. On the computer of a person, an agent with no person present
-could otherwise reach the files, the logins, and the other repos of that person, so the container is the boundary
-of a local run: the folder of the person, its home folder, and its logins stay outside, and the token of Claude
-comes from the environment of the person by its name only. DNS stays open, so a process in the container can
-still send data out in the names of its queries. The local run works on a Linux computer with a rootful Docker
-Engine and on macOS with Docker Desktop; rootless Docker and Podman are not covered.
+A local run of an agent works in the isolation that the contract of the person names, with the clone and no file
+of Charter, and with a network that reaches only the hosts of that contract. On the computer of a person, an agent
+with no person present could otherwise reach the files, the logins, and the other repos of that person, so the
+isolation is the boundary of a local run: the folder of the person, its home folder, and its logins stay outside,
+and the token of Claude comes from the environment of the person and goes to no check. The person chooses one of two
+kinds, and a contract that names none gets the sandbox runtime. The sandbox runtime of Anthropic, the kind of a new
+contract, limits the files and the network of each step on the computer itself, with no image, and the end of a
+step ends each process that the step left running. The tools of the
+repo are then the tools of that computer, so a check can pass there and fail on the code host; the agent runs on
+the kernel of that computer; a tool that ignores `TMPDIR` and writes into the temporary folder of the user fails;
+and the package is a beta research preview, tested at version 0.0.83 on macOS. A container tool that the person
+names, Docker without a name, runs each step in a fresh container of an image with the tools of the repo. The
+image takes disk space for each repo, DNS stays open, so a process in the container can still send data out in the
+names of its queries, and the engine must run as root: on a Linux computer with Docker Engine, or on macOS with
+Docker Desktop.
 A person starts a local run on a ready issue with one command, and the run ends as a change request under the login
 of the person, with the record of the run in the folder of the person. The text of the issue serves as the intent:
 its goal, its acceptance checks, and what is out of scope; the run writes no intent and no plan into the repo. The
 contract of the person names the headings of a ready issue, each a whole heading line with its level, so a local run
 takes an issue in the form of its repo and writes nothing to it; the part under the heading of the checks is the
 acceptance checks of the agent and of the reviewer of the code. The
-program, not the agent, runs the check commands of the repo in the container, checks the changed paths against the
+program, not the agent, runs the check commands of the repo in the isolation, checks the changed paths against the
 boundary of the contract of the person, pushes the branch, and opens the change request, in the form of that
 contract, with no text of Charter and no attribution; a line of the summary of the agent that holds such text, the
 word charter, or a link that closes an issue is dropped from the change request. The summary says what the change
@@ -71,18 +79,18 @@ the added lines, the commit messages, the title, and the text of the change requ
 agent and tells the agent only the place and the field of each hit, never the pattern or the value, and
 the agent corrects each hit once. A hit that stays still publishes, and the verdict gives the merge to a person.
 The local run and the run on the code host do it, for a first run and for an answer.
-The reviewer of the code reviews the change request of a local run in a container of its own, and its report is a
+The reviewer of the code reviews the change request of a local run in a step of its own, and its report is a
 file in the folder of the person, with the head commit that it describes; the change request gets no comment. On
 the code host the account of the workflow posts each report, and the verdict counts only a report of that account;
 in a local run the login of the person does each write, so the author of a comment proves nothing. The reviewer
 reads the clone and the diff files read only and writes no file: the program takes its report out of its final
-answer and writes it outside each container of a developer, so the agent of a run cannot reach it, and the author
+answer and writes it outside each step of a developer, so the agent of a run cannot reach it, and the author
 of a change still does not write its review. The text of the issue serves as the intent of the review. Each review
 writes a record of its own in the folder of the person, with the head commit and the cost of the reviewer; the
 record of the run holds the cost of the agent that wrote the code.
 A local run answers the findings of the reviewer of the code up to the limit of rounds of the contract of the person,
 with the decision of the code host, and at the limit a person decides. After each report, the program decides
-whether an answer starts: a finding at the threshold or above starts one, in a fresh container, with the report as
+whether an answer starts: a finding at the threshold or above starts one, in a fresh step, with the report as
 data; the program checks the answer, pushes its commit, and the reviewer reads the new head commit. The commit of an
 answer has a message of its own, with its round and the title of the issue. An answer with no change makes no
 commit: the reviewer reads the same head commit again, with the reasons of the dropped findings. A dropped finding
@@ -92,7 +100,7 @@ answer gives a finding to a person, the program stops and prints one line for th
 nothing to the code host but the push.
 The verdict of a local run reads the results of the checks and the reports, with the decision of the code host, and
 writes the evidence record as a file in the folder of the person, also when the change request is not ready. The
-program runs the check commands of the repo on the head commit, each in a fresh container, and builds the facts of the
+program runs the check commands of the repo on the head commit, each in a fresh step, and builds the facts of the
 verdict from the reports and the records of the folder of the person. The tier comes from the changed paths. When the
 tier gives the merge to `agent`, the program merges the change request under the login of the person, after it took
 the newest main branch in and ran the checks again; for each other tier, and for a change that is not ready, it
@@ -159,7 +167,7 @@ production and back.
 Charter ships as two plugins.
 
 - `charter` holds the contract, the gates, the agent boundary, the stop rules, the
-  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, builds the image of a local run from a recipe in the folder of the person, and starts one agent in a fresh container of it, with the clone as its one mount. A fifth command, `charter-local`, starts a local run on a ready issue and ends it as a change request under the login of the person; with `--review`, it reviews that change request with the reviewer of the code in a container of its own, and writes the report into the folder of the person; with `--answer`, it answers the findings of that reviewer up to the limit of rounds of the contract of the person; with `--verdict`, it gives the verdict of that change request, writes its evidence record into the folder of the person, and merges it under the login of the person when the tier gives the merge to `agent`; with `--queue`, it takes a list of issues through these steps one at a time, and `--stop` stops that list.
+  evidence record, and the setup step: one command sets a repo up. A second command, `charter-update`, moves a repo that is set up to a new version of Charter. Such a move, a change of the workflows of Charter and of the version line of the contract only, is a change of the tool and no work item: it needs no intent and no plan, and its issue is in no milestone. A third command, `charter-person`, sets the factory up for a repo that Charter does not control: it writes the folder of a person beside the clone, and nothing into the repo. A fourth command, `charter-container`, starts one agent of a local run in the isolation of the contract of the person: the sandbox runtime, or a fresh container of the image that it builds from a recipe in the folder of the person, with the clone as its one mount. A fifth command, `charter-local`, starts a local run on a ready issue and ends it as a change request under the login of the person; with `--review`, it reviews that change request with the reviewer of the code in a step of its own, and writes the report into the folder of the person; with `--answer`, it answers the findings of that reviewer up to the limit of rounds of the contract of the person; with `--verdict`, it gives the verdict of that change request, writes its evidence record into the folder of the person, and merges it under the login of the person when the tier gives the merge to `agent`; with `--queue`, it takes a list of issues through these steps one at a time, and `--stop` stops that list.
 - `charter-practices` holds a small number of light skills. It needs `charter`, because
   its skills read the contract.
 - An organization with its own skills installs `charter` and maps its skills to the

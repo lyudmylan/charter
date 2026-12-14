@@ -234,6 +234,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not container_of_a_run(work):
         return False
+    if not isolation_of_a_run(work):
+        return False
     if not local_run(work):
         return False
     if not review_of_a_local_run(work):
@@ -784,7 +786,7 @@ def folder_of_a_person(work: Path) -> bool:
     for args in (["init", "-q"], ["add", "."], [*GIT_USER, "commit", "-q", "-m", "one"]):
         subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
     flags = ["--target", str(clone), "--repo", "sample-app", "--person", "bob", "--quality", PRODUCT_COMMAND,
-             "--instructions", "RULES.md"]
+             "--instructions", "RULES.md", "--isolation", "container"]
     if not step("the folder of a person, the setup", command("charter-person", "--folder", str(folder), *flags,
                                                              cwd=work), 0,
                 f"written: {folder / CONTRACT}", f"written: {folder / 'records'}"):
@@ -830,6 +832,47 @@ def container_of_a_run(work: Path) -> bool:
                 f"--mount\ntype=bind,source={clone.resolve()},target=/workspace\n", "--env\nCLAUDE_CODE_OAUTH_TOKEN\n",
                 "--env\nCHARTER_HOSTS=api.anthropic.com\n", "-p\nhello\n",
                 absent=(value, f"{folder}\n", f"source={folder},", f"{folder}/", "GH_TOKEN"))
+
+
+def isolation_of_a_run(work: Path) -> bool:
+    """The scenario "the isolation of a run": with the clone of the scenario "the folder of a person", `charter-person`
+    with no option writes a contract with the kind `sandbox-runtime`. For that one contract, `charter-container build`
+    says that the kind has no image, and `charter-container run --print` prints the command of `srt` and its settings,
+    with the hosts of the contract and the folder of the person closed for reads; with the kind `container` and the tool
+    `podman`, it prints the command of `podman`. A fake `claude` stands on the path; no runtime and no container starts."""
+    clone, folder, fake = work / "person-app", work / "isolation", work / "isolation-fake"
+    fake.mkdir()
+    (fake / "claude").write_text("#!/bin/sh\nexit 0\n")
+    (fake / "claude").chmod(0o755)
+    if not step("the isolation of a run, the contract", command("charter-person", "--folder", str(folder), "--target",
+                                                                str(clone), "--repo", "sample-app", "--person", "bob",
+                                                                "--quality", PRODUCT_COMMAND, cwd=work), 0, "written:"):
+        return False
+    contract = folder / CONTRACT
+    if not step("the isolation of a run, the kind of a new contract", file(contract), 0,
+                '[isolation]\n', 'kind = "sandbox-runtime"\n', 'hosts = ["api.anthropic.com"]\n'):
+        return False
+    flags = ["--contract", str(contract), "--root", str(clone)]
+    if not step("the isolation of a run, no image", command("charter-container", *flags, "build", cwd=work), 0,
+                "the kind sandbox-runtime has no image"):
+        return False
+    value = "fake-" + "token"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "CLAUDE_CODE_OAUTH_TOKEN": value, "GH_TOKEN": value, "PATH": f"{fake}:{os.environ.get('PATH', '')}"}
+
+    def printed() -> subprocess.CompletedProcess:
+        return subprocess.run([str(BIN / "charter-container"), *flags, "run", "--print", "--", "-p", "hello"], cwd=work,
+                              capture_output=True, text=True, check=False, env=env)
+
+    if not step("the isolation of a run, the sandbox runtime", printed(), 0, "srt\n--settings\n",
+                f"cd {clone.resolve()} && export TMPDIR=", "exec claude -p hello\n", '"allowedDomains": [\n',
+                '"api.anthropic.com"', f'"{folder.resolve()}"', f'"{clone.resolve() / ".git"}"',
+                "environment: CLAUDE_CODE_OAUTH_TOKEN", absent=(value, "GH_TOKEN", "--mount")):
+        return False
+    contract.write_text(contract.read_text().replace('kind = "sandbox-runtime"\n', 'kind = "container"\ntool = "podman"\n'))
+    return step("the isolation of a run, a container tool", printed(), 0, "podman\nrun\n--rm\n",
+                f"--mount\ntype=bind,source={clone.resolve()},target=/workspace\n", "-p\nhello\n",
+                absent=(value, "srt\n", "docker"))
 
 
 LOCAL_GH = r'''#!/usr/bin/env python3
@@ -895,7 +938,8 @@ def local_run(work: Path) -> bool:
         subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
     if not step("a local run, the folder", command("charter-person", "--folder", str(folder), "--target", str(clone),
                                                    "--repo", "sample-app", "--person", "bob", "--quality",
-                                                   PRODUCT_COMMAND, cwd=work), 0, "written:"):
+                                                   PRODUCT_COMMAND, "--isolation", "container", cwd=work), 0,
+                   "written:"):
         return False
     for name, text in (("gh", LOCAL_GH), ("docker", LOCAL_DOCKER)):
         (fake / name).write_text(text)
@@ -1284,7 +1328,8 @@ def headings_of_a_local_run(work: Path) -> bool:
     if not step("the headings of a ready issue, the folder",
                 command("charter-person", "--folder", str(folder), "--target", str(clone), "--repo", "headings-app",
                         "--person", "bob", "--quality", PRODUCT_COMMAND, "--goal-heading", HEADINGS[0],
-                        "--checks-heading", HEADINGS[1], "--out-of-scope-heading", HEADINGS[2], cwd=work), 0,
+                        "--checks-heading", HEADINGS[1], "--out-of-scope-heading", HEADINGS[2],
+                        "--isolation", "container", cwd=work), 0,
                 "written:"):
         return False
     if not step("the headings of a ready issue, the contract", file(folder / CONTRACT), 0,
@@ -1361,7 +1406,8 @@ def private_before_publish(work: Path) -> bool:
         subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
     if not step("private material before a local run publishes, the folder",
                 command("charter-person", "--folder", str(folder), "--target", str(clone), "--repo", "private-app",
-                        "--person", "bob", "--quality", PRODUCT_COMMAND, cwd=work), 0, "written:"):
+                        "--person", "bob", "--quality", PRODUCT_COMMAND, "--isolation", "container", cwd=work), 0,
+                "written:"):
         return False
     # The pattern of the contract of the person: the domain of a mail address, built from its parts.
     domain = "@" + "example" + ".com"

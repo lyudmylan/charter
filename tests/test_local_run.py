@@ -99,7 +99,8 @@ class Temp(unittest.TestCase):
         self.made = self.outside / "made-by-check"
         result = self.command("charter-person", "--folder", str(self.folder), "--target", str(self.clone),
                               "--repo", "App", "--person", "bob", "--instructions", "RULES.md",
-                              "--quality", f"touch {self.made}", "--quality", "python3 -m unittest")
+                              "--quality", f"touch {self.made}", "--quality", "python3 -m unittest",
+                              "--isolation", "container")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
         (self.fake / "gh").write_text(FAKE_GH)
@@ -511,7 +512,8 @@ class Record(Temp):
                           failed["url"]), (None, None, None, None, None))
         for record in records:
             self.assertEqual(set(record), {"issue", "branch", "outcome", "reason", "turns", "duration_seconds",
-                                           "cost_usd", "commit", "url", "started"})
+                                           "cost_usd", "commit", "url", "started", "isolation", "isolation_version"})
+            self.assertEqual((record["isolation"], record["isolation_version"]), ("container", None))
         # A failed agent also writes its record, with the numbers of its result.
         self.set_issue()
         result = self.local(FAKE_AGENT_CODE="1")

@@ -206,7 +206,8 @@ class Contract(unittest.TestCase):
         self.clone.mkdir()
         subprocess.run(["git", "init", "-q", "-b", "main"], cwd=self.clone, check=True)
         done = subprocess.run([str(BIN / "charter-person"), "--folder", str(self.folder), "--target", str(self.clone),
-                               "--repo", "App", "--person", "bob", "--quality", "python3 -m unittest"],
+                               "--repo", "App", "--person", "bob", "--quality", "python3 -m unittest",
+                               "--isolation", "container"],
                               capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.contract = self.folder / "charter.toml"
@@ -265,7 +266,7 @@ class Setup(unittest.TestCase):
     def person(self, folder: str, *more: str) -> subprocess.CompletedProcess:
         return subprocess.run([str(BIN / "charter-person"), "--folder", str(self.dir / folder), "--target",
                                str(self.clone), "--repo", "App", "--person", "bob", "--quality", "python3 -m unittest",
-                               *more], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+                               "--isolation", "container", *more], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
 
     def test_the_setup_takes_the_headings_as_options(self):
         """work-item-252, check 6."""

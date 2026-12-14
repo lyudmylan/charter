@@ -2,7 +2,7 @@
 # The firewall of the container of a local run of Charter, after the script of the reference dev container of
 # Claude Code. Each connection is refused, except loopback, DNS, the answers of allowed connections, and the
 # connections out to the addresses of the hosts of the list. The list comes in CHARTER_HOSTS, the hosts separated
-# by spaces, from container.hosts of the contract of the person.
+# by spaces, from isolation.hosts of the contract of the person.
 set -euo pipefail
 
 SET_NAME=charter-hosts

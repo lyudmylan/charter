@@ -119,9 +119,21 @@ note = "The instruction file of the repo. Each rule line in it ends with the ide
 kind = "set"
 note = "The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. The contract checks fail when one is missing."
 
-[fields."container.hosts"]
+[fields."isolation.kind"]
+kind = "text"
+note = "The isolation of a local run, in the contract of a person: sandbox-runtime, the sandbox runtime of Anthropic, the command srt, or container, a container tool. No other value. Without a value: sandbox-runtime. A command of the local run refuses another value."
+
+[fields."isolation.tool"]
+kind = "text"
+note = "The command of the container tool, for the kind container: one word, a name on the search path or a path, with no space, that does not start with a hyphen. Without a value: docker. A command of the local run refuses it with the kind sandbox-runtime."
+
+[fields."isolation.hosts"]
 kind = "set"
-note = "The hosts that the network of the container of a local run reaches, in the contract of a person: each a bare host name, with no scheme, port, path, wildcard, or space. Each other connection of the container is refused."
+note = "The hosts that the network of an agent of a local run reaches, in the contract of a person, for both kinds: each a bare host name, with no scheme, port, path, wildcard, or space. Each other connection is refused. It replaces container.hosts."
+
+[fields."isolation.read"]
+kind = "set"
+note = "More folders that a run with the kind sandbox-runtime can read, such as the tools of the repo in the home folder of the person: each an absolute path or a path that starts with ~/. A command of the local run refuses it with the kind container."
 
 [fields."request.title"]
 kind = "text"

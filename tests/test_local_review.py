@@ -299,7 +299,8 @@ class Temp(Helpers, unittest.TestCase):
         self.git("checkout", "-q", "main")
         self.head = self.git("rev-parse", "run/7").strip()
         result = subprocess.run([str(BIN / "charter-person"), "--folder", str(self.folder), "--target", str(self.clone),
-                                 "--repo", "App", "--person", "bob", "--quality", "python3 -m unittest"],
+                                 "--repo", "App", "--person", "bob", "--quality", "python3 -m unittest",
+                                 "--isolation", "container"],
                                 capture_output=True, text=True, check=False, env=self.env())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
@@ -590,7 +591,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(core, practices)
         self.assertGreater(tuple(int(part) for part in core.split(".")), (0, 3, 64))
         product = " ".join((ROOT / "docs" / "product.md").read_text().split())
-        self.assertIn("The reviewer of the code reviews the change request of a local run in a container of its own", product)
+        self.assertIn("The reviewer of the code reviews the change request of a local run in a step of its own", product)
         self.assertIn("its report is a file in the folder of the person", product)
         contract = (ROOT / "docs" / "contract.md").read_text()
         self.assertIn("`--review`", contract)

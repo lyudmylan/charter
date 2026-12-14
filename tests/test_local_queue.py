@@ -110,7 +110,8 @@ class Temp(unittest.TestCase):
         for path in (self.folder, self.clone, self.fake):
             path.mkdir()
         self.contract = self.folder / "charter.toml"
-        self.contract.write_text("[person]\nname = \"bob\"\n")
+        self.contract.write_text("[person]\nname = \"bob\"\n[isolation]\nkind = \"container\"\n"
+                                 "hosts = [\"api.anthropic.com\"]\n")
         self.state = self.folder / "queue.json"
         self.stop_file = self.folder / "queue.stop"
         self.plan, self.wait = self.dir / "plan.json", self.dir / "wait.json"
