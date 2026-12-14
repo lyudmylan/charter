@@ -50,8 +50,10 @@ container tool that the person names. Each limit that a local run has today hold
      the language. The token of Claude, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, goes to an agent and never
      to a check. No other variable of the person goes in, so no token of the code host goes in.
   2. The folder of the step. Each step, an agent, a check, or a reviewer, gets a new folder under the folder of the
-     person, with its home folder and its temporary folder. The program removes it at the end of the step, also when
-     the step fails, as a container goes with its end.
+     person, with its home folder, its temporary folder, and its settings file. The settings close that file for
+     writes. The program removes the folder at the end of the step, also when the step fails, as a container goes
+     with its end. At that end the program also ends each process of the step that still runs, as the end of a
+     container ends each process in it.
   3. The temporary folder. The runtime sets `TMPDIR` to one folder that each sandbox of the computer shares. The
      settings close that folder for writes, and the command inside the sandbox sets `TMPDIR` to the temporary folder of
      the step before it starts the program. So no file of the repo stays in a shared folder.
@@ -91,7 +93,8 @@ container tool that the person names. Each limit that a local run has today hold
 - A test of the container tool of Apple. It needs a newer system than the computer of the tests has.
 - The sandbox runtime on Linux, where it uses bubblewrap, and Docker on Linux.
 - The block `credentials` of the settings of the runtime, which hides the value of a token from the program.
-- A change of the image, of its firewall, or of its entry script.
+- A change of the image, of its firewall, or of its entry script, apart from the comment of the firewall script that
+  names the field of the hosts.
 - A change of a workflow, and a second code host.
 - The gaps of the setup with a container tool, the draft #255.
 
@@ -101,36 +104,61 @@ Checks 1 to 9 are automatic, in `tests/test_isolation_of_a_local_run.py`. They u
 command `srt` and for the container tool: a small program on the search path that writes its arguments, its
 environment, and its settings file to a file. No test starts the real runtime or a real container tool.
 
+## Automatic checks
+
 1. The fields. The checker accepts a contract of a person with each field of `[isolation]`. Each refusal of the list
    "What a command of the local run refuses" gives exit code 1 and one line that names its field, and starts nothing.
+   test: `tests/test_isolation_of_a_local_run.py::Fields.test_the_checker_takes_each_field_and_each_command_refuses_with_the_line_of_its_field`
 2. `charter-person` writes `kind = "sandbox-runtime"` and the host of the model; with `--isolation container` it
    writes that kind. The contract that it writes passes the checker.
+   test: `tests/test_isolation_of_a_local_run.py::Person.test_charter_person_writes_the_kind_and_the_host_of_the_model`
 3. The kind `container` with `isolation.tool = "podman"`: the printed command of the build, of the run of an agent, of
    a check, and of a review starts with `podman`, and is the command of today in each other argument. With no
    `isolation.tool` it starts with `docker`. The stop of a list calls the tool of the contract.
+   test: `tests/test_isolation_of_a_local_run.py::ContainerTool.test_each_command_starts_with_the_tool_of_the_contract`
+   test: `tests/test_isolation_of_a_local_run.py::ContainerTool.test_the_stop_of_a_list_calls_the_tool_of_the_contract`
+   test: `tests/test_isolation_of_a_local_run.py::ReviewTool.test_the_review_starts_the_tool_of_the_contract`
 4. The kind `sandbox-runtime`, an agent: the stand-in gets a settings file whose allowed hosts are the hosts of the
    contract; whose closed reads hold the home folders, the other volumes, the temporary folders, and the folder of the
    person; whose open reads hold the clone, the folder of the step, and each folder of `isolation.read`; whose open
-   writes are the clone and the folder of the step; and whose closed writes hold `.git` of the clone and the shared
-   temporary folder of the runtime.
+   writes are the clone and the folder of the step; and whose closed writes hold `.git` of the clone, the shared
+   temporary folder of the runtime, and the settings file of the step.
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_the_settings_of_an_agent_hold_each_limit_of_the_contract`
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_charter_container_run_starts_the_agent_in_the_sandbox_and_prints_its_settings`
 5. The environment of that agent holds the token of Claude and the names of the list of the point 1 above, and no
    other name. A variable `GH_TOKEN` of the person is not in it. The command inside the sandbox sets `TMPDIR` to the
    temporary folder of the step.
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_the_environment_of_an_agent_holds_the_names_of_the_intent_and_no_other`
 6. A check of that kind: the settings have no allowed host, the environment has no token of Claude, and `.git` is
    closed for writes.
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_a_check_has_no_host_no_token_and_no_write_of_git`
 7. The reviewer of that kind: the clone is in no open write; the folder of the review is an open read and no open
    write; the brief and each rule of the two lists of tools name the real path of the clone or of the review folder,
-   and none names `/workspace` or `/review`.
+   and none names `/workspace` or `/review`. The brief does not say that the reviewer is in a container.
+   test: `tests/test_isolation_of_a_local_run.py::SandboxReview.test_the_reviewer_reads_the_real_places_and_writes_nothing`
+   test: `tests/test_isolation_of_a_local_run.py::SandboxReview.test_the_second_read_names_the_real_place_of_the_diff_files`
 8. The folder of a step does not exist after the step, with the exit code 0 of the stand-in and with another exit
-   code. A missing `srt` gives exit code 2 and names the package. `charter-container build` of that kind prints its
+   code. A process that the stand-in started and left running is not alive after the step. A missing `srt` gives exit code 2 and names the package. `charter-container build` of that kind prints its
    one line and calls no tool.
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_the_folder_of_a_step_goes_at_its_end_and_a_missing_runtime_cannot_run`
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_the_user_root_is_refused`
 9. The record of a run names the kind and, for the sandbox runtime, the version that the stand-in gives. The stop of
    a list ends the process of the running step.
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_the_record_of_a_run_names_the_kind_and_the_version`
+   test: `tests/test_isolation_of_a_local_run.py::SandboxReview.test_the_record_of_a_review_names_the_kind_and_the_version`
+   test: `tests/test_isolation_of_a_local_run.py::SandboxList.test_the_stop_of_a_list_ends_the_runtime_of_the_running_step`
 10. The tests of the local run of today pass with a contract that has the table `[isolation]` and the kind
     `container`: `python3 -m unittest discover -s tests` passes as a whole.
+    command: `python3 -m unittest discover -s tests`
 11. `python3 charter/scripts/charter_gate.py quality --contract charter.toml` and
     `python3 charter/scripts/charter_check.py all charter.toml` pass.
+    command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`
+    command: `python3 charter/scripts/charter_check.py all charter.toml`
 12. `python3 tests/product.py` passes, with the scenario "the isolation of a run".
+    command: `python3 tests/product.py`
+
+## Manual checks
+
 13. Manual, the leader, on a Mac with the real runtime, because the tests have no network and no token: with the kind
     `sandbox-runtime`, `charter-local --issue` takes a ready issue of the test repo to a change request, and
     `charter-local --review` writes a complete report. After both, the shared temporary folder of the runtime holds no
