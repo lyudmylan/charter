@@ -16,6 +16,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,9 @@ STEP_NAMES = {"PATH", "HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR"}
 STARTER_NAMES = {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}
 
 # The stand-in of `srt`: `--version` prints the version; else it logs its arguments, its environment, its current
-# folder, its settings file, and the files of the folder of the step, and runs the command string with sh -c.
+# folder, its settings file, and the files of the folder of the step, and runs the command string with sh -c. When the
+# file LEFT exists, it first starts a `sleep` in the background, with its output, that it leaves running, and adds its
+# process id to the file PIDS.
 FAKE_SRT = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys, time
 LOG = "%LOG%"
@@ -56,6 +59,10 @@ args = sys.argv[1:]
 if args == ["--version"]:
     print("%VERSION%")
     sys.exit(0)
+if os.path.exists("%LEFT%"):
+    left = subprocess.Popen(["sleep", "300"])
+    with open("%PIDS%", "a") as out:
+        out.write(f"{left.pid}\n")
 settings = args[args.index("--settings") + 1]
 step = os.path.dirname(settings)
 entry = {"args": args, "env": dict(os.environ), "cwd": os.getcwd(), "settings": json.load(open(settings)),
@@ -69,7 +76,7 @@ sys.exit(subprocess.run(["sh", "-c", args[args.index("-c") + 1]]).returncode)
 # has a new environment. An agent writes the files of `files` into its current folder and prints a result; a reviewer
 # (with --allowedTools) copies the folder that its brief names into `snapshot/<n>` and prints the n-th fixture.
 FAKE_CLAUDE = r'''#!/usr/bin/env python3
-import json, os, re, shutil, sys
+import json, os, re, shutil, subprocess, sys, time
 config = json.load(open("%CONFIG%"))
 args = sys.argv[1:]
 with open(config["log"], "a") as log:
@@ -85,6 +92,11 @@ if "--allowedTools" in args:
     text = open(os.path.join(config["samples"], names[min(calls, len(names) - 1)])).read()
     print(text.replace("HEAD_COMMIT", config["commit"]))
 else:
+    if config.get("wait"):
+        left = subprocess.Popen(["sleep", "300"])
+        with open(config["pids"], "a") as out:
+            out.write(f"{os.getpid()}\n{left.pid}\n")
+        time.sleep(120)
     for path, text in config.get("files", {}).items():
         open(os.path.join(os.getcwd(), path), "w").write(text)
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "Added the greeting.",
@@ -121,9 +133,11 @@ class Stand(unittest.TestCase):
 
     def stand_ins(self, base: Path, fake: Path) -> None:
         self.srt_log, self.claude_log, self.config = base / "srt.log", base / "claude.log", base / "claude.json"
+        self.left, self.pids = base / "left", base / "pids"
         self.package = base / "claude-package"
         self.package.mkdir()
-        (fake / "srt").write_text(FAKE_SRT.replace("%LOG%", str(self.srt_log)).replace("%VERSION%", VERSION))
+        (fake / "srt").write_text(FAKE_SRT.replace("%LOG%", str(self.srt_log)).replace("%VERSION%", VERSION)
+                                  .replace("%LEFT%", str(self.left)).replace("%PIDS%", str(self.pids)))
         (self.package / "cli.py").write_text(FAKE_CLAUDE.replace("%CONFIG%", str(self.config)))
         for path in (fake / "srt", self.package / "cli.py"):
             path.chmod(0o755)
@@ -135,6 +149,19 @@ class Stand(unittest.TestCase):
 
     def sandbox(self, contract: Path, *more: str) -> None:
         set_isolation(contract, f'kind = "sandbox-runtime"\nhosts = ["{MODEL_HOST}", "registry.npmjs.org"]\n' + "".join(more))
+
+    def left_pids(self) -> list[int]:
+        return [int(line) for line in self.pids.read_text().split()] if self.pids.exists() else []
+
+    def assert_ended(self, pids: list[int]) -> None:
+        """Each process is gone, or a zombie that waits for its parent, within a few seconds."""
+        self.assertTrue(pids)
+        for pid in pids:
+            for _ in range(100):
+                if lq.dead(pid):
+                    break
+                time.sleep(0.05)
+            self.assertTrue(lq.dead(pid), f"the process {pid} of the step still runs")
 
     def agents(self) -> list[dict]:
         return [entry for entry in entries(self.srt_log) if not is_check(entry)]
@@ -365,7 +392,8 @@ class Sandbox(Stand, lr.Temp):
         self.assertEqual(files["allowRead"], [str(self.clone), str(step), str(self.fake.resolve()), str(self.package),
                                               str(self.home / "tools"), "/opt/example-tools"])
         self.assertEqual(files["allowWrite"], [str(self.clone), str(step)])
-        self.assertEqual(files["denyWrite"], [str(self.clone / ".git"), "/tmp/claude", "/private/tmp/claude"])
+        self.assertEqual(files["denyWrite"], [str(self.clone / ".git"), "/tmp/claude", "/private/tmp/claude",
+                                              str(step / "settings.json")])
         # The change of the agent is the commit of the program.
         self.assertEqual(self.git("show", "run/7:app.py", cwd=self.origin), lr.CHANGED)
         self.assert_back()
@@ -464,6 +492,54 @@ class Sandbox(Stand, lr.Temp):
         self.assertEqual(self.calls(self.docker_log), [])
         self.assertFalse((self.folder / "container").exists())
 
+    def test_a_process_that_a_step_leaves_running_ends_with_the_step(self):
+        """isolation-of-a-local-run, check 8."""
+        self.left.write_text("")
+        result = self.local()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.left_pids()), 3, "the agent and the two checks each left a process")
+        self.assert_ended(self.left_pids())
+        # A failed agent: its left process ends too.
+        self.git("branch", "-D", "run/7")
+        self.git("push", "-q", "origin", "--delete", "run/7")
+        self.pids.unlink()
+        self.set_claude(files={"app.py": lr.CHANGED}, code=3)
+        result = self.local()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("the agent ended with the exit code 3", result.stdout)
+        self.assertEqual(len(self.left_pids()), 1)
+        self.assert_ended(self.left_pids())
+        # charter-container run: the same end.
+        self.pids.unlink()
+        self.set_claude()
+        result = self.command("charter-container", "--contract", str(self.contract), "--root", str(self.clone), "run",
+                              "--", "-p", "hello")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_ended(self.left_pids())
+        self.git("checkout", "--", ".")
+
+    def test_a_signal_to_charter_local_ends_each_process_of_its_step(self):
+        """isolation-of-a-local-run, check 9: SIGTERM, as from the program of a list, and SIGINT, as from Ctrl-C."""
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(signal=sig.name):
+                self.pids.unlink(missing_ok=True)
+                self.set_claude(files={"app.py": lr.CHANGED}, wait=True, pids=str(self.pids))
+                process = subprocess.Popen([str(BIN / "charter-local"), "--contract", str(self.contract), "--root",
+                                            str(self.clone), "--issue", "7"], stdout=subprocess.PIPE,
+                                           stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL, env=self.env())
+                for _ in range(200):
+                    if len(self.left_pids()) == 2:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(len(self.left_pids()), 2, "the agent started")
+                process.send_signal(sig)
+                out, _ = process.communicate(timeout=30)
+                self.assertEqual(process.returncode, 130, out)
+                self.assert_ended(self.left_pids())
+                self.assertFalse((self.folder / "steps").exists(), out)
+                self.git("checkout", "-q", "main")
+                self.git("branch", "-D", "run/7")
+
     def test_charter_container_run_starts_the_agent_in_the_sandbox_and_prints_its_settings(self):
         """isolation-of-a-local-run, checks 4 and 8."""
         base = ["charter-container", "--contract", str(self.contract), "--root", str(self.clone), "run"]
@@ -541,7 +617,7 @@ class SandboxReview(Stand, lrv.Temp):
         self.assertIn(clone, files["allowRead"])
         self.assertNotIn(review, files["allowWrite"])
         self.assertIn(f"The clone is at {clone}, at the head commit", text)
-        for word in ("/workspace", "/review/", "/review "):
+        for word in ("/workspace", "/review/", "/review ", "container"):
             self.assertNotIn(word, text)
         rules = [rule for flag in ("--allowedTools", "--disallowedTools") for rule in brief[brief.index(flag) + 1].split(",")]
         for rule in rules:
@@ -583,52 +659,47 @@ class SandboxReview(Stand, lrv.Temp):
 # ---------------------------------------------------------------------------
 
 
-# The step of a list that starts the runtime: it writes the id of the process of `srt` and waits for its end.
-SANDBOX_STEP = r'''#!/usr/bin/env python3
-import json, os, subprocess, sys
-child = subprocess.Popen(["srt", "--settings", "%SETTINGS%", "-c", "sleep 120"])
-with open(os.environ["FAKE_WAIT"], "w") as out:
-    out.write(json.dumps({"step": os.getpid(), "child": child.pid}))
-sys.exit(child.wait())
-'''
+class SandboxList(Stand, lr.Temp):
+    """A list of one issue with the steps of `charter-local` itself, the kind sandbox-runtime, and an agent that waits
+    with a process that it left in the background."""
 
-
-class SandboxList(Stand, lq.Temp):
     def setUp(self):
         super().setUp()
+        self.dir = self.dir.resolve()
         self.stand_ins(self.dir, self.fake)
         self.sandbox(self.contract)
-        settings = self.dir / "settings.json"
-        settings.write_text("{}")
-        (self.fake / "step").write_text(SANDBOX_STEP.replace("%SETTINGS%", str(settings)))
+        self.set_claude(files={"app.py": lr.CHANGED}, wait=True, pids=str(self.pids))
+        for name, value in (("POLL_SECONDS", 0.1), ("END_SECONDS", 5.0)):
+            patch = mock.patch.object(cl, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_the_stop_of_a_list_ends_the_runtime_of_the_running_step(self):
         """isolation-of-a-local-run, check 9."""
         done: dict = {}
 
         def stop_when_started():
-            for _ in range(200):
-                if self.wait.exists() and self.wait.read_text():
+            for _ in range(400):
+                if len(self.left_pids()) == 2:
                     break
                 time.sleep(0.05)
-            done.update(json.loads(self.wait.read_text()))
-            done["stop"] = self.command_stop()
+            done["stop"] = subprocess.run([str(BIN / "charter-local"), "--contract", str(self.contract), "--stop"],
+                                          capture_output=True, text=True, check=False, env=self.env())
 
         thread = threading.Thread(target=stop_when_started)
         thread.start()
-        code, out = self.queue(7)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, self.env(), clear=True), contextlib.redirect_stdout(out):
+            code = cl.main(["--contract", str(self.contract), "--root", str(self.clone), "--queue", "7"])
         thread.join()
-        self.assertEqual(code, 1, out)
+        self.assertEqual(code, 1, out.getvalue())
         self.assertEqual(done["stop"].returncode, 0, done["stop"].stdout + done["stop"].stderr)
         self.assertIn("stop: no container of a list is running", done["stop"].stdout)
-        self.assertIn("queue: the step run of #7 is ended", out)
-        for pid in (done["step"], done["child"]):
-            self.assertTrue(lq.dead(pid), pid)
-        self.assertEqual(self.records(self.docker_log), [], "the kind sandbox-runtime kills no container")
-
-    def command_stop(self) -> subprocess.CompletedProcess:
-        return subprocess.run([str(BIN / "charter-local"), "--contract", str(self.contract), "--stop"],
-                              capture_output=True, text=True, check=False, env={**os.environ, **self.env()})
+        self.assertIn("queue: the step run of #7 is ended", out.getvalue())
+        self.assertEqual(len(self.left_pids()), 2, "the agent and the process that it left")
+        self.assert_ended(self.left_pids())
+        self.assertFalse((self.folder / "steps").exists())
+        self.assertEqual(self.calls(self.docker_log), [], "the kind sandbox-runtime kills no container")
 
 
 class Texts(unittest.TestCase):

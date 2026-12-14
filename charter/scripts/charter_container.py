@@ -20,8 +20,9 @@ home folder of the step, the settings folder of Claude and the temporary folder 
 language, and the token of Claude. The settings close the home folders, the other volumes, the temporary folders of
 the computer, and the folder of the person for reads, and open again the clone, the folder of the step, the folders
 of `claude`, and `isolation.read`; writes go only into the clone and the folder of the step, and never into `.git`
-of the clone or into the shared temporary folder of the runtime. The folder of the step goes at the end of the step,
-also when the step fails. It refuses to start as the user root.
+of the clone, into the shared temporary folder of the runtime, or into the settings file. `srt` runs in a process
+group of its own: at the end of the step, also when it fails or a signal ends the program, each process of that group
+that still runs ends, and the folder of the step goes. It refuses to start as the user root.
 
 The token of Claude comes from the environment of the person, by its name only: ANTHROPIC_API_KEY or
 CLAUDE_CODE_OAUTH_TOKEN. No token of the code host goes in.
@@ -49,8 +50,11 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 import typing
 from pathlib import Path
 
@@ -120,6 +124,12 @@ SHARED_TMP = ("/tmp/claude", "/private/tmp/claude")
 PERSON_VARIABLES = ("PATH", "LANG")
 ENV_HOME, ENV_CONFIG, ENV_CLAUDE_TMP, ENV_TMPDIR = "HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "TMPDIR"
 LINK_LIMIT = 40          # the most links that the search for the folders of `claude` follows
+# The end of a step of the sandbox runtime: `srt` runs in a process group of its own, and at the end of the step each
+# process of that group that still runs gets SIGTERM, then SIGKILL after this many seconds.
+GROUP_END_SECONDS = 1.0
+GROUP_POLL_SECONDS = 0.05
+# The exit code of a command that a signal of the person or of the program of a list ended, as a shell gives it.
+INTERRUPTED = 130
 
 MSG = {
     "not_person": "refused: {path} is not the contract of a person: it has no [{table}]",
@@ -337,11 +347,76 @@ def run_command(tool: str, image: str, root: Path, hosts: list[str], tokens: lis
 
 class Launch(typing.NamedTuple):
     """One step, ready to start: its command, its environment (None: the environment of the program), its current
-    folder (None: the current folder of the program), and, for the sandbox runtime, its settings."""
+    folder (None: the current folder of the program), and, for the sandbox runtime, its settings and a process group
+    of its own, which ends with the step."""
     command: list[str]
     env: dict[str, str] | None = None
     cwd: Path | None = None
     settings: dict | None = None
+    group: bool = False
+
+
+def group_alive(group: int) -> bool:
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:          # the group id is no longer one of the processes of this user
+        return False
+    return True
+
+
+def end_group(process: subprocess.Popen) -> None:
+    """The end of each process of the group of a step that still runs: SIGTERM, then SIGKILL after a short wait. A
+    process that made a session of its own is in no group of the step, and stays."""
+    group = process.pid
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if not group_alive(group):
+            break
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(group, sig)
+        deadline = time.monotonic() + GROUP_END_SECONDS
+        while time.monotonic() < deadline:
+            process.poll()
+            if not group_alive(group):
+                break
+            time.sleep(GROUP_POLL_SECONDS)
+    process.wait()
+
+
+def run_launch(launch: Launch, stdin=subprocess.DEVNULL, stdout=None, stderr=None, capture_output: bool = False,
+               text: bool = False) -> subprocess.CompletedProcess:
+    """One step run to its end. With `group`, the step gets a process group of its own, and its end, normal, failed,
+    or by an exception such as the signal that ends the program, ends each process of that group, also one that the
+    step left in the background; the output is read until that end, so such a process cannot hold it open."""
+    if capture_output:
+        stdout = stderr = subprocess.PIPE
+    process = subprocess.Popen(launch.command, env=launch.env, cwd=launch.cwd, stdin=stdin, stdout=stdout,
+                               stderr=stderr, text=text, start_new_session=launch.group)
+    read: dict[str, object] = {}
+    readers = [threading.Thread(target=lambda name, stream: read.__setitem__(name, stream.read()), args=(name, stream),
+                                daemon=True)
+               for name, stream in (("out", process.stdout), ("err", process.stderr)) if stream is not None]
+    for reader in readers:
+        reader.start()
+    try:
+        process.wait()
+    except BaseException:
+        if not launch.group:
+            process.kill()
+            process.wait()
+        raise
+    finally:
+        if launch.group:
+            end_group(process)
+    for reader in readers:
+        reader.join()
+    return subprocess.CompletedProcess(launch.command, process.returncode, read.get("out"), read.get("err"))
+
+
+def interrupted(signum: int, frame: object) -> None:
+    """SIGTERM ends the program as a Ctrl-C does, so the end of each step runs first."""
+    raise KeyboardInterrupt
 
 
 def claude_folders(search_path: str) -> list[str]:
@@ -365,7 +440,8 @@ def settings_of(isolation: Isolation, root: Path, folder: Path, step: Path, clau
     """The settings of the sandbox runtime for one step. Reads: closed for the home folders, the other volumes, the
     temporary folders, and the folder of the person; open again for the clone, the folder of the step, the folders of
     `claude`, `isolation.read`, and the review folder of a reviewer. Writes: the clone and the folder of the step, the
-    folder of the step only for a reviewer; never `.git` of the clone or the shared temporary folder of the runtime.
+    folder of the step only for a reviewer; never `.git` of the clone, the shared temporary folder of the runtime, or
+    the settings file of the step.
     The network: the hosts of the contract, none for a check."""
     clone = root.resolve()
     reads = [str(clone), str(step), *claude, *isolation.read, *([str(review.resolve())] if review else [])]
@@ -376,7 +452,7 @@ def settings_of(isolation: Isolation, root: Path, folder: Path, step: Path, clau
             "denyRead": [*CLOSED_READS, str(folder.resolve())],
             "allowRead": list(dict.fromkeys(reads)),
             "allowWrite": writes,
-            "denyWrite": [str(clone / GIT_DIR), *SHARED_TMP],
+            "denyWrite": [str(clone / GIT_DIR), *SHARED_TMP, str(step / SETTINGS_FILE)],
         },
     }
 
@@ -424,13 +500,13 @@ def sandbox(isolation: Isolation, root: Path, folder: Path, args: list[str], tok
     command = [isolation.tool, "--settings", str(path), "-c", inner_command(root, step, args)]
     env = environment_of(step, [] if check else tokens)
     if not create:
-        yield Launch(command, env, root.resolve(), settings)
+        yield Launch(command, env, root.resolve(), settings, group=True)
         return
     try:
         for each in (step / STEP_HOME / CLAUDE_CONFIG, step / STEP_HOME / CLAUDE_TMP, step / STEP_TMP):
             each.mkdir(parents=True)
         path.write_text(json.dumps(settings, indent=2) + "\n")
-        yield Launch(command, env, root.resolve(), settings)
+        yield Launch(command, env, root.resolve(), settings, group=True)
     finally:
         shutil.rmtree(step, ignore_errors=True)
         with contextlib.suppress(OSError):
@@ -452,7 +528,7 @@ def emit_launch(launch: Launch, out) -> None:
 
 def execute(launch: Launch, tool: str) -> int:
     try:
-        return subprocess.run(launch.command, env=launch.env, cwd=launch.cwd, check=False).returncode
+        return run_launch(launch, stdin=None).returncode
     except OSError as e:
         raise cc.CannotRun(msg("no_docker", tool=f"{tool}: {e}"))
 
@@ -520,16 +596,24 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == CMD_BUILD and claude_args:
         parser.error("build takes no arguments after --")
+    previous = None
+    if threading.current_thread() is threading.main_thread():
+        previous = signal.signal(signal.SIGTERM, interrupted)
     try:
         if args.command == CMD_BUILD:
             return build(args, sys.stdout)
         return run(args, claude_args, sys.stdout)
+    except KeyboardInterrupt:
+        return INTERRUPTED
     except Refused as e:
         print(str(e))
         return cc.FAIL
     except cc.CannotRun as e:
         cc.emit(cc.OUT_CANNOT_RUN, str(e))
         return cc.CANNOT_RUN
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,9 @@ Each git command of the program runs with no hook. After a run that publishes no
 branch, and the changes of the agent stay as a commit on the local branch `run/<N>`. Each run that passes the start
 writes its record, one JSON file, into `records/` of the folder of the person; the record of a run, of a review, and
 of an answer names the kind of the isolation and, for the sandbox runtime, the version that `srt --version` gives.
+With the sandbox runtime, each step runs `srt` in a process group of its own, and the end of the step ends each
+process of that group that still runs: at a normal end, at a failure, and when SIGTERM or SIGINT ends the program,
+which then exits with the code 130.
 
 Exit codes: 0 published, 1 refused or not published, 2 the command could not run (no `gh`, no tool of the isolation).
 
@@ -135,7 +138,8 @@ person.
 The stop of a list: the file `queue.stop` in the folder of the person, and the kill of the containers of the label
 of the list by the container tool of the contract. The program of the list looks for that file at the start of each
 step and each second while a step runs; it ends the containers and the process group of the step, and starts no new
-step. The sandbox runtime has no container: the end of the process group of the step ends `srt` and its agent.
+step. The sandbox runtime has no container: `srt` runs in a process group of its own, and the SIGTERM
+to the step makes `charter-local` end that group before it ends.
 """
 
 from __future__ import annotations
@@ -295,7 +299,7 @@ REVIEW_ARGS = ("--output-format", "json")
 REVIEW_PERMISSION = ("--permission-mode", "dontAsk")
 
 # The brief of the reviewer. It holds no text of the issue: the issue is a file of the review folder, read as data.
-REVIEW_BRIEF = """You are the reviewer of the code of the change request of issue #{number}, in a container of your own, with no person present.
+REVIEW_BRIEF = """You are the reviewer of the code of the change request of issue #{number}, in an isolated place of your own, with no person present.
 Follow /review/SKILL.md exactly: it is the checklist and the form of the report. The file /review/judgments.md, next to it, says how you judge a reason and each changed test.
 The depth of the review is {depth}.
 The intent of the change is the text of its issue, in the file /review/issue.md: {headings}. That part, as the program reads it, is in the file /review/checks.md.
@@ -321,7 +325,7 @@ ANSWERS_TEXT = ("The findings that the agent of the run dropped, each with its r
 EARLIER_TEXT = "The earlier reports of this change are in the file /review/earlier-reports.md, the newest last."
 SINCE_TEXT = ("The diff from the commit of the newest earlier report to the head commit is in the file /review/since.diff: "
               "write the section \"Changed since the last report\", and start the findings of this round from that diff.")
-SECOND_BRIEF = """You are the reviewer of the code of the change request of issue #{number}, in a second read of the same round, in a container of your own, with no person present.
+SECOND_BRIEF = """You are the reviewer of the code of the change request of issue #{number}, in a second read of the same round, in an isolated place of your own, with no person present.
 Follow /review/SKILL.md exactly: it is the checklist and the form of the report. The file /review/judgments.md, next to it, says how you judge a reason and each changed test.
 The depth of the review is {depth}.
 The intent of the change is the text of its issue, in the file /review/issue.md: {headings}. That part, as the program reads it, is in the file /review/checks.md. The run of this change has no intent file and no plan file: their absence is no finding.
@@ -647,11 +651,12 @@ def isolated(start: Start, args: list[str], tokens: list[str], review: Path | No
 
 def step_run(start: Start, args: list[str], tokens: list[str], review: Path | None = None,
              **options) -> subprocess.CompletedProcess:
-    """One step in the isolation of the contract, run to its end, with the options of `subprocess.run`."""
+    """One step in the isolation of the contract, run to its end, with the output options of `subprocess.run`. With the
+    sandbox runtime, the end of the step ends each process of the step that still runs, also when a signal ends the
+    program."""
     with isolated(start, args, tokens, review) as launch:
         try:
-            return subprocess.run(launch.command, env=launch.env, cwd=launch.cwd, stdin=subprocess.DEVNULL,
-                                  check=False, **options)
+            return ccont.run_launch(launch, **options)
         except OSError as e:
             raise cc.CannotRun(msg("no_tool", tool=f"{launch.command[0]}: {e}"))
 
@@ -1945,7 +1950,8 @@ def alive(pid: object) -> bool:
 
 def stop_tool(isolation: ccont.Isolation | None) -> str | None:
     """The container tool that ends the containers of a list: the tool of the kind `container`. None for the kind
-    `sandbox-runtime`, which has no container: the end of the process group of the step ends `srt` and its agent."""
+    `sandbox-runtime`, which has no container: the SIGTERM to the process group of the step makes `charter-local` end
+    the process group of `srt` and its agent."""
     return isolation.tool if isolation is not None and isolation.kind == ccont.KIND_CONTAINER else None
 
 
@@ -2031,7 +2037,8 @@ def echo(stream, lines: list[str]) -> None:
 
 def end_step(queue: Queue, process: subprocess.Popen, step: str, number: int) -> None:
     """The end of the agent that works: the kill of the containers of the list by the container tool of the contract,
-    then the end of the process group of the step, with `srt` and its agent for the sandbox runtime."""
+    then the end of the process group of the step; for the sandbox runtime, its SIGTERM makes the step end the group
+    of `srt` and its agent."""
     ids = kill_containers(queue.label, queue.tool)
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
@@ -2150,10 +2157,6 @@ def work_list(queue: Queue, contract: Path, root: Path, skill: Path | None) -> i
     return cc.PASS if merged else PERSON_DECIDES
 
 
-def interrupted(signum: int, frame: object) -> None:
-    raise KeyboardInterrupt
-
-
 def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None) -> int:
     """The list of issues: its state in `queue.json`, each issue through its steps, and the summary. Returns the exit
     code; a refusal of the list raises Refused."""
@@ -2168,7 +2171,7 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None)
     previous = None
     if threading.current_thread() is threading.main_thread():
         # A SIGTERM of the program ends the step as a Ctrl-C does, so no agent works on after the program.
-        previous = signal.signal(signal.SIGTERM, interrupted)
+        previous = signal.signal(signal.SIGTERM, ccont.interrupted)
     try:
         code = work_list(queue, contract, root, skill)
     except KeyboardInterrupt:
@@ -2258,6 +2261,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--verdict is refused with --review or --answer: the verdict reads the reports that they wrote")
     if args.skill and not (args.review or args.answer or args.queue):
         parser.error("--skill needs --review, --answer, or --queue")
+    previous = None
+    if threading.current_thread() is threading.main_thread():
+        # A SIGTERM of the program, as from the program of a list, ends it as a Ctrl-C does: the end of the running
+        # step runs first, and with the sandbox runtime it ends each process of the step.
+        previous = signal.signal(signal.SIGTERM, ccont.interrupted)
     try:
         if args.stop:
             return stop_list(args.contract)
@@ -2270,12 +2278,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.review:
             return review(args.contract, args.root, args.issue, args.skill)
         return run(args.contract, args.root, args.issue)
+    except KeyboardInterrupt:
+        return ccont.INTERRUPTED
     except Refused as e:
         print(str(e))
         return cc.FAIL
     except cc.CannotRun as e:
         cc.emit(cc.OUT_CANNOT_RUN, str(e))
         return cc.CANNOT_RUN
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == "__main__":

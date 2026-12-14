@@ -142,11 +142,13 @@ environment, and its settings file to a file. No test starts the real runtime or
    one line and calls no tool.
    test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_the_folder_of_a_step_goes_at_its_end_and_a_missing_runtime_cannot_run`
    test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_the_user_root_is_refused`
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_a_process_that_a_step_leaves_running_ends_with_the_step`
 9. The record of a run names the kind and, for the sandbox runtime, the version that the stand-in gives. The stop of
    a list ends the process of the running step.
    test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_the_record_of_a_run_names_the_kind_and_the_version`
    test: `tests/test_isolation_of_a_local_run.py::SandboxReview.test_the_record_of_a_review_names_the_kind_and_the_version`
    test: `tests/test_isolation_of_a_local_run.py::SandboxList.test_the_stop_of_a_list_ends_the_runtime_of_the_running_step`
+   test: `tests/test_isolation_of_a_local_run.py::Sandbox.test_a_signal_to_charter_local_ends_each_process_of_its_step`
 10. The tests of the local run of today pass with a contract that has the table `[isolation]` and the kind
     `container`: `python3 -m unittest discover -s tests` passes as a whole.
     command: `python3 -m unittest discover -s tests`
