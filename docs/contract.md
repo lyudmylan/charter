@@ -1704,8 +1704,14 @@ image and no shared folder. `build` prints one line, `the kind sandbox-runtime h
 no tool, and ends with 0. `run`, and each step of `charter-local`, starts `srt --settings FILE -c "<command>"`:
 
 1. The folder of the step: a new folder under `steps/` of the folder of the person, with `home/`, its home folder,
-   `tmp/`, its temporary folder, and `settings.json`, the settings of the step. The program removes it at the end of
-   the step, also when the step fails, as a container goes with its end; `steps/` goes when it is empty.
+   `tmp/`, its temporary folder, and `settings.json`, the settings of the step, which the settings close for writes.
+   The program removes it at the end of the step, also when the step fails, as a container goes with its end;
+   `steps/` goes when it is empty. At that end the program also ends each process of the step that still runs, as
+   the end of a container ends each process in it: `srt` runs in a process group of its own, and the program sends
+   SIGTERM to that group, then SIGKILL after one second. So a process that the agent or a check starts in the
+   background, with the token of Claude in its environment, does not stay on the computer. The end of the step runs
+   also when SIGTERM or SIGINT ends `charter-local` or `charter-container`, which then exit with the code 130; the
+   stop of a list reaches the group of `srt` so.
 2. The environment: a new one, with the search path of the person (`PATH`), `HOME` the home folder of the step,
    `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_TMPDIR` inside that home folder, `LANG` when the person has it, and for an
    agent and a reviewer each token of Claude that is set, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`; never
@@ -1719,7 +1725,8 @@ no tool, and ends with 0. `run`, and each step of `charter-local`, starts `srt -
    folders of the program `claude`, found from the search path with each link resolved, and each folder of
    `isolation.read`, with `~/` the home folder of the person.
 5. Writes: open for the clone and the folder of the step; closed for `.git` of the clone, for an agent and for a
-   check, as the read-only `.git` of a container: the program makes each commit outside the sandbox.
+   check, as the read-only `.git` of a container, and for the settings file of the step: the program makes each
+   commit outside the sandbox.
 6. The network: an agent reaches only the hosts of `isolation.hosts`; a check has an empty list and reaches no host.
 7. The reviewer of the code: the clone is not open for writes, and the review folder is open for reads only. The
    brief and the lists of the allowed and the refused tools name the real places of the clone and of the review
@@ -1728,7 +1735,12 @@ no tool, and ends with 0. `run`, and each step of `charter-local`, starts `srt -
 8. The start: the program refuses to start as the user root, since Claude Code refuses to skip its permission
    prompts as root. A missing `srt` is "cannot run", the exit code 2, with the name of the package.
 
-What this kind gives and does not give: the tools of the repo are the tools of the computer of the person, so a
+What this kind gives and does not give: the closed reads hold with no second way in, since the runtime refuses a
+home folder also by its second path on the data volume of the system (measured with `srt` 0.0.83 on macOS on
+2026-12-14). Reads outside the closed folders stay open: the system folders and each other folder at the root of the
+disk, so a repo or a secret that the person keeps outside the home folders is readable by the agent. A process of the
+step that makes a session of its own, with `setsid`, leaves the process group of `srt`, and the end of the step does
+not end it. The tools of the repo are the tools of the computer of the person, so a
 check can pass there and fail on the code host; the agent runs on the kernel of that computer, the limit that the
 page of the Agent SDK "Securely deploying AI agents" names; a tool that ignores `TMPDIR` and writes into the
 temporary folder of the user fails; and the package is a beta research preview, tested at version 0.0.83 on macOS.
@@ -2129,8 +2141,8 @@ of the list looks for the file at the start of each step and each second while a
 ends the agent that works: `<tool> kill` of the running containers with the label of the list
 (`<tool> ps --quiet --filter label=charter-local-queue=<label>`), with the tool of the contract that the list read
 at its start, then SIGTERM to the process group of the step, and
-SIGKILL when it still runs after a few seconds. The sandbox runtime has no container: `srt` and its agent are in the
-process group of the step, and its end ends them (version 0.3.80). It starts no new step; the issue stays at its step in `queue.json`.
+SIGKILL when it still runs after a few seconds. The sandbox runtime has no container: `srt` runs in a process group
+of its own, and the SIGTERM to the step makes `charter-local` end that group before it ends (version 0.3.80). It starts no new step; the issue stays at its step in `queue.json`.
 A step that ends with a code other than 0 while `queue.stop` is there was ended by the stop: the issue stays at its
 step too.
 A Ctrl-C or a SIGTERM of the program does the same. A `queue.stop` that a later start of `--queue` finds is the stop

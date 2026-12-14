@@ -54,7 +54,8 @@ with no person present could otherwise reach the files, the logins, and the othe
 isolation is the boundary of a local run: the folder of the person, its home folder, and its logins stay outside,
 and the token of Claude comes from the environment of the person and goes to no check. The person chooses one of two
 kinds, and a local run refuses a contract that names none. The sandbox runtime of Anthropic, the kind of a new
-contract, limits the files and the network of each step on the computer itself, with no image. The tools of the
+contract, limits the files and the network of each step on the computer itself, with no image, and the end of a
+step ends each process that the step left running. The tools of the
 repo are then the tools of that computer, so a check can pass there and fail on the code host; the agent runs on
 the kernel of that computer; a tool that ignores `TMPDIR` and writes into the temporary folder of the user fails;
 and the package is a beta research preview, tested at version 0.0.83 on macOS. A container tool that the person
