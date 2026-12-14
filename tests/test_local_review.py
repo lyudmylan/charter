@@ -591,7 +591,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(core, practices)
         self.assertGreater(tuple(int(part) for part in core.split(".")), (0, 3, 64))
         product = " ".join((ROOT / "docs" / "product.md").read_text().split())
-        self.assertIn("The reviewer of the code reviews the change request of a local run in a container of its own", product)
+        self.assertIn("The reviewer of the code reviews the change request of a local run in a step of its own", product)
         self.assertIn("its report is a file in the folder of the person", product)
         contract = (ROOT / "docs" / "contract.md").read_text()
         self.assertIn("`--review`", contract)
