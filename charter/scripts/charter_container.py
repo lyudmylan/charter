@@ -1,36 +1,57 @@
 #!/usr/bin/env python3
-"""The container of a local run: an agent with no person present works in a fresh container that holds the clone of
-the repo and no file of Charter, and its network reaches only the hosts of the contract of the person. Python 3.11
-or later, standard library only.
+"""The isolation of a local run: an agent with no person present works in the isolation that the contract of the
+person names, `isolation.kind`, with the clone of the repo and no file of Charter, and its network reaches only the
+hosts of `isolation.hosts`. Python 3.11 or later, standard library only.
 
   charter-container --contract FILE --root CLONE build [--toolchain FILE] [--print]
   charter-container --contract FILE --root CLONE run [--print] [-- ARGS...]
 
-`build` writes the recipe of the image into the folder of the person, under `container/`, with the steps of the
-toolchain file between the two marker lines, and builds the image with `docker`. It writes no file into the clone.
+The kind `container`: a container tool, `isolation.tool`, `docker` without a value. `build` writes the recipe of the
+image into the folder of the person, under `container/`, with the steps of the toolchain file between the two marker
+lines, and builds the image with the tool. It writes no file into the clone. `run` starts one agent, `claude
+ARGS...`, in a fresh container of that image: the container is removed at its end, the clone is its one mount, at
+/workspace, and the firewall of the image refuses each connection except to the hosts of `isolation.hosts`.
 
-`run` starts one agent, `claude ARGS...`, in a fresh container of that image: the container is removed at its end,
-the clone is its one mount, at /workspace, and the firewall of the image refuses each connection except to the
-hosts of `container.hosts`. The token of Claude comes from the environment of the person, by its name only:
-ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN. No token of the code host goes in.
+The kind `sandbox-runtime`: the sandbox runtime of Anthropic, the command `srt` of the package
+`@anthropic-ai/sandbox-runtime`, on the computer itself. `build` prints that this kind has no image. `run` makes a new
+folder of the step under `steps/` of the folder of the person, with its home folder and its temporary folder, writes
+the settings file of the step there, and starts `srt` with a new environment: the search path of the person, the
+home folder of the step, the settings folder of Claude and the temporary folder of Claude Code inside it, the
+language, and the token of Claude. The settings close the home folders, the other volumes, the temporary folders of
+the computer, and the folder of the person for reads, and open again the clone, the folder of the step, the folders
+of `claude`, and `isolation.read`; writes go only into the clone and the folder of the step, and never into `.git`
+of the clone or into the shared temporary folder of the runtime. The folder of the step goes at the end of the step,
+also when the step fails. It refuses to start as the user root.
 
-With --print, a subcommand prints the command of the container tool, one argument per line, and runs nothing.
+The token of Claude comes from the environment of the person, by its name only: ANTHROPIC_API_KEY or
+CLAUDE_CODE_OAUTH_TOKEN. No token of the code host goes in.
 
-It refuses, and starts nothing: a contract with no [person], a contract with no or an empty container.hosts or a
-host that is not a bare name, a folder of the person that is the clone or inside it, a root that is no folder, a
-toolchain file with a marker line, and a run with no token of Claude.
+With --print, a subcommand prints the command, one argument per line, and for the sandbox runtime the settings and the
+names of the environment too, and runs nothing.
 
-Exit codes: 0 done, 1 refused, 2 the command could not run; else the exit code of the container tool.
+It refuses, and starts nothing: a contract with no [person]; a contract that still has container.hosts; no
+isolation.kind, or another value; an isolation.tool that is not one word, or one with the kind sandbox-runtime; an
+isolation.read with the kind container, or a path of it that is not absolute; no or an empty isolation.hosts, or a
+host that is not a bare name; a folder of the person that is the clone or inside it; a root that is no folder; a
+toolchain file with a marker line; and a run with no token of Claude.
+
+Exit codes: 0 done, 1 refused, 2 the command could not run; else the exit code of the tool.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import dataclasses
+import datetime
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import typing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,7 +63,6 @@ import charter_setup as cs  # noqa: E402
 # Configuration. Every name, path, and message lives here, once.
 # ---------------------------------------------------------------------------
 
-DOCKER = "docker"
 RECIPE_TEMPLATES = cs.TEMPLATES / "container"
 RECIPE_DIR = "container"
 DOCKERFILE = "Dockerfile"
@@ -59,14 +79,61 @@ HOSTS_VARIABLE = "CHARTER_HOSTS"
 CAPABILITIES = ("NET_ADMIN", "NET_RAW")
 # The token of Claude, from the environment of the person, passed by its name only.
 CLAUDE_TOKENS = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
-FIELD_HOSTS = "container.hosts"
-TABLE_CONTAINER, KEY_HOSTS = FIELD_HOSTS.split(".")
 CMD_BUILD, CMD_RUN = "build", "run"
 ARGS_SEPARATOR = "--"
+# The second form of a step, a check command of the repo: `--check COMMAND` runs the one command with sh -c in place
+# of claude. The entry script of the image reads the same word.
+CHECK_ARG = "--check"
+SHELL = "sh"
+CLAUDE = "claude"
+
+# The table [isolation] of the contract of a person, and the field of today that it replaces.
+TABLE_ISOLATION = "isolation"
+FIELD_KIND, FIELD_TOOL, FIELD_HOSTS, FIELD_READ = "isolation.kind", "isolation.tool", "isolation.hosts", "isolation.read"
+KEY_KIND, KEY_TOOL, KEY_HOSTS, KEY_READ = (field.split(".")[1] for field in (FIELD_KIND, FIELD_TOOL, FIELD_HOSTS,
+                                                                                FIELD_READ))
+OLD_HOSTS = "container.hosts"
+TABLE_OLD, KEY_OLD = OLD_HOSTS.split(".")
+KINDS = cc.ISOLATION_KINDS
+KIND_SANDBOX, KIND_CONTAINER = KINDS
+DEFAULT_TOOL = "docker"
+# A tool is one word: a name on the search path or a path, with no space, that does not start with a hyphen.
+ONE_WORD = re.compile(r"[^\s-]\S*")
+HOME_PREFIX = "~/"
+
+# The sandbox runtime: its command, its package, and the folder of each step under the folder of the person.
+RUNTIME = "srt"
+RUNTIME_PACKAGE = "@anthropic-ai/sandbox-runtime"
+RUNTIME_VERSION = (RUNTIME, "--version")
+STEPS_DIR = "steps"
+STEP_HOME, STEP_TMP = "home", "tmp"
+SETTINGS_FILE = "settings.json"
+# Inside the home folder of the step: the settings folder of Claude and the temporary folder of Claude Code.
+CLAUDE_CONFIG, CLAUDE_TMP = ".claude", ".claude-tmp"
+# The reads that the settings close: the home folders of the computer, the other volumes, and the temporary folders of
+# the computer, in both spellings of macOS. The folder of the person is closed too.
+CLOSED_READS = ("/Users", "/home", "/root", "/Volumes", "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp",
+                "/var/folders", "/private/var/folders")
+# The one temporary folder that the runtime gives each sandbox of the computer, in `TMPDIR`: closed for writes.
+SHARED_TMP = ("/tmp/claude", "/private/tmp/claude")
+# The variables of the person that go into the environment of a step, and the names that the program sets.
+PERSON_VARIABLES = ("PATH", "LANG")
+ENV_HOME, ENV_CONFIG, ENV_CLAUDE_TMP, ENV_TMPDIR = "HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "TMPDIR"
+LINK_LIMIT = 40          # the most links that the search for the folders of `claude` follows
 
 MSG = {
     "not_person": "refused: {path} is not the contract of a person: it has no [{table}]",
-    "no_hosts": "refused: {path} has no hosts in {field}: the network of the container would reach no host. "
+    "old_hosts": "refused: {path} holds {old}: the field is now {field}; move the hosts there",
+    "no_kind": "refused: {path} has no {field}: set it to {kinds}",
+    "bad_kind": "refused: {path}: {field}: not {kinds}: {value!r}",
+    "bad_tool": "refused: {path}: {field}: not one word, a name or a path with no space that does not start with -: "
+                "{value!r}",
+    "tool_unused": "refused: {path}: {field} has no effect with the kind {kind}: remove it",
+    "read_unused": "refused: {path}: {field} has no effect with the kind {kind}: remove it",
+    "bad_read": "refused: {path}: {field}: not an absolute path or a path that starts with ~/: {value!r}",
+    "root": "refused: the program runs as the user root: Claude Code refuses to skip its permission prompts as root; "
+            "start it as your own user",
+    "no_hosts": "refused: {path} has no hosts in {field}: the network of the agent would reach no host. "
                 "Add the host of the model, api.anthropic.com, and the hosts of the tools of the repo.",
     "bad_hosts": "refused: {path}: {field}: not a bare host name: {hosts}",
     "no_root": "refused: the clone is not a folder: {path}",
@@ -75,7 +142,12 @@ MSG = {
     "toolchain_missing": cs.MSG["toolchain_missing"],
     "toolchain_marker": cs.MSG["toolchain_marker"],
     "no_token": "refused: no token of Claude in the environment: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN",
-    "no_docker": "the container tool is not on the path: {tool}",
+    "no_docker": "the tool is not on the path: {tool}",
+    "no_runtime": "the sandbox runtime is not on the path: {tool}, of the package {package}",
+    "no_claude": "the program claude is not on the search path of the person: the sandbox runtime starts it there",
+    "no_image": "the kind sandbox-runtime has no image: nothing to build",
+    "settings": "settings: {path}",
+    "environment": "environment: {names}",
     "template": cs.MSG["template"],
     "written": "written: {path}",
 }
@@ -94,13 +166,53 @@ class Refused(Exception):
 # ---------------------------------------------------------------------------
 
 
-def hosts_of(contract: Path) -> tuple[str, list[str]]:
-    """The name of the repo and the hosts of the contract of a person, or a refusal."""
+@dataclasses.dataclass(frozen=True)
+class Isolation:
+    """The isolation of the contract of a person: its kind, its tool (the container tool, or `srt`), the hosts of the
+    network of an agent, the more folders to read of the sandbox runtime, real paths, and the name of the repo."""
+    kind: str
+    tool: str
+    hosts: tuple[str, ...]
+    read: tuple[str, ...]
+    repo: str
+
+
+def kinds_text() -> str:
+    return " or ".join(f'"{kind}"' for kind in KINDS)
+
+
+def isolation_of(contract: Path) -> Isolation:
+    """The isolation of the contract of a person, or a refusal with one line that names its field."""
     data = cc.load_toml(contract)
     if not cc.is_person(data):
         raise Refused(msg("not_person", path=contract, table=cc.TABLE_PERSON))
-    table = data.get(TABLE_CONTAINER)
-    hosts = table.get(KEY_HOSTS) if isinstance(table, dict) else None
+    old = data.get(TABLE_OLD)
+    if isinstance(old, dict) and KEY_OLD in old:
+        raise Refused(msg("old_hosts", path=contract, old=OLD_HOSTS, field=FIELD_HOSTS))
+    table = data.get(TABLE_ISOLATION)
+    table = table if isinstance(table, dict) else {}
+    kind = table.get(KEY_KIND)
+    if kind is None:
+        raise Refused(msg("no_kind", path=contract, field=FIELD_KIND, kinds=kinds_text()))
+    if kind not in KINDS:
+        raise Refused(msg("bad_kind", path=contract, field=FIELD_KIND, kinds=kinds_text(), value=kind))
+    if KEY_TOOL in table:
+        tool = table[KEY_TOOL]
+        if kind == KIND_SANDBOX:
+            raise Refused(msg("tool_unused", path=contract, field=FIELD_TOOL, kind=kind))
+        if not (isinstance(tool, str) and ONE_WORD.fullmatch(tool)):
+            raise Refused(msg("bad_tool", path=contract, field=FIELD_TOOL, value=tool))
+    read: list[str] = []
+    if KEY_READ in table:
+        if kind == KIND_CONTAINER:
+            raise Refused(msg("read_unused", path=contract, field=FIELD_READ, kind=kind))
+        values = table[KEY_READ]
+        for value in values if isinstance(values, list) else [values]:
+            if not (isinstance(value, str) and (value.startswith(HOME_PREFIX) or os.path.isabs(value))):
+                raise Refused(msg("bad_read", path=contract, field=FIELD_READ, value=value))
+            given = Path.home() / value[len(HOME_PREFIX):] if value.startswith(HOME_PREFIX) else Path(value)
+            read.append(os.path.realpath(given))
+    hosts = table.get(KEY_HOSTS)
     if not isinstance(hosts, list) or not hosts:
         raise Refused(msg("no_hosts", path=contract, field=FIELD_HOSTS))
     bad = [host for host in hosts if not (isinstance(host, str) and cc.BARE_HOST.fullmatch(host))]
@@ -108,7 +220,15 @@ def hosts_of(contract: Path) -> tuple[str, list[str]]:
         raise Refused(msg("bad_hosts", path=contract, field=FIELD_HOSTS, hosts=", ".join(repr(h) for h in bad)))
     repo = data.get(cc.TABLE_REPO)
     name = repo.get(cc.KEY_NAME) if isinstance(repo, dict) else None
-    return (name if isinstance(name, str) else ""), hosts
+    tool = RUNTIME if kind == KIND_SANDBOX else str(table.get(KEY_TOOL) or DEFAULT_TOOL)
+    return Isolation(kind, tool, tuple(hosts), tuple(dict.fromkeys(read)), name if isinstance(name, str) else "")
+
+
+def check_user(isolation: Isolation) -> None:
+    """The sandbox runtime runs the agent as the user that starts it: never as root, where Claude Code refuses to skip
+    its permission prompts. The entry script of a container drops root itself."""
+    if isolation.kind == KIND_SANDBOX and os.geteuid() == 0:
+        raise Refused(msg("root"))
 
 
 def check_folders(folder: Path, root: Path) -> None:
@@ -126,11 +246,24 @@ def image_of(repo: str) -> str:
     return IMAGE_PREFIX + (name or "repo")
 
 
-def docker() -> str:
-    path = shutil.which(DOCKER)
-    if path is None:
-        raise cc.CannotRun(msg("no_docker", tool=DOCKER))
-    return DOCKER
+def tool_of(isolation: Isolation) -> str:
+    """The tool of the kind, the container tool or `srt`, when it is on the search path; else the command cannot run."""
+    if shutil.which(isolation.tool) is None:
+        if isolation.kind == KIND_SANDBOX:
+            raise cc.CannotRun(msg("no_runtime", tool=isolation.tool, package=RUNTIME_PACKAGE))
+        raise cc.CannotRun(msg("no_docker", tool=isolation.tool))
+    return isolation.tool
+
+
+def runtime_version() -> str:
+    """The version that `srt --version` gives, its first line, for the record of a run."""
+    try:
+        result = subprocess.run(list(RUNTIME_VERSION), capture_output=True, text=True, check=False,
+                                stdin=subprocess.DEVNULL)
+    except OSError as e:
+        raise cc.CannotRun(msg("no_runtime", tool=f"{RUNTIME}: {e}", package=RUNTIME_PACKAGE))
+    lines = result.stdout.strip().splitlines()
+    return lines[0].strip() if result.returncode == 0 and lines else ""
 
 
 # ---------------------------------------------------------------------------
@@ -202,44 +335,166 @@ def run_command(tool: str, image: str, root: Path, hosts: list[str], tokens: lis
     return [*command, image, *claude_args]
 
 
+class Launch(typing.NamedTuple):
+    """One step, ready to start: its command, its environment (None: the environment of the program), its current
+    folder (None: the current folder of the program), and, for the sandbox runtime, its settings."""
+    command: list[str]
+    env: dict[str, str] | None = None
+    cwd: Path | None = None
+    settings: dict | None = None
+
+
+def claude_folders(search_path: str) -> list[str]:
+    """The folders of the program `claude` that the sandbox opens for reads: the folder where the search path finds
+    it, and the folder of each link on the way to the program itself, as real paths."""
+    found = shutil.which(CLAUDE, path=search_path)
+    if found is None:
+        raise cc.CannotRun(msg("no_claude"))
+    path, folders = os.path.abspath(found), []
+    for _ in range(LINK_LIMIT):
+        folders.append(os.path.realpath(os.path.dirname(path)))
+        if not os.path.islink(path):
+            break
+        path = os.path.normpath(os.path.join(os.path.dirname(path), os.readlink(path)))
+    folders.append(os.path.dirname(os.path.realpath(found)))
+    return list(dict.fromkeys(folders))
+
+
+def settings_of(isolation: Isolation, root: Path, folder: Path, step: Path, claude: list[str], check: bool,
+                review: Path | None) -> dict:
+    """The settings of the sandbox runtime for one step. Reads: closed for the home folders, the other volumes, the
+    temporary folders, and the folder of the person; open again for the clone, the folder of the step, the folders of
+    `claude`, `isolation.read`, and the review folder of a reviewer. Writes: the clone and the folder of the step, the
+    folder of the step only for a reviewer; never `.git` of the clone or the shared temporary folder of the runtime.
+    The network: the hosts of the contract, none for a check."""
+    clone = root.resolve()
+    reads = [str(clone), str(step), *claude, *isolation.read, *([str(review.resolve())] if review else [])]
+    writes = [str(step)] if review else [str(clone), str(step)]
+    return {
+        "network": {"allowedDomains": [] if check else list(isolation.hosts), "deniedDomains": []},
+        "filesystem": {
+            "denyRead": [*CLOSED_READS, str(folder.resolve())],
+            "allowRead": list(dict.fromkeys(reads)),
+            "allowWrite": writes,
+            "denyWrite": [str(clone / GIT_DIR), *SHARED_TMP],
+        },
+    }
+
+
+def environment_of(step: Path, tokens: list[str]) -> dict[str, str]:
+    """The new environment of a step: the search path and the language of the person, the home folder of the step,
+    the settings folder of Claude and the temporary folder of Claude Code inside it, and each token of Claude of
+    `tokens`. No other variable of the person goes in."""
+    env = {name: os.environ[name] for name in PERSON_VARIABLES if os.environ.get(name)}
+    env.setdefault(PERSON_VARIABLES[0], os.defpath)
+    home = step / STEP_HOME
+    env.update({ENV_HOME: str(home), ENV_CONFIG: str(home / CLAUDE_CONFIG), ENV_CLAUDE_TMP: str(home / CLAUDE_TMP)})
+    env.update({name: os.environ[name] for name in tokens if os.environ.get(name)})
+    return env
+
+
+def inner_command(root: Path, step: Path, args: list[str]) -> str:
+    """The command string inside the sandbox: into the clone, `TMPDIR` to the temporary folder of the step, then
+    `claude ARGS`, or `sh -c COMMAND` for a check. The runtime sets `TMPDIR` to its shared folder; the string sets it
+    again, so no file of the repo stays there."""
+    program = [SHELL, "-c", args[1]] if args[:1] == [CHECK_ARG] else [CLAUDE, *args]
+    return (f"cd {shlex.quote(str(root.resolve()))} && export {ENV_TMPDIR}={shlex.quote(str(step / STEP_TMP))} && "
+            f"exec {shlex.join(program)}")
+
+
+def new_step(folder: Path) -> Path:
+    """The path of a new folder of a step under `steps/` of the folder of the person."""
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    return folder.resolve() / STEPS_DIR / f"{stamp}-{os.getpid()}"
+
+
+@contextlib.contextmanager
+def sandbox(isolation: Isolation, root: Path, folder: Path, args: list[str], tokens: list[str],
+            review: Path | None = None, create: bool = True) -> typing.Iterator[Launch]:
+    """One step in the sandbox runtime: an agent, `claude ARGS`; a check, `--check COMMAND`, with no token and no
+    host; or a reviewer, with `review`, its folder open for reads only and the clone closed for writes. The folder of
+    the step, with its home folder, its temporary folder, and its settings file, is made, and at the end removed, also
+    when the step fails. With no `create`, for --print, no folder is made."""
+    check_user(isolation)
+    check = args[:1] == [CHECK_ARG]
+    claude = [] if check else claude_folders(os.environ.get(PERSON_VARIABLES[0]) or os.defpath)
+    step = new_step(folder)
+    settings = settings_of(isolation, root, folder, step, claude, check, review)
+    path = step / SETTINGS_FILE
+    command = [isolation.tool, "--settings", str(path), "-c", inner_command(root, step, args)]
+    env = environment_of(step, [] if check else tokens)
+    if not create:
+        yield Launch(command, env, root.resolve(), settings)
+        return
+    try:
+        for each in (step / STEP_HOME / CLAUDE_CONFIG, step / STEP_HOME / CLAUDE_TMP, step / STEP_TMP):
+            each.mkdir(parents=True)
+        path.write_text(json.dumps(settings, indent=2) + "\n")
+        yield Launch(command, env, root.resolve(), settings)
+    finally:
+        shutil.rmtree(step, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            step.parent.rmdir()          # `steps/` goes when no other step is in it
+
+
 def emit_command(command: list[str], out) -> None:
     print("\n".join(command), file=out)
 
 
-def execute(command: list[str]) -> int:
+def emit_launch(launch: Launch, out) -> None:
+    """The command, one argument per line; for the sandbox runtime, then the settings and the names of the
+    environment, never a value."""
+    emit_command(launch.command, out)
+    if launch.settings is not None:
+        print(f"\n{json.dumps(launch.settings, indent=2)}\n", file=out)
+        print(msg("environment", names=" ".join(sorted(launch.env or {}))), file=out)
+
+
+def execute(launch: Launch, tool: str) -> int:
     try:
-        return subprocess.run(command, check=False).returncode
+        return subprocess.run(launch.command, env=launch.env, cwd=launch.cwd, check=False).returncode
     except OSError as e:
-        raise cc.CannotRun(msg("no_docker", tool=f"{DOCKER}: {e}"))
+        raise cc.CannotRun(msg("no_docker", tool=f"{tool}: {e}"))
 
 
 def build(args: argparse.Namespace, out) -> int:
-    repo, _ = hosts_of(args.contract)
+    isolation = isolation_of(args.contract)
     folder = args.contract.resolve().parent
     check_folders(folder, args.root)
+    if isolation.kind == KIND_SANDBOX:
+        print(msg("no_image"), file=out)
+        return cc.PASS
     toolchain = toolchain_steps(args.toolchain)
-    tool = DOCKER if args.print else docker()
+    tool = isolation.tool if args.print else tool_of(isolation)
     recipe = write_recipe(folder, toolchain, sys.stderr if args.print else out)
-    command = build_command(tool, image_of(repo), recipe)
+    command = build_command(tool, image_of(isolation.repo), recipe)
     if args.print:
         emit_command(command, out)
         return cc.PASS
-    return execute(command)
+    return execute(Launch(command), tool)
 
 
 def run(args: argparse.Namespace, claude_args: list[str], out) -> int:
-    repo, hosts = hosts_of(args.contract)
-    check_folders(args.contract.resolve().parent, args.root)
+    isolation = isolation_of(args.contract)
+    folder = args.contract.resolve().parent
+    check_folders(folder, args.root)
+    check_user(isolation)
     tokens = [name for name in CLAUDE_TOKENS if os.environ.get(name)]
     if not tokens:
         raise Refused(msg("no_token"))
-    tool = DOCKER if args.print else docker()
-    command = run_command(tool, image_of(repo), args.root, hosts, tokens, claude_args,
+    tool = isolation.tool if args.print else tool_of(isolation)
+    if isolation.kind == KIND_SANDBOX:
+        with sandbox(isolation, args.root, folder, claude_args, tokens, create=not args.print) as launch:
+            if args.print:
+                emit_launch(launch, out)
+                return cc.PASS
+            return execute(launch, tool)
+    command = run_command(tool, image_of(isolation.repo), args.root, list(isolation.hosts), tokens, claude_args,
                           tty=not args.print and sys.stdin.isatty() and sys.stdout.isatty())
     if args.print:
         emit_command(command, out)
         return cc.PASS
-    return execute(command)
+    return execute(Launch(command), tool)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -254,11 +509,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="the contract of the person; default: charter.toml")
     parser.add_argument("--root", type=Path, required=True, help="the local clone of the repo")
     sub = parser.add_subparsers(dest="command", required=True)
-    build_parser = sub.add_parser(CMD_BUILD, help="write the recipe into the folder of the person and build the image")
+    build_parser = sub.add_parser(CMD_BUILD, help="the kind container: write the recipe into the folder of the person "
+                                                  "and build the image; the kind sandbox-runtime has no image")
     build_parser.add_argument("--toolchain", type=Path, metavar="FILE",
                               help="the steps of the Dockerfile that install the tools of the repo")
     build_parser.add_argument("--print", action="store_true", help="print the command and run nothing")
-    run_parser = sub.add_parser(CMD_RUN, help="start one agent in a fresh container; the arguments after -- go to claude")
+    run_parser = sub.add_parser(CMD_RUN, help="start one agent in the isolation of the contract; the arguments after "
+                                              "-- go to claude")
     run_parser.add_argument("--print", action="store_true", help="print the command and run nothing")
     args = parser.parse_args(argv)
     if args.command == CMD_BUILD and claude_args:
