@@ -1740,7 +1740,8 @@ home folder also by its second path on the data volume of the system (measured w
 2026-12-14). Reads outside the closed folders stay open: the system folders and each other folder at the root of the
 disk, so a repo or a secret that the person keeps outside the home folders is readable by the agent. A process of the
 step that makes a session of its own, with `setsid`, leaves the process group of `srt`, and the end of the step does
-not end it. The tools of the repo are the tools of the computer of the person, so a
+not end it. When the system kills `charter-local` itself with SIGKILL, the end of the step does not run, and the
+processes of the step and its folder stay. The tools of the repo are the tools of the computer of the person, so a
 check can pass there and fail on the code host; the agent runs on the kernel of that computer, the limit that the
 page of the Agent SDK "Securely deploying AI agents" names; a tool that ignores `TMPDIR` and writes into the
 temporary folder of the user fails; and the package is a beta research preview, tested at version 0.0.83 on macOS.
