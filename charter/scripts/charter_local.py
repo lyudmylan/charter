@@ -131,6 +131,7 @@ runs; it ends the containers and the process group of the step, and starts no ne
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -160,7 +161,6 @@ import charter_run as cr  # noqa: E402
 
 GH = "gh"
 CONTRACT_FILE = "charter.toml"
-DOCKER = ccont.DOCKER
 GIT = cc.GIT
 GIT_SAFE = cr.GIT_SAFE                 # no hook of the clone runs, and no replace reference changes what git reads
 REMOTE = "origin"
@@ -169,8 +169,9 @@ DEFAULT_MAIN_BRANCH = "main"
 BRANCH_FORM = "run/{number}"
 RECORDS_DIR = "records"
 AGENT_FILE = "agent.json"
-CHECK_ARG = "--check"
-# The arguments of claude in the container: the container is the boundary of a local run, so no question stops it.
+CHECK_ARG = ccont.CHECK_ARG
+# The arguments of claude in the isolation of the contract: the isolation is the boundary of a local run, so no
+# question stops it.
 CLAUDE_ARGS = ("--output-format", "json", "--dangerously-skip-permissions")
 STATE_OPEN = "open"
 # The headings of a ready issue: the table [issue] of the contract of a person, each field a whole heading line with
@@ -387,10 +388,19 @@ class Ended(Exception):
 # ---------------------------------------------------------------------------
 
 
-def tools() -> None:
-    for tool in (GH, DOCKER):
-        if shutil.which(tool) is None:
-            raise cc.CannotRun(msg("no_tool", tool=tool))
+def tools(isolation: ccont.Isolation) -> None:
+    """`gh`, and the tool of the isolation of the contract: the container tool, or `srt`."""
+    if shutil.which(GH) is None:
+        raise cc.CannotRun(msg("no_tool", tool=GH))
+    ccont.tool_of(isolation)
+
+
+def isolation_of(contract: Path) -> ccont.Isolation:
+    """The isolation of the contract of the person, or a refusal with the line of its field."""
+    try:
+        return ccont.isolation_of(contract)
+    except ccont.Refused as e:
+        raise Refused(str(e))
 
 
 def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -429,6 +439,9 @@ class Start:
         self.folder = contract.resolve().parent
         self.branch = BRANCH_FORM.format(number=number)
         self.headings = dict(cc.ISSUE_HEADINGS)
+        # The isolation of the contract, and the version of the sandbox runtime; None before the start reads them.
+        self.isolation: ccont.Isolation | None = None
+        self.version: str | None = None
 
 
 def check_start(contract: Path, root: Path, number: int, review: bool = False, token: bool = True) -> Start:
@@ -439,14 +452,17 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     data = cc.load_toml(contract)
     if not cc.is_person(data):
         raise Refused(msg("not_person", path=contract, table=cc.TABLE_PERSON))
+    # The isolation first: a contract with the field of today, container.hosts, gets the line of the new field.
+    isolation = isolation_of(contract)
     effective = cc.effective_contract(contract, cc.DEFAULT_SCHEMA, None, cc.DEFAULT_CACHE_DIR)
     if effective.failures:
         raise Refused(msg("bad_contract", errors="; ".join(effective.failures)))
     try:
-        repo, hosts = ccont.hosts_of(contract)
         ccont.check_folders(start.folder, root)
+        ccont.check_user(isolation)
     except ccont.Refused as e:
         raise Refused(str(e))
+    tools(isolation)
     tokens = [name for name in ccont.CLAUDE_TOKENS if os.environ.get(name)] if token else []
     if token and not tokens:
         raise Refused(msg("no_token"))
@@ -465,8 +481,10 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
         raise Refused(msg("other_login", login=login.stdout.strip(), person=person))
     start.values = effective.values
     start.effective = effective
-    start.image = ccont.image_of(repo)
-    start.hosts, start.tokens = hosts, tokens
+    start.isolation = isolation
+    start.version = ccont.runtime_version() if isolation.kind == ccont.KIND_SANDBOX else None
+    start.image = ccont.image_of(isolation.repo)
+    start.hosts, start.tokens = list(isolation.hosts), tokens
     start.main = str(data[cc.TABLE_REPO].get(KEY_MAIN_BRANCH) or DEFAULT_MAIN_BRANCH)
     start.instructions = [str(p) for p in effective.values.get(cc.FIELD_INSTRUCTIONS_READ, []) or []]
     start.checks = [str(c) for c in effective.values.get("checks.quality", []) or []]
@@ -583,7 +601,7 @@ def texts(start: Start, issue: dict, summary: str) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# The containers
+# The isolation of each step
 # ---------------------------------------------------------------------------
 
 
@@ -597,20 +615,42 @@ def labelled(command: list[str]) -> list[str]:
 
 
 def container(start: Start, args: list[str], tokens: list[str]) -> list[str]:
-    """The command of `charter-container run`, with the `.git` folder of the clone read only."""
-    return labelled(ccont.run_command(DOCKER, start.image, start.root, start.hosts, tokens, args, tty=False,
-                                      git_read_only=True))
+    """The command of `charter-container run`, with the tool of the contract and the `.git` folder of the clone read
+    only."""
+    return labelled(ccont.run_command(start.isolation.tool, start.image, start.root, start.hosts, tokens, args,
+                                      tty=False, git_read_only=True))
+
+
+@contextlib.contextmanager
+def isolated(start: Start, args: list[str], tokens: list[str], review: Path | None = None):
+    """One step in the isolation of the contract: an agent, a check (`--check COMMAND`, no token), or the reviewer,
+    with its review folder. The kind `container`: the command of a fresh container, with the label of a list. The
+    kind `sandbox-runtime`: the command of `srt`, its new environment, the clone as its folder, and the folder of the
+    step, which goes at the end of the step."""
+    if start.isolation.kind == ccont.KIND_CONTAINER:
+        command = review_container(start, review, args) if review is not None else container(start, args, tokens)
+        yield ccont.Launch(command)
+        return
+    with ccont.sandbox(start.isolation, start.root, start.folder, args, tokens, review=review) as launch:
+        yield launch
+
+
+def step_run(start: Start, args: list[str], tokens: list[str], review: Path | None = None,
+             **options) -> subprocess.CompletedProcess:
+    """One step in the isolation of the contract, run to its end, with the options of `subprocess.run`."""
+    with isolated(start, args, tokens, review) as launch:
+        try:
+            return subprocess.run(launch.command, env=launch.env, cwd=launch.cwd, stdin=subprocess.DEVNULL,
+                                  check=False, **options)
+        except OSError as e:
+            raise cc.CannotRun(msg("no_tool", tool=f"{launch.command[0]}: {e}"))
 
 
 def agent(start: Start, text: str, out: Path) -> tuple[dict | None, str | None]:
-    """The agent in its container; its output, the result of claude, goes into `out`. Returns the result and the
-    reason of a failure, or None."""
-    command = container(start, ["-p", text, *CLAUDE_ARGS], start.tokens)
+    """The agent in the isolation of the contract; its output, the result of claude, goes into `out`. Returns the
+    result and the reason of a failure, or None."""
     with out.open("w") as handle:
-        try:
-            code = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=handle, check=False).returncode
-        except OSError as e:
-            raise cc.CannotRun(msg("no_tool", tool=f"{DOCKER}: {e}"))
+        code = step_run(start, ["-p", text, *CLAUDE_ARGS], start.tokens, stdout=handle).returncode
     result = cr.agent_result(out)
     if code != 0:
         return result, msg("agent_failed", code=code)
@@ -621,11 +661,11 @@ def agent(start: Start, text: str, out: Path) -> tuple[dict | None, str | None]:
 
 
 def checks(start: Start) -> None:
-    """Each check command in a fresh container with no token of Claude: the agent changed the code that it runs."""
+    """Each check command in a fresh step of the isolation with no token of Claude: the agent changed the code that it
+    runs."""
     for command in start.checks:
         say(f"check: {command}")
-        result = subprocess.run(container(start, [CHECK_ARG, command], []), stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, check=False)
+        result = step_run(start, [CHECK_ARG, command], [], capture_output=True, text=True)
         sys.stdout.write(result.stdout + result.stderr)
         if result.returncode != 0:
             raise Ended(FAILED_CHECK, msg("check_failed", code=result.returncode, command=command))
@@ -722,6 +762,7 @@ class Record:
             "commit": self.commit,
             "url": self.url,
             "started": self.began.isoformat(timespec="seconds"),
+            **isolation_fields(self.start),
             **(self.private or {}),
         }
         folder = self.start.folder / RECORDS_DIR
@@ -733,6 +774,13 @@ class Record:
 
 
 PRIVATE_BEFORE, PRIVATE_AFTER = "private_hits_before", "private_hits_after"
+# The isolation of a record: the kind, and the version of the sandbox runtime, null for a container tool.
+RECORD_ISOLATION, RECORD_VERSION = "isolation", "isolation_version"
+
+
+def isolation_fields(start: Start) -> dict:
+    isolation = getattr(start, "isolation", None)
+    return {RECORD_ISOLATION: isolation.kind if isolation else None, RECORD_VERSION: getattr(start, "version", None)}
 
 
 def private_of(start: Start, base: str, filled: dict[str, str]) -> list[str] | None:
@@ -835,7 +883,6 @@ def steps(start: Start, record: Record, work: Path) -> str:
 
 
 def run(contract: Path, root: Path, number: int) -> int:
-    tools()
     start = check_start(contract, root, number)
     record = Record(start)
     work = Path(tempfile.mkdtemp())
@@ -942,34 +989,60 @@ def review_folder(start: Start, folder: Path, issue: dict, skill: Path, base: st
     return found
 
 
-def review_brief(start: Start, base: str, head: str, found: dict[str, bool]) -> str:
-    earlier = " ".join([EARLIER_TEXT, SINCE_TEXT] if found["since"] else [EARLIER_TEXT]) if found["earlier"] else NO_EARLIER
+def placed(text: str, start: Start, folder: Path | None, template: bool = False) -> str:
+    """A text of the reviewer with the real places of the clone and of the review folder in the place of /workspace
+    and /review, the mounts of a container, for the kind sandbox-runtime; the text as it is for the kind container.
+    With `template`, a brace of a place is doubled, so `format` keeps it."""
+    if folder is None or start.isolation is None or start.isolation.kind != ccont.KIND_SANDBOX:
+        return text
+    found = {ccont.WORKSPACE: str(start.root.resolve()), REVIEW_MOUNT: str(Path(folder).resolve())}
+    if template:
+        found = {key: value.replace("{", "{{").replace("}", "}}") for key, value in found.items()}
+    words = re.compile("(" + "|".join(re.escape(word) for word in found) + r")(?![\w-])")
+    return words.sub(lambda m: found[m.group(1)], text)
+
+
+def review_brief(start: Start, base: str, head: str, found: dict[str, bool], folder: Path | None = None) -> str:
+    texts = {name: placed(text, start, folder) for name, text in
+             (("earlier", EARLIER_TEXT), ("since", SINCE_TEXT), ("answers", ANSWERS_TEXT))}
+    earlier = (" ".join([texts["earlier"], texts["since"]] if found["since"] else [texts["earlier"]])
+               if found["earlier"] else NO_EARLIER)
     if found.get("answers"):
-        earlier = f"{earlier} {ANSWERS_TEXT}"
-    return REVIEW_BRIEF.format(number=start.number, depth=REVIEW_DEPTH, base=base, head=head, earlier=earlier,
-                               headings=headings_text(start.headings))
+        earlier = f"{earlier} {texts['answers']}"
+    return placed(REVIEW_BRIEF, start, folder, template=True).format(
+        number=start.number, depth=REVIEW_DEPTH, base=base, head=head, earlier=earlier,
+        headings=headings_text(start.headings))
 
 
-def second_brief(start: Start, head: str) -> str:
-    return SECOND_BRIEF.format(number=start.number, depth=REVIEW_DEPTH, head=head, headings=headings_text(start.headings))
+def second_brief(start: Start, head: str, folder: Path | None = None) -> str:
+    return placed(SECOND_BRIEF, start, folder, template=True).format(
+        number=start.number, depth=REVIEW_DEPTH, head=head, headings=headings_text(start.headings))
+
+
+def reviewer_args(start: Start, folder: Path, text: str, model: str, turns: int) -> list[str]:
+    """The arguments of claude for the reviewer: the brief, the model, the limit of turns, and the closed list of tools
+    of the workflow, on the places of the clone and of the review folder in the isolation of the contract."""
+    return ["-p", text, *REVIEW_ARGS, "--model", model, "--max-turns", str(turns), *REVIEW_PERMISSION,
+            "--allowedTools", placed(REVIEW_TOOLS, start, folder), "--disallowedTools",
+            placed(REVIEW_DENIED, start, folder)]
+
+
+def review_container(start: Start, folder: Path, args: list[str]) -> list[str]:
+    """The command of `charter-container run` with the clone read only at /workspace and the review folder read only
+    at /review."""
+    return labelled(ccont.run_command(start.isolation.tool, start.image, start.root, start.hosts, start.tokens, args,
+                                      tty=False, clone_read_only=True, mounts=((folder, REVIEW_MOUNT),)))
 
 
 def reviewer_command(start: Start, folder: Path, text: str, model: str, turns: int) -> list[str]:
-    """The command of `charter-container run` with the clone read only at /workspace and the review folder read only
-    at /review, and the closed list of tools of the workflow."""
-    args = ["-p", text, *REVIEW_ARGS, "--model", model, "--max-turns", str(turns), *REVIEW_PERMISSION,
-            "--allowedTools", REVIEW_TOOLS, "--disallowedTools", REVIEW_DENIED]
-    return labelled(ccont.run_command(DOCKER, start.image, start.root, start.hosts, start.tokens, args, tty=False,
-                                      clone_read_only=True, mounts=((folder, REVIEW_MOUNT),)))
+    """The command of the reviewer in a container of the kind container."""
+    return review_container(start, folder, reviewer_args(start, folder, text, model, turns))
 
 
-def reviewer(command: list[str], out: Path) -> None:
-    """One reviewer in a fresh container; its output, the result of claude, goes into `out`."""
+def reviewer(start: Start, folder: Path, args: list[str], out: Path) -> None:
+    """One reviewer in a fresh step of the isolation; its output, the result of claude, goes into `out`."""
     with out.open("w") as handle:
-        try:
-            code = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=handle, check=False).returncode
-        except OSError as e:
-            raise cc.CannotRun(msg("no_tool", tool=f"{DOCKER}: {e}"))
+        code = step_run(start, args, start.tokens, review=folder, stdout=handle).returncode
     if code != 0:
         review_say(msg("reviewer_code", code=code))
 
@@ -1002,16 +1075,18 @@ def reviewed(start: Start, folder: Path, work: Path, base: str, head: str, found
     model = cg.model_of(start.values, ROLE_CODE_REVIEWER)
     turns = rv.turns(rv.changed_code(work / "changed"))
     review_say(f"the reviewer reads the change at {head}, {len(changed)} changed paths")
-    reviewer(reviewer_command(start, folder, review_brief(start, base, head, found), model, turns), work / FIRST_RESULT)
+    reviewer(start, folder, reviewer_args(start, folder, review_brief(start, base, head, found, folder), model, turns),
+             work / FIRST_RESULT)
     first = complete(work / FIRST_RESULT, work / "first.md", changed, head)
-    lines = rv.second_lines(first, changed, folder / DIFF_DIR, base, f"{REVIEW_MOUNT}/{DIFF_DIR}")
+    lines = rv.second_lines(first, changed, folder / DIFF_DIR, base, placed(f"{REVIEW_MOUNT}/{DIFF_DIR}", start, folder))
     if not lines:
         review_say(rv.msg("no_second"))
         return first
     review_say(rv.msg("second_starts", count=len(lines)))
     shutil.copyfile(work / "first.md", folder / FIRST_REPORT)
     (folder / NOT_READ_FILE).write_text("".join(f"{line}\n" for line in lines))
-    reviewer(reviewer_command(start, folder, second_brief(start, head), model, turns), work / SECOND_RESULT)
+    reviewer(start, folder, reviewer_args(start, folder, second_brief(start, head, folder), model, turns),
+             work / SECOND_RESULT)
     written, message = rv.round_report(work / FIRST_RESULT, work / SECOND_RESULT, work / "round.json")
     review_say(message)
     if not written:
@@ -1053,6 +1128,7 @@ class ReviewRecord(Record):
             "cost_usd": self.number(cr.AGENT_COST),
             "report": str(self.report) if self.report else None,
             "started": self.began.isoformat(timespec="seconds"),
+            **isolation_fields(self.start),
         }
         folder = self.start.folder / RECORDS_DIR
         folder.mkdir(parents=True, exist_ok=True)
@@ -1106,7 +1182,6 @@ def go_back(root: Path, original: str | None) -> None:
 
 def review(contract: Path, root: Path, number: int, skill: Path | None) -> int:
     """The review of the change request of a local run. Returns the exit code; a refusal raises Refused."""
-    tools()
     start = check_start(contract, root, number, review=True)
     skill = check_skill(skill)
     pr = change_request(start)
@@ -1427,7 +1502,6 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
 def answer(contract: Path, root: Path, number: int, skill: Path | None) -> int:
     """The answers of a local run up to the limit of rounds of the contract. Returns the exit code; a refusal raises
     Refused."""
-    tools()
     start = check_start(contract, root, number, review=True)
     skill = check_skill(skill)
     pr = change_request(start)
@@ -1524,8 +1598,7 @@ def check_results(start: Start) -> tuple[dict[str, str], str]:
     results: dict[str, str] = {}
     lines: list[str] = []
     for command in start.checks:
-        result = subprocess.run(container(start, [CHECK_ARG, command], []), stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, check=False)
+        result = step_run(start, [CHECK_ARG, command], [], capture_output=True, text=True)
         results[command] = cg.CHECK_PASS if result.returncode == 0 else CHECK_FAIL
         lines.append(msg("verdict_step", text=f"check: {command}: {results[command]}"))
         if result.returncode != 0:
@@ -1704,7 +1777,6 @@ def verdict(contract: Path, root: Path, number: int) -> int:
     host on facts from the local state, the evidence record in `evidence/` of the folder of the person, and the merge
     under the login of the person when the record says that the verdict merges. Returns the exit code; a refusal
     raises Refused."""
-    tools()
     start = check_start(contract, root, number, review=True, token=False)
     pr = change_request(start)
     head = str(pr["headRefOid"])
@@ -1796,8 +1868,8 @@ MSG.update({
     "stopped_before_pr": "the run was stopped before its change request",
     "exit_code": "exit code {code}",
     "stop_written": "stop: written: {path}",
-    "stop_killed": "stop: docker kill: {ids}",
-    "stop_none": "stop: no container of a list is running",
+    "stop_killed": "stop: {tool} kill: {ids}",
+    "stop_none": "stop: no container of a list is running; the program of the list ends the process group of its step",
 })
 
 
@@ -1861,15 +1933,21 @@ def alive(pid: object) -> bool:
     return True
 
 
-def kill_containers(label: object) -> list[str]:
-    """`docker kill` of each running container with the label of the list. Returns their ids."""
-    if not isinstance(label, str) or not label or shutil.which(DOCKER) is None:
+def stop_tool(isolation: ccont.Isolation | None) -> str | None:
+    """The container tool that ends the containers of a list: the tool of the kind `container`. None for the kind
+    `sandbox-runtime`, which has no container: the end of the process group of the step ends `srt` and its agent."""
+    return isolation.tool if isolation is not None and isolation.kind == ccont.KIND_CONTAINER else None
+
+
+def kill_containers(label: object, tool: str | None) -> list[str]:
+    """`<tool> kill` of each running container with the label of the list. Returns their ids."""
+    if not isinstance(label, str) or not label or tool is None or shutil.which(tool) is None:
         return []
-    found = subprocess.run([DOCKER, "ps", "--quiet", "--filter", f"label={QUEUE_LABEL}={label}"], capture_output=True,
+    found = subprocess.run([tool, "ps", "--quiet", "--filter", f"label={QUEUE_LABEL}={label}"], capture_output=True,
                            text=True, check=False, stdin=subprocess.DEVNULL)
     ids = found.stdout.split() if found.returncode == 0 else []
     if ids:
-        subprocess.run([DOCKER, "kill", *ids], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+        subprocess.run([tool, "kill", *ids], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
     return ids
 
 
@@ -1882,6 +1960,7 @@ class Queue:
         self.states = {number: {"state": NOT_STARTED, "reason": None} for number in self.numbers}
         self.pid: int | None = None
         self.label: str | None = None
+        self.tool: str | None = None      # the container tool of the contract, None for the sandbox runtime
 
     @classmethod
     def open(cls, folder: Path, numbers: list[int]) -> "Queue":
@@ -1941,9 +2020,9 @@ def echo(stream, lines: list[str]) -> None:
 
 
 def end_step(queue: Queue, process: subprocess.Popen, step: str, number: int) -> None:
-    """The end of the agent that works: `docker kill` of the containers of the list, then the end of the process group
-    of the step."""
-    ids = kill_containers(queue.label)
+    """The end of the agent that works: the kill of the containers of the list by the container tool of the contract,
+    then the end of the process group of the step, with `srt` and its agent for the sandbox runtime."""
+    ids = kill_containers(queue.label, queue.tool)
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(process.pid, sig)
@@ -2068,10 +2147,12 @@ def interrupted(signum: int, frame: object) -> None:
 def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None) -> int:
     """The list of issues: its state in `queue.json`, each issue through its steps, and the summary. Returns the exit
     code; a refusal of the list raises Refused."""
-    tools()
     if not contract.is_file():
         raise Refused(msg("queue_no_contract", path=contract))
+    isolation = isolation_of(contract)
+    tools(isolation)
     queue = Queue.open(contract.resolve().parent, numbers)
+    queue.tool = stop_tool(isolation)
     queue.pid = os.getpid()
     queue.write()
     previous = None
@@ -2092,8 +2173,8 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None)
 
 
 def stop_list(contract: Path) -> int:
-    """The stop: the file `queue.stop` in the folder of the person, and `docker kill` of the containers of the label
-    of the list."""
+    """The stop: the file `queue.stop` in the folder of the person, and the kill of the containers of the label of the
+    list by the container tool of the contract. A contract whose isolation is refused still gets the stop file."""
     if not contract.is_file():
         raise Refused(msg("queue_no_contract", path=contract))
     folder = contract.resolve().parent
@@ -2104,8 +2185,12 @@ def stop_list(contract: Path) -> int:
         data = read_state(folder / QUEUE_FILE) or {}
     except Refused:
         data = {}
-    ids = kill_containers(data.get("label"))
-    print(msg("stop_killed", ids=" ".join(ids)) if ids else msg("stop_none"))
+    try:
+        tool = stop_tool(ccont.isolation_of(contract))
+    except ccont.Refused:
+        tool = None
+    ids = kill_containers(data.get("label"), tool)
+    print(msg("stop_killed", tool=tool, ids=" ".join(ids)) if ids else msg("stop_none"))
     return cc.PASS
 
 
