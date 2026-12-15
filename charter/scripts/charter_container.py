@@ -5,6 +5,7 @@ hosts of `isolation.hosts`. Python 3.11 or later, standard library only.
 
   charter-container --contract FILE --root CLONE build [--toolchain FILE] [--print]
   charter-container --contract FILE --root CLONE run [--print] [-- ARGS...]
+  charter-container --contract FILE --root CLONE checks [--print]
 
 The kind `container`: a container tool, `isolation.tool`, `docker` without a value; `docker` and `container` (the
 container tool of Apple) are the tested values. `build` writes the recipe of the image into the folder of the person,
@@ -29,6 +30,15 @@ of the clone, into the shared temporary folder of the runtime, or into the setti
 group of its own: at the end of the step, also when it fails or a signal ends the program, each process of that group
 that still runs ends, and the folder of the step goes. It refuses to start as the user root.
 
+`checks` runs only the commands of `checks.quality` of the contract of the person, read as `charter-local` reads it
+(the effective contract), in the order of the contract, each in a fresh step of the isolation of the contract, the
+step of a check of a local run (`check_step`): no agent, no token of Claude, no host for the sandbox runtime, `.git`
+closed for writes. It calls no `gh` and no git command, and runs on the work tree of the clone as it is: no commit, no
+change of a branch, no reset. Before each command one line `check: <command>`, then its output, then the line
+`check: <command>: pass` or `check: <command>: fail (exit code N)`. Each command runs; the exit code is that of the
+first command that fails, else 0. A contract with no command in `checks.quality` is refused. A person proves a tool
+folder and each new check line with it, also with a copy of the contract outside the clone.
+
 The token of Claude comes from the environment of the person, by its name only: ANTHROPIC_API_KEY or
 CLAUDE_CODE_OAUTH_TOKEN. No token of the code host goes in.
 
@@ -39,8 +49,8 @@ It refuses, and starts nothing: a contract with no [person]; a contract that sti
 isolation.kind that is not one of the two (no kind is sandbox-runtime); an isolation.tool that is not one word, or one
 with the kind sandbox-runtime, also when the kind comes from the default; an isolation.read with the kind container,
 or a path of it that is not absolute; no or an empty isolation.hosts, or a host that is not a bare name; a folder of
-the person that is the clone or inside it; a root that is no folder; a toolchain file with a marker line; and a run
-with no token of Claude.
+the person that is the clone or inside it; a root that is no folder; a toolchain file with a marker line; a run
+with no token of Claude; and `checks` with no command in checks.quality.
 
 Exit codes: 0 done, 1 refused, 2 the command could not run; else the exit code of the tool.
 """
@@ -94,7 +104,8 @@ HOSTS_VARIABLE = "CHARTER_HOSTS"
 CAPABILITIES = ("NET_ADMIN", "NET_RAW")
 # The token of Claude, from the environment of the person, passed by its name only.
 CLAUDE_TOKENS = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
-CMD_BUILD, CMD_RUN = "build", "run"
+CMD_BUILD, CMD_RUN, CMD_CHECKS = "build", "run", "checks"
+FIELD_CHECKS = "checks.quality"
 ARGS_SEPARATOR = "--"
 # The second form of a step, a check command of the repo: `--check COMMAND` runs the one command with sh -c in place
 # of claude. The entry script of the image reads the same word.
@@ -169,6 +180,11 @@ MSG = {
     "built": "refused: no image {image} of the tool {tool} was built from this recipe of Charter: run "
              "charter-container build",
     "no_image": "the kind sandbox-runtime has no image: nothing to build",
+    "bad_contract": "refused: the contract does not pass its checks: {errors}",
+    "no_checks": "refused: {path} has no command in {field}: nothing to check",
+    "check": "check: {command}",
+    "check_pass": "check: {command}: pass",
+    "check_fail": "check: {command}: fail (exit code {code})",
     "settings": "settings: {path}",
     "environment": "environment: {names}",
     "template": cs.MSG["template"],
@@ -560,6 +576,22 @@ def sandbox(isolation: Isolation, root: Path, folder: Path, args: list[str], tok
             step.parent.rmdir()          # `steps/` goes when no other step is in it
 
 
+@contextlib.contextmanager
+def check_step(isolation: Isolation, root: Path, folder: Path, command: str,
+               create: bool = True) -> typing.Iterator[Launch]:
+    """The step of one check command, the one function of `charter-local` and of `checks`: no token of Claude, and the
+    `.git` folder of the clone closed for writes. The kind `container`: a fresh container of the image of the repo,
+    `--check COMMAND`. The kind `sandbox-runtime`: `srt` with a folder of a step of its own, no host, and `sh -c COMMAND`
+    in the clone; with no `create`, for --print, no folder is made."""
+    args = [CHECK_ARG, command]
+    if isolation.kind == KIND_CONTAINER:
+        yield Launch(run_command(isolation.tool, image_of(isolation.repo), root, list(isolation.hosts), [], args,
+                                 tty=False, git_read_only=True))
+        return
+    with sandbox(isolation, root, folder, args, [], create=create) as launch:
+        yield launch
+
+
 def emit_command(command: list[str], out) -> None:
     print("\n".join(command), file=out)
 
@@ -625,6 +657,50 @@ def run(args: argparse.Namespace, claude_args: list[str], out) -> int:
     return execute(Launch(command), tool)
 
 
+def check_commands(contract: Path) -> list[str]:
+    """The commands of `checks.quality` of the effective contract, as `charter-local` reads it at its start, or a
+    refusal: a contract that fails its checks, or one with no command."""
+    effective = cc.effective_contract(contract, cc.DEFAULT_SCHEMA, None, cc.DEFAULT_CACHE_DIR)
+    if effective.failures:
+        raise Refused(msg("bad_contract", errors="; ".join(effective.failures)))
+    commands = [str(c) for c in effective.values.get(FIELD_CHECKS, []) or []]
+    if not commands:
+        raise Refused(msg("no_checks", path=contract, field=FIELD_CHECKS))
+    return commands
+
+
+def checks(args: argparse.Namespace, out) -> int:
+    """Each command of `checks.quality` in a fresh step of the isolation of a check, one after the other; a failed
+    command does not stop the others. No token, no code host, no git command: the clone stays as it is, but for the
+    files that a command writes. The exit code of the first failed command, else 0."""
+    isolation = isolation_of(args.contract)
+    commands = check_commands(args.contract)
+    folder = args.contract.resolve().parent
+    check_folders(folder, args.root)
+    check_user(isolation)
+    tool = isolation.tool if args.print else tool_of(isolation)
+    if not args.print:
+        check_built(folder, isolation)
+    first = cc.PASS
+    for command in commands:
+        print(msg("check", command=command), file=out, flush=True)
+        with check_step(isolation, args.root, folder, command, create=not args.print) as launch:
+            if args.print:
+                emit_launch(launch, out)
+                continue
+            try:
+                result = run_launch(launch, capture_output=True, text=True)
+            except OSError as e:
+                raise cc.CannotRun(msg("no_docker", tool=f"{tool}: {e}"))
+        out.write((result.stdout or "") + (result.stderr or ""))
+        if result.returncode == 0:
+            print(msg("check_pass", command=command), file=out, flush=True)
+        else:
+            print(msg("check_fail", command=command, code=result.returncode), file=out, flush=True)
+            first = first or result.returncode
+    return first
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     claude_args: list[str] = []
@@ -645,15 +721,21 @@ def main(argv: list[str] | None = None) -> int:
     run_parser = sub.add_parser(CMD_RUN, help="start one agent in the isolation of the contract; the arguments after "
                                               "-- go to claude")
     run_parser.add_argument("--print", action="store_true", help="print the command and run nothing")
+    checks_parser = sub.add_parser(CMD_CHECKS, help="run only the commands of checks.quality, each in a fresh step of "
+                                                    "the isolation of a check: no agent, no token, no code host, and "
+                                                    "no change of a branch")
+    checks_parser.add_argument("--print", action="store_true", help="print the step of each command and run nothing")
     args = parser.parse_args(argv)
-    if args.command == CMD_BUILD and claude_args:
-        parser.error("build takes no arguments after --")
+    if args.command in (CMD_BUILD, CMD_CHECKS) and claude_args:
+        parser.error(f"{args.command} takes no arguments after --")
     previous = None
     if threading.current_thread() is threading.main_thread():
         previous = signal.signal(signal.SIGTERM, interrupted)
     try:
         if args.command == CMD_BUILD:
             return build(args, sys.stdout)
+        if args.command == CMD_CHECKS:
+            return checks(args, sys.stdout)
         return run(args, claude_args, sys.stdout)
     except KeyboardInterrupt:
         return INTERRUPTED
