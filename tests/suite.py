@@ -8,6 +8,7 @@ Python 3.11 or later, standard library only. The form `--one FILE` is the child 
 """
 
 import argparse
+import collections.abc
 import concurrent.futures
 import json
 import os
@@ -16,7 +17,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import typing
 import unittest
 from pathlib import Path
 
@@ -55,10 +55,10 @@ def environment(module: str, base: Path | None = None) -> tuple[dict[str, str], 
     return {**os.environ, "TMPDIR": str(tmpdir), **git_settings(os.environ)}, made
 
 
-def git_settings(env: typing.Mapping[str, str]) -> dict[str, str]:
+def git_settings(env: collections.abc.Mapping[str, str]) -> dict[str, str]:
     """The variables that give git the settings of `GIT_SETTINGS`, after the settings that the environment holds."""
     try:
-        first = int(env.get("GIT_CONFIG_COUNT", "0"))
+        first = max(0, int(env.get("GIT_CONFIG_COUNT", "0")))
     except ValueError:
         first = 0
     found = {"GIT_CONFIG_COUNT": str(first + len(GIT_SETTINGS))}

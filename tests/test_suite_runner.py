@@ -225,6 +225,8 @@ class Git(Folder):
             "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0"})
         self.assertEqual(suite.git_settings({"GIT_CONFIG_COUNT": "3"})["GIT_CONFIG_COUNT"], "5")
         self.assertIn("GIT_CONFIG_KEY_4", suite.git_settings({"GIT_CONFIG_COUNT": "3"}))
+        for no_count in ("-1", "many"):
+            self.assertEqual(suite.git_settings({"GIT_CONFIG_COUNT": no_count})["GIT_CONFIG_COUNT"], "2", no_count)
         env, made = suite.environment("test_any")
         try:
             self.assertEqual(env["GIT_CONFIG_KEY_" + str(int(env["GIT_CONFIG_COUNT"]) - 1)], "gc.auto")
