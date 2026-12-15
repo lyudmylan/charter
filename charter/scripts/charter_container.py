@@ -493,13 +493,20 @@ def run_streamed(launch: Launch, out) -> subprocess.CompletedProcess:
     process = subprocess.Popen(launch.command, env=launch.env, cwd=launch.cwd, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=launch.group)
     lines: list[str] = []
+    shown = [True]
 
     def read() -> None:
+        # A failed write, such as a closed standard output, stops the showing, not the reading: the pipe stays
+        # drained to its end, so the step cannot block on a full pipe.
         for raw in iter(process.stdout.readline, b""):
             line = raw.decode(errors="replace")
             lines.append(line)
-            out.write(line)
-            out.flush()
+            if shown[0]:
+                try:
+                    out.write(line)
+                    out.flush()
+                except (OSError, ValueError):
+                    shown[0] = False
         process.stdout.close()
 
     reader = threading.Thread(target=read, daemon=True)

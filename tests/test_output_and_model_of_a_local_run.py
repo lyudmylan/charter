@@ -249,6 +249,21 @@ class Checks(SandboxRun):
         self.assertEqual(out.parts, ["a\n", "b\n", "c"])
         self.assertTrue(out.flushed)
 
+    def test_a_failed_write_keeps_the_stream_drained(self):
+        """work-item-273, check 2: a closed output of the program stops the showing of the lines, not the reading of
+        the stream, so a step that writes more than a pipe holds still ends, with its whole output."""
+        class Closed:
+            def write(self, text: str) -> None:
+                raise BrokenPipeError
+
+            def flush(self) -> None:
+                pass
+
+        command = "i=0; while [ $i -lt 20000 ]; do echo line-$i; i=$((i+1)); done; exit 4"
+        result = ccont.run_streamed(ccont.Launch(["sh", "-c", command]), Closed())
+        self.assertEqual(result.returncode, 4)
+        self.assertEqual(len(result.stdout.splitlines()), 20000)
+
 
 class _Collect:
     def __init__(self):
