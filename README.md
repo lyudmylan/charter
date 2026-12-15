@@ -4,10 +4,30 @@
 [![verdict](https://github.com/lyudmylan/charter/actions/workflows/verdict.yml/badge.svg)](https://github.com/lyudmylan/charter/actions/workflows/verdict.yml)
 
 Engineering discipline framework for human-agent teams: the AI-native software development
-lifecycle, through the eyes of the engineering leader. This version is built for Claude Code.
+lifecycle, including the software factory, through the eyes of the engineering leader. This
+version is built for Claude Code.
 
 Charter is a written contract and the checks that enforce it. The organization owns the gates,
 the team owns the skills, and a person stays in control without approving every step.
+
+## The factory
+
+The factory takes a ready issue to a merged change request, with an agent that does the work and checks and
+reviewers that are not its author. A person starts it and decides at its limits.
+
+- **A run on the code host.** The workflow `run` runs an agent on a ready issue, with no person present, and
+  opens a change request. See [The run](docs/contract.md#the-run).
+- **The local run of a person.** `charter-local` runs the same steps on the computer of a person, for a repo
+  that Charter does not control. See [The local run](docs/contract.md#the-local-run).
+- **The isolation of a run.** On a computer of a person, each step of a local run runs in the sandbox runtime or
+  in a container, with no file of Charter. See [The isolation](docs/contract.md#the-isolation-of-a-local-run).
+- **Two reviewers.** The intent reviewer answers a closed list of questions for each intent and plan; the
+  reviewer of the code reviews the change against its intent and its plan. See
+  [The intent reviewer](docs/contract.md#the-intent-reviewer) and
+  [The reviewer of the code](docs/contract.md#the-reviewer-of-the-code).
+- **The verdict that merges by tier.** The approver of the risk tier merges: a person, or the verdict when the
+  approver of the tier is `agent` and each condition holds. See
+  [The merge by the verdict](docs/contract.md#the-merge-by-the-verdict).
 
 ## Documents
 

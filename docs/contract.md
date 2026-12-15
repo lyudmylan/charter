@@ -979,7 +979,10 @@ tag is that title in the form of a tag, and its commit is the commit of the test
 mark gets the record and the commit of today, and keeps its name and its tag, which a person can have
 changed. The first line of the text, the mark, must stay: a draft with no mark is no draft of the milestone,
 and the next record makes a new one. A release with the mark that is published is not changed. A person publishes the draft, and that
-makes the tag: before it, the person gives the draft the name and the tag of the version. The factory makes
+makes the tag: before it, the person gives the draft the name and the tag of the version, and reads the About text
+and the topics of the repo against the release notes, and changes them when they are stale. They are settings of the
+code host, not files, so a person changes them, with the word of the leader on the About text; the first sentence of
+`README.md` and of `docs/product.md` is the About text. The factory makes
 no tag, and it publishes nothing. A milestone with an open work item gets no record, and so does a milestone
 whose description holds no block of the scope: the workflow never started it. After a failed test, a
 correction closes a new issue of the milestone, the workflow runs again, and the draft gets the new record.
@@ -1280,6 +1283,22 @@ line: the reviewer reads that list in each round, and a reviewer that did not fi
 line `Test change:`, so the merge went to a person. The test paths are `checks.test_paths`
 of the repo contract at the base, or the default list: this run has no access to the organization source, so a
 value that only the organization source sets is not read here.
+
+The list `index.md` holds one more line, after the lines of the diff files and before the empty line and the lines of
+the test changes, when a changed file outside `intents/` and `plans/` is under a code path, `documents.code_paths` of
+the repo contract at the base, read as the test paths, and the repo holds `README.md` in its root at HEAD (version
+0.5.2):
+
+```
+A file under a code path changed: read README.md, and report a finding of a stale document when the change adds, removes, or renames a thing that it names, or adds a part of the factory that it lacks.
+```
+
+With no such file, no such field at the base, or no `README.md`, the line is absent and the list is as before. The
+function `readme_line` of `charter_review.py` decides it, and the review of a local run gets the list from the same
+command. The reviewer then reads `README.md`: a change that adds, removes, or renames a thing that it names (a
+command, a file, a path, a part), or adds a part of the factory that it lacks, is a finding of a stale document, with
+the severity `medium`. The gate of the documents asks for a change of `docs/product.md`; nothing asks for a change of
+the README with each change, so the reviewer reads it when a code path changed.
 
 The reviewer of the code gives two judgments, and the file `judgments.md` of the skill `change-review` holds
 their rules. For each test file of the list, the report holds one line before the line `Files not read:`,
@@ -1709,7 +1728,8 @@ one line that names the image, the tool, and `charter-container build`, and call
 file. The kind `sandbox-runtime` has no image and no such file. A person who built the image with the version 0.4.0
 builds it again: that image has an entry script that gets the limit from an option. A change of a comment of a
 file of the recipe changes the hash too, so the version 0.5.1 changes no file of the recipe, and a person with an
-image of the version 0.5.0 builds nothing again.
+image of the version 0.5.0 builds nothing again. No file of the recipe changes in the version after it either, so an
+image of the version 0.5.0 or 0.5.1 stays as it is (version 0.5.2).
 
 The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
 later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version

@@ -82,7 +82,12 @@ Commands:
                                        change and that loses a line, has a new name, or is removed. The test paths come from
                                        the repo contract at REF, or from the default list. The list `index.md`
                                        holds the same lines after an empty line, so the reviewer that reads it
-                                       finds the test files to judge.
+                                       finds the test files to judge. When a changed file is under a code path,
+                                       `documents.code_paths` of the repo contract at REF, and the repo holds
+                                       `README.md` at HEAD, `index.md` holds one more line after the lines of the
+                                       diff files: read README.md, and report a finding of a stale document when
+                                       the change adds, removes, or renames a thing that it names, or adds a part
+                                       of the factory that it lacks.
 
 FILE of --changed holds the changed paths with a NUL character between them, as `git diff --name-only -z`
 writes them.
@@ -166,6 +171,11 @@ TEST_CHANGES, CONTRACT_FILE = "test-changes.md", "charter.toml"
 TEST_CHANGE_DELETED = "- {path}: {count} deleted lines"
 TEST_CHANGE_RENAMED = "- {path}: renamed from {previous}, {count} deleted lines"
 TEST_CHANGE_REMOVED = "- {path}: removed, {count} deleted lines"
+# The line of the README in the list of the diff files: a change of a file under a code path of the contract at the
+# base, in a repo with a README at HEAD. The reviewer of the code then reads the README for a stale name.
+README_FILE = "README.md"
+README_LINE = ("A file under a code path changed: read README.md, and report a finding of a stale document when the change "
+               "adds, removes, or renames a thing that it names, or adds a part of the factory that it lacks.")
 NUMSTAT_PARTS = 3      # the added lines, the deleted lines, and the path; an empty path comes before the two paths of a rename
 
 MSG = {
@@ -592,19 +602,45 @@ def changed_code_against(base: str, root: Path) -> list[str]:
     return sorted(path for path in cg.changed_paths(names + cg.NUL)[0] if cg.is_code(path))
 
 
-def test_patterns(base: str, root: Path) -> list[str]:
-    """The test paths of the repo contract at the base, or the default list when the base holds no contract, no
-    contract that can be read, or no such field. The organization source is not read: this run has no access to it."""
+def base_contract(base: str, root: Path) -> dict:
+    """The repo contract at the base, or an empty table when the base holds no contract or none that can be read. The
+    organization source is not read: this run has no access to it."""
     try:
         done = subprocess.run(["git", "--literal-pathspecs", "show", f"{base}:{CONTRACT_FILE}"], cwd=root, capture_output=True)
-        data = tomllib.loads(done.stdout.decode()) if done.returncode == 0 else {}
+        return tomllib.loads(done.stdout.decode()) if done.returncode == 0 else {}
     except (OSError, ValueError):
-        data = {}
-    table, _, field = cg.FIELD_TEST_PATHS.partition(".")
+        return {}
+
+
+def path_list(data: dict, name: str) -> list[str] | None:
+    """The list of paths of the field `<table>.<field>` of the contract, or None when it has no such list."""
+    table, _, field = name.partition(".")
     value = data.get(table, {}).get(field) if isinstance(data.get(table), dict) else None
     if isinstance(value, list) and all(isinstance(pattern, str) for pattern in value):
         return value
-    return cg.DEFAULT_TEST_PATHS
+    return None
+
+
+def test_patterns(base: str, root: Path) -> list[str]:
+    """The test paths of the repo contract at the base, or the default list when the base holds no contract, no
+    contract that can be read, or no such field."""
+    value = path_list(base_contract(base, root), cg.FIELD_TEST_PATHS)
+    return cg.DEFAULT_TEST_PATHS if value is None else value
+
+
+def readme_line(base: str, root: Path, paths: list[str]) -> str | None:
+    """The line of the README in the list of the diff files, or None: the one rule for the workflow and for the review
+    of a local run. The line stands when a changed path matches `documents.code_paths` of the repo contract at the base,
+    and the repo holds `README.md` in its root at HEAD."""
+    code_paths = path_list(base_contract(base, root), cg.FIELD_CODE_PATHS)
+    if not code_paths or not any(cc.matches(path, code_paths) for path in paths):
+        return None
+    try:
+        done = subprocess.run(["git", "--literal-pathspecs", "cat-file", "-e", f"HEAD:{README_FILE}"], cwd=root,
+                              capture_output=True)
+    except OSError:
+        return None
+    return README_LINE if done.returncode == 0 else None
 
 
 def test_changes(base: str, root: Path) -> list[str]:
@@ -664,6 +700,9 @@ def write_diffs(base: str, out: Path, root: Path) -> int:
             name = DIFF_NAME.format(number=number)
             (out / name).write_bytes(diff)
             lines.append(DIFF_LINE.format(name=name, path=path, count=diff.count(b"\n")))
+        readme = readme_line(base, root, paths)
+        if readme:
+            lines.append(readme)
         tests = test_changes(base, root)
         title = msg("test_changes" if tests else "test_changes_none", base=base)
         (out / DIFF_INDEX).write_text("\n".join([*lines, "", title, *tests]) + "\n", errors="surrogateescape")
