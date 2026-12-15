@@ -43,7 +43,8 @@ prints the steps that a person does by hand. `docs/contract.md` has the details.
 
 Before a push, two commands: `python3 charter/scripts/charter_gate.py quality --contract charter.toml` runs the
 quality checks that `charter.toml` lists, and `python3 charter/scripts/charter_check.py all charter.toml` runs
-the contract checks.
+the contract checks. The quality checks of this repo run the test suite with `python3 tests/suite.py`, which runs each
+test file in a process of its own, several at a time; its option `--jobs N` sets how many.
 
 The checker reads the organization source from a local cache. `docs/contract.md` says how to populate it.
 

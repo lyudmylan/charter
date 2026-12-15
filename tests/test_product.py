@@ -341,19 +341,19 @@ class Texts(unittest.TestCase):
 
 class OwnProduct(unittest.TestCase):
     def test_the_contract_of_this_repo_names_its_product_test(self):
-        """product-test, check 8: the script runs once from the root of the repo and names its steps."""
+        """product-test, check 8: the script runs once from the root of the repo and names its steps.
+        faster-test-suite, check 6: this test reads the text of the script and starts no run of it; the gate
+        `product` runs it."""
         script = ROOT / "tests" / "product.py"
         self.assertFalse(script.name.startswith("test_"), "the discovery of the unit tests must not run it")
         checks = tomllib.loads((ROOT / "charter.toml").read_text())["checks"]
         self.assertEqual(checks["product"], ["python3 tests/product.py"])
         self.assertNotIn("no_product_reason", checks)
-        result = subprocess.run([sys.executable, str(script.relative_to(ROOT))], cwd=ROOT,
-                                capture_output=True, text=True, check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = script.read_text()
         for step in ("setup", "contract checks", "quality gate", "boundary gate, a closed path", "verdict"):
-            self.assertIn(f"pass: {step}\n", result.stdout)
-        self.assertIn("charter/bin", script.read_text())
-        self.assertIn("tests/samples", script.read_text())
+            self.assertIn(f'step("{step}"', text)
+        self.assertIn("charter/bin", text)
+        self.assertIn("tests/samples", text)
 
 
 if __name__ == "__main__":
