@@ -34,7 +34,8 @@ that still runs ends, and the folder of the step goes. It refuses to start as th
 (the effective contract), in the order of the contract, each in a fresh step of the isolation of the contract, the
 step of a check of a local run (`check_step`): no agent, no token of Claude, no host for the sandbox runtime, `.git`
 closed for writes. It calls no `gh` and no git command, and runs on the work tree of the clone as it is: no commit, no
-change of a branch, no reset. Before each command one line `check: <command>`, then its output, then the line
+change of a branch, no reset. Before each command one line `check: <command>`, then its output, one stream with the
+error output joined into the standard output, each line printed when the command writes it, then the line
 `check: <command>: pass` or `check: <command>: fail (exit code N)`. Each command runs; the exit code is that of the
 first command that fails, else 0. A contract with no command in `checks.quality` is refused. A person proves a tool
 folder and each new check line with it, also with a copy of the contract outside the clone.
@@ -462,6 +463,15 @@ def run_launch(launch: Launch, stdin=subprocess.DEVNULL, stdout=None, stderr=Non
                for name, stream in (("out", process.stdout), ("err", process.stderr)) if stream is not None]
     for reader in readers:
         reader.start()
+    wait_step(launch, process)
+    for reader in readers:
+        reader.join()
+    return subprocess.CompletedProcess(launch.command, process.returncode, read.get("out"), read.get("err"))
+
+
+def wait_step(launch: Launch, process: subprocess.Popen) -> None:
+    """The end of a started step: its wait, and with `group` the end of each process of its group, also on an exception
+    such as the signal that ends the program. Without a group, an exception kills the one process."""
     try:
         process.wait()
     except BaseException:
@@ -472,9 +482,31 @@ def run_launch(launch: Launch, stdin=subprocess.DEVNULL, stdout=None, stderr=Non
     finally:
         if launch.group:
             end_group(process)
-    for reader in readers:
-        reader.join()
-    return subprocess.CompletedProcess(launch.command, process.returncode, read.get("out"), read.get("err"))
+
+
+def run_streamed(launch: Launch, out) -> subprocess.CompletedProcess:
+    """One step of a check run to its end, with its error output joined into its standard output: one stream, in the
+    order of the events. Each line goes to `out`, flushed, when the command writes it; a last line with no line break
+    too. The end is that of `run_launch`: with `group`, each process of the group ends before the reader stops, so a
+    process that the step left in the background cannot hold the stream open. Returns the exit code and the whole
+    output, in `stdout`. The one function of the check of `charter-local` and of `checks`."""
+    process = subprocess.Popen(launch.command, env=launch.env, cwd=launch.cwd, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=launch.group)
+    lines: list[str] = []
+
+    def read() -> None:
+        for raw in iter(process.stdout.readline, b""):
+            line = raw.decode(errors="replace")
+            lines.append(line)
+            out.write(line)
+            out.flush()
+        process.stdout.close()
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    wait_step(launch, process)
+    reader.join()
+    return subprocess.CompletedProcess(launch.command, process.returncode, "".join(lines), None)
 
 
 def interrupted(signum: int, frame: object) -> None:
@@ -689,10 +721,11 @@ def checks(args: argparse.Namespace, out) -> int:
                 emit_launch(launch, out)
                 continue
             try:
-                result = run_launch(launch, capture_output=True, text=True)
+                result = run_streamed(launch, out)
             except OSError as e:
                 raise cc.CannotRun(msg("no_docker", tool=f"{tool}: {e}"))
-        out.write((result.stdout or "") + (result.stderr or ""))
+        if result.stdout and not result.stdout.endswith("\n"):
+            out.write("\n")          # the line of the result starts on a line of its own
         if result.returncode == 0:
             print(msg("check_pass", command=command), file=out, flush=True)
         else:

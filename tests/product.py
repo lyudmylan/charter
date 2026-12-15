@@ -1050,11 +1050,68 @@ def local_run(work: Path) -> bool:
     records = sorted((folder / "records").glob("*.json"))
     record = subprocess.CompletedProcess([], 0 if len(records) == 1 else 1,
                                          records[0].read_text() if records else "", "")
-    if not step("a local run, the record", record, 0, '"outcome": "published"', '"cost_usd": 0.25', '"turns": 3'):
+    if not step("a local run, the record", record, 0, '"outcome": "published"', '"cost_usd": 0.25', '"turns": 3',
+                '"model": null'):
         return False
     status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
                             text=True)
-    return step("a local run, the clone has no change", status, 0, "## main", absent=("?", " M", "records"))
+    if not step("a local run, the clone has no change", status, 0, "## main", absent=("?", " M", "records")):
+        return False
+    return model_and_order_of_a_local_run(work)
+
+
+# The fake docker of the steps "a local run, the model" and "a local run, the order of a check": the one of the local
+# run, and a check that runs its command with sh -c in the folder of the mount, as the entry script of the image does.
+ORDER_DOCKER = LOCAL_DOCKER.replace(
+    'if any(a.endswith(",target=/review,readonly") for a in args):',
+    'if "--check" in args:\n    sys.exit(subprocess.run(["sh", "-c", args[args.index("--check") + 1]], cwd=source).returncode)\n'
+    'elif any(a.endswith(",target=/review,readonly") for a in args):', 1)
+# A check command that writes to both streams, one line each, in this order.
+ORDER_SCRIPT = "printf 'one\\n'; printf 'two\\n' >&2; printf 'three\\n'\n"
+
+
+def model_and_order_of_a_local_run(work: Path) -> bool:
+    """The steps "a local run, the model" and "a local run, the order of a check", on a second clone, origin, and folder
+    of a person: with `models.developer` in the contract of the person, the agent gets `--model` with that value and
+    the record names it; the lines of a check that writes to both streams stand in the order of the events."""
+    clone, folder, origin = work / "model-app", work / "model-person", work / "model-origin.git"
+    fake = work / "fake-order"
+    (clone / "src").mkdir(parents=True)
+    fake.mkdir()
+    (clone / APP).write_text(APP_TEXT)
+    for args in (["init", "-q", "-b", "main"], ["config", "user.name", "bob"],
+                 ["config", "user.email", "bob@example.invalid"], ["add", "."], ["commit", "-q", "-m", "one"],
+                 ["init", "-q", "--bare", str(origin)], ["remote", "add", "origin", str(origin)],
+                 ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
+    script = work / "order.sh"
+    script.write_text(ORDER_SCRIPT)
+    check = f"sh {script}"
+    if not step("a local run, the folder of the model", command("charter-person", "--folder", str(folder), "--target",
+                                                                str(clone), "--repo", "sample-app", "--person", "bob",
+                                                                "--quality", check, "--isolation", "container",
+                                                                cwd=work), 0, "written:"):
+        return False
+    record_of_a_build(folder)
+    contract = folder / CONTRACT
+    contract.write_text(contract.read_text() + '\n[models]\ndeveloper = "claude-sonnet-5-5"\n')
+    for name, text in (("gh", LOCAL_GH), ("docker", ORDER_DOCKER)):
+        (fake / name).write_text(text)
+        (fake / name).chmod(0o755)
+    log = work / "model.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token", "FAKE_LOG": str(log)}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--issue", "7"],
+                         cwd=work, capture_output=True, text=True, check=False, env=env)
+    calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    agents = [c for c in calls if c[:1] == ["docker"] and "--check" not in c]
+    records = sorted((folder / "records").glob("*.json"))
+    shown = subprocess.CompletedProcess([], 0 if run.returncode == 0 and len(agents) == 1 and len(records) == 1 else 1,
+                                        json.dumps(agents) + (records[0].read_text() if records else ""), "")
+    if not step("a local run, the model", shown, 0, '"--model", "claude-sonnet-5-5"', '"model": "claude-sonnet-5-5"'):
+        return False
+    return step("a local run, the order of a check", run, 0, f"local run: check: {check}\none\ntwo\nthree\n",
+                "outcome: published")
 
 
 def review_of_a_local_run(work: Path) -> bool:
