@@ -1,7 +1,8 @@
 """Tests of a local run with the container tool of Apple: the tool `container` gets no option for the limit "no new
 privileges", the entry script of the image sets and proves that limit, and a record of the build, `image.json`, guards
-each step of the kind `container`. The record of a run names the tool. No test starts a real container tool, and none uses the network or a token: a
-stand-in `container` on the search path writes its arguments to a log, and `--print` starts nothing.
+each step of the kind `container`. The record of a run names the tool. No test starts a real container tool, and none
+uses the network or a token: a stand-in `container` on the search path writes its arguments to a log, and `--print`
+starts nothing.
 Intent: local-run-with-the-container-tool-of-apple. Run: python3 -m unittest discover -s tests
 
 Each test names the intent and the check that it implements, in its docstring.

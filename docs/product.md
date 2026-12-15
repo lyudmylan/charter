@@ -59,15 +59,15 @@ step ends each process that the step left running. The tools of the
 repo are then the tools of that computer, so a check can pass there and fail on the code host; the agent runs on
 the kernel of that computer; a tool that ignores `TMPDIR` and writes into the temporary folder of the user fails;
 and the package is a beta research preview, tested at version 0.0.83 on macOS. A container tool that the person
-names, Docker without a name, runs each step in a fresh container of an image with the tools of the repo. Two tools are
-tested: Docker, and the container tool of Apple, which needs Apple silicon, macOS 26 or later, and its service started.
-The image sets the limit "no new privileges" itself and proves it, so no tool needs an option for it. A build writes
-the file `image.json` into the folder of the person, and a step starts only when that file names the tool, the image,
-and the recipe of this version of Charter; else the program refuses and names `charter-container build`. On the
+names, Docker without a name, runs each step in a fresh container of an image with the tools of the repo. Two tools
+are tested: Docker, and the container tool of Apple, which needs Apple silicon, macOS 26 or later, and its service
+started. The image sets the limit "no new privileges" itself and proves it, so no tool needs an option for it. A build
+writes the file `image.json` into the folder of the person, and a step starts only when that file names the tool, the
+image, and the recipe of this version of Charter; else the program refuses and names `charter-container build`. On the
 container tool of Apple, the tests covered a run of an issue to a change request and a review on a small test repo,
-and not the check command of a real repo. The image takes disk space for each repo, DNS stays open, so a process in the container can still send data
-out in the names of its queries, and the engine of Docker must run as root: on a Linux computer with Docker Engine, or
-on macOS with Docker Desktop.
+and not the check command of a real repo. The image takes disk space for each repo, DNS stays open, so a process in
+the container can still send data out in the names of its queries, and the engine of Docker must run as root: on a
+Linux computer with Docker Engine, or on macOS with Docker Desktop.
 A person starts a local run on a ready issue with one command, and the run ends as a change request under the login
 of the person, with the record of the run in the folder of the person. The text of the issue serves as the intent:
 its goal, its acceptance checks, and what is out of scope; the run writes no intent and no plan into the repo. The
