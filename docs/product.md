@@ -55,11 +55,10 @@ isolation is the boundary of a local run: the folder of the person, its home fol
 and the token of Claude comes from the environment of the person and goes to no check. The person chooses one of two
 kinds, and a contract that names none gets the sandbox runtime. The sandbox runtime of Anthropic, the kind of a new
 contract, limits the files and the network of each step on the computer itself, with no image, and the end of a
-step ends each process that the step left running. The tools of the
-repo are then the tools of that computer, so a check can pass there and fail on the code host; the agent runs on
-the kernel of that computer; a tool that ignores `TMPDIR` and writes into the temporary folder of the user is refused that
-write; and the package is a beta research preview, tested at version 0.0.83 on macOS. A container tool that the person
-names, Docker without a name, runs each step in a fresh container of an image with the tools of the repo. Two tools
+step ends each process that the step left running. The tools of the repo are then the tools of that computer, so a
+check can pass there and fail on the code host; the agent runs on the kernel of that computer; a tool that ignores
+`TMPDIR` and writes into the temporary folder of the user is refused that write; and the package is a beta research
+preview, tested at version 0.0.83 on macOS. A container tool that the person names, Docker without a name, runs each step in a fresh container of an image with the tools of the repo. Two tools
 are tested: Docker, and the container tool of Apple, which needs Apple silicon, macOS 26 or later, and its service
 started. The image sets the limit "no new privileges" itself and proves it, so no tool needs an option for it. A build
 writes the file `image.json` into the folder of the person, and a step starts only when that file names the tool, the

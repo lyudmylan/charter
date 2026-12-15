@@ -849,13 +849,13 @@ def isolation_of_a_run(work: Path) -> bool:
     """The scenario "the isolation of a run": with the clone of the scenario "the folder of a person", `charter-person`
     with no option writes a contract with the kind `sandbox-runtime`. For that one contract, `charter-container build`
     says that the kind has no image, and `charter-container run --print` prints the command of `srt` and its settings,
-    with the hosts of the contract and the folder of the person closed for reads, and `charter-container checks --print`
-    prints the step of `srt` of the check command, with `sh -c`, an empty list of hosts, and no name of a token; with the
-    kind `container` and the tool `podman`, it prints the command of `podman`. With the tool `container`, the container tool of Apple, the printed
-    command holds no option for the limit "no new privileges"; a run refuses with no record of a build, `charter-container
-    build` writes the record, and a run then starts the tool, and `charter-container checks` ends with 0 and prints the
-    line `pass` of the check command. A fake `claude` and a fake `container` stand on the path; no
-    runtime and no container starts."""
+    with the hosts of the contract and the folder of the person closed for reads, and `charter-container checks
+    --print` prints the step of `srt` of the check command, with `sh -c`, an empty list of hosts, and no name of a
+    token; with the kind `container` and the tool `podman`, it prints the command of `podman`. With the tool
+    `container`, the container tool of Apple, the printed command holds no option for the limit "no new privileges"; a
+    run refuses with no record of a build, `charter-container build` writes the record, and a run then starts the
+    tool, and `charter-container checks` ends with 0 and prints the line `pass` of the check command. A fake `claude`
+    and a fake `container` stand on the path; no runtime and no container starts."""
     clone, folder, fake = work / "person-app", work / "isolation", work / "isolation-fake"
     fake.mkdir()
     (fake / "claude").write_text("#!/bin/sh\nexit 0\n")

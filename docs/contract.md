@@ -1767,12 +1767,13 @@ home folder also by its second path on the data volume of the system (measured w
 disk, so a repo or a secret that the person keeps outside the home folders is readable by the agent. A process of the
 step that makes a session of its own, with `setsid`, leaves the process group of `srt`, and the end of the step does
 not end it. `charter-container run` of this kind is for a run with `-p`: `srt` starts in a session of its own, so
-on a terminal Ctrl-C does not reach `claude`, and a session with a person is not tested. When the system kills `charter-local` itself with SIGKILL, the end of the step does not run, and the
-processes of the step and its folder stay. The tools of the repo are the tools of the computer of the person, so a
-check can pass there and fail on the code host; the agent runs on the kernel of that computer, the limit that the
-page of the Agent SDK "Securely deploying AI agents" names; a tool that ignores `TMPDIR` and writes into the
-temporary folder of the user is refused that write (point 5 of the setup below); and the package is a beta research preview, tested at version 0.0.83 on macOS.
-The runtime on Linux, with bubblewrap, is not tested.
+on a terminal Ctrl-C does not reach `claude`, and a session with a person is not tested. When the system kills
+`charter-local` itself with SIGKILL, the end of the step does not run, and the processes of the step and its folder
+stay. The tools of the repo are the tools of the computer of the person, so a check can pass there and fail on the
+code host; the agent runs on the kernel of that computer, the limit that the page of the Agent SDK "Securely
+deploying AI agents" names; a tool that ignores `TMPDIR` and writes into the temporary folder of the user is refused
+that write (point 5 of the setup below); and the package is a beta research preview, tested at version 0.0.83 on
+macOS. The runtime on Linux, with bubblewrap, is not tested.
 
 The token of Claude comes from the environment of the person: each of `ANTHROPIC_API_KEY` and
 `CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`) into a container, and into the new

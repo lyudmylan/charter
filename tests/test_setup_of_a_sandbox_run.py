@@ -241,7 +241,7 @@ class Checks(Fixture):
         for command in (PASSES, FAILS):
             self.assertIn(f"check: {command}\ndocker\nrun\n--rm\n", result.stdout)
             self.assertIn(f"\n--check\n{command}\n", result.stdout)
-        self.assertIn(f"target=/workspace/.git,readonly\n", result.stdout)
+        self.assertIn("target=/workspace/.git,readonly\n", result.stdout)
         for value in (lr.CLAUDE_VALUE, API_VALUE, GH_VALUE, "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"):
             self.assertNotIn(value, result.stdout)
         self.assertFalse(self.docker_log.exists())

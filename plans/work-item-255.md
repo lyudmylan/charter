@@ -28,7 +28,7 @@ Intent: `intents/work-item-255.md`, checks 1 to 12.
    `### The setup of a local run with the sandbox runtime` with its seven passages and the sentence on the two fields
    that do not exist.
 5. `docs/product.md`: one sentence of the local run on `charter-container checks` and the setup part.
-6. `docs/decisions.md`: a row B18 in the group B, dated 2026-12-15.
+6. `docs/decisions.md`: a row in the group of the row B17, dated 2026-12-15.
 7. Both manifests: 0.5.1.
 8. `tests/product.py`: the steps "the isolation of a run, the checks of the contract" and "the isolation of a run, the
    checks with the record" in the scenario "the isolation of a run".
