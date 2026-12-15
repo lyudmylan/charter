@@ -1505,7 +1505,7 @@ def verdict_waits(repo: Path, work: Path) -> bool:
 
 
 def main() -> int:
-    work = Path(tempfile.mkdtemp())
+    work = Path(tempfile.mkdtemp()).resolve()   # the real path: on macOS the temporary folder is behind a link
     try:
         return 0 if steps(work / "repo", work) else 1
     finally:

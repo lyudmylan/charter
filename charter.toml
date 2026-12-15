@@ -75,7 +75,7 @@ file = "AGENTS.md"
 # Commands that must pass before a push. They run on the code of the change.
 # The contract checks (charter_check.py all charter.toml) run separately, with trusted scripts.
 [checks]
-quality = ["python3 -m unittest discover -s tests"]
+quality = ["python3 tests/suite.py"]
 # The product test: it makes a repo with the setup step in a temporary folder and runs the commands of charter/bin on it.
 product = ["python3 tests/product.py"]
 

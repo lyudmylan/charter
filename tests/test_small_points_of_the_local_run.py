@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "charter" / "scripts"))
 sys.path.insert(0, str(TESTS))
 import charter_container as ccont  # noqa: E402
 import charter_local as cl  # noqa: E402
+import suite  # noqa: E402
 import test_local_answer as la  # noqa: E402
 import test_local_review as lv  # noqa: E402
 import test_local_run as lr  # noqa: E402
@@ -37,10 +38,9 @@ TARGETS = ("/workspace", "/review")
 # The mount that the container tool gives each container, with no `--mount` of the command: a refused tool may name it,
 # as `Read(//proc/**)` of `REVIEW_DENIED` does; an allowed tool may not.
 RUNTIME_MOUNTS = ("/proc",)
-# The modules of the local run and of the folder of a person, run with the temporary folder behind a link.
-LINKED_MODULES = ("test_local_run", "test_local_review", "test_local_answer", "test_local_verdict", "test_local_queue",
-                  "test_local_headings", "test_container", "test_person", "test_person_points_stop_the_factory",
-                  "test_private_material_before_publish")
+# The modules of the local run and of the folder of a person, run with the temporary folder behind a link: the list of
+# the runner of the suite.
+LINKED_MODULES = suite.LINKED
 
 
 def option(args: list[str], name: str) -> str:
@@ -247,18 +247,17 @@ class Record(lv.Temp):
 
 class Paths(unittest.TestCase):
     def test_the_tests_of_the_local_run_pass_when_the_temporary_folder_is_a_link(self):
-        """work-item-246, check 6: as on macOS, where the temporary folder is behind a link."""
-        real = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, real, ignore_errors=True)
-        holder = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, holder, ignore_errors=True)
-        link = holder / "tmp"
-        link.symlink_to(real, target_is_directory=True)
-        env = {**os.environ, "TMPDIR": str(link)}
-        done = subprocess.run([sys.executable, "-m", "unittest", *LINKED_MODULES], cwd=TESTS, env=env,
-                              capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
-        self.assertEqual(done.returncode, 0, done.stdout[-4000:] + done.stderr[-4000:])
-        self.assertRegex(done.stderr, r"(?m)^OK")
+        """work-item-246, check 6: as on macOS, where the temporary folder is behind a link.
+        faster-test-suite, check 5: the runner gives each module of the list a `TMPDIR` that is a link."""
+        for module in LINKED_MODULES:
+            self.assertTrue((TESTS / f"{module}.py").is_file(), module)
+            env, made = suite.environment(module)
+            try:
+                self.assertTrue(os.path.islink(env["TMPDIR"]), module)
+                self.assertTrue(os.path.isdir(env["TMPDIR"]), module)
+            finally:
+                for folder in made:
+                    shutil.rmtree(folder, ignore_errors=True)
 
 
 class Texts(unittest.TestCase):
