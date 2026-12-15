@@ -6,11 +6,16 @@ hosts of `isolation.hosts`. Python 3.11 or later, standard library only.
   charter-container --contract FILE --root CLONE build [--toolchain FILE] [--print]
   charter-container --contract FILE --root CLONE run [--print] [-- ARGS...]
 
-The kind `container`: a container tool, `isolation.tool`, `docker` without a value. `build` writes the recipe of the
-image into the folder of the person, under `container/`, with the steps of the toolchain file between the two marker
-lines, and builds the image with the tool. It writes no file into the clone. `run` starts one agent, `claude
-ARGS...`, in a fresh container of that image: the container is removed at its end, the clone is its one mount, at
-/workspace, and the firewall of the image refuses each connection except to the hosts of `isolation.hosts`.
+The kind `container`: a container tool, `isolation.tool`, `docker` without a value; `docker` and `container` (the
+container tool of Apple) are the tested values. `build` writes the recipe of the image into the folder of the person,
+under `container/`, with the steps of the toolchain file between the two marker lines, and builds the image with the
+tool. After a build that ends with exit code 0, it writes `image.json` into the folder of the person: the tool, the
+image, and a hash of the three templates of the recipe. It writes no file into the clone. `run` starts one agent,
+`claude ARGS...`, in a fresh container of that image: the container is removed at its end, the clone is its one mount,
+at /workspace, and the firewall of the image refuses each connection except to the hosts of `isolation.hosts`. The
+limit "no new privileges" comes from the entry script of the image, which sets it when it drops root and proves it; the
+program gives the tool no option for it. `run` starts nothing, and refuses with exit code 1, when `image.json` is
+absent or names another tool, another image, or another hash: run `charter-container build`. `--print` needs no file.
 
 The kind `sandbox-runtime`: the sandbox runtime of Anthropic, the command `srt` of the package
 `@anthropic-ai/sandbox-runtime`, on the computer itself. `build` prints that this kind has no image. `run` makes a new
@@ -46,6 +51,7 @@ import argparse
 import contextlib
 import dataclasses
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -73,6 +79,10 @@ RECIPE_DIR = "container"
 DOCKERFILE = "Dockerfile"
 # The files of the recipe: the Dockerfile, with the block of the toolchain, and the two scripts that the image copies.
 SCRIPTS = ("init-firewall.sh", "entry.sh")
+# The record of a build, in the folder of the person, beside the folder of the recipe: the tool, the image, and the hash
+# of the three templates of the recipe. A step of the kind container starts only when the record holds today's values.
+BUILT_FILE = "image.json"
+BUILT_KEYS = ("tool", "image", "recipe")
 TOOLCHAIN_VALUE = cs.TOOLCHAIN_VALUE
 TOOLCHAIN_MARKERS = (cs.TOOLCHAIN_START, cs.TOOLCHAIN_END)
 IMAGE_PREFIX = "charter-run-"
@@ -156,6 +166,8 @@ MSG = {
     "no_docker": "the tool is not on the path: {tool}",
     "no_runtime": "the sandbox runtime is not on the path: {tool}, of the package {package}",
     "no_claude": "the program claude is not on the search path of the person: the sandbox runtime starts it there",
+    "built": "refused: no image {image} of the tool {tool} was built from this recipe of Charter: run "
+             "charter-container build",
     "no_image": "the kind sandbox-runtime has no image: nothing to build",
     "settings": "settings: {path}",
     "environment": "environment: {names}",
@@ -315,6 +327,42 @@ def write_recipe(folder: Path, toolchain: str, out) -> Path:
     return recipe
 
 
+def recipe_hash() -> str:
+    """The SHA-256 of the three templates of the recipe: the Dockerfile as the template has it, before the steps of the
+    toolchain go in, and the two scripts, each with its name. The steps of the toolchain are not in it."""
+    digest = hashlib.sha256()
+    for name in (DOCKERFILE, *SCRIPTS):
+        for part in (name, template(name)):
+            digest.update(part.encode())
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def built_values(isolation: Isolation) -> dict[str, str]:
+    return dict(zip(BUILT_KEYS, (isolation.tool, image_of(isolation.repo), recipe_hash())))
+
+
+def record_build(folder: Path, isolation: Isolation) -> Path:
+    """Write the record of a build into the folder of the person, after a build that ended with exit code 0."""
+    path = folder / BUILT_FILE
+    path.write_text(json.dumps(built_values(isolation), indent=2) + "\n")
+    return path
+
+
+def check_built(folder: Path, isolation: Isolation) -> None:
+    """The kind container: the record of the build names the tool of the contract, the image of the repo, and the hash
+    of the templates of this version of Charter, or a refusal with one line. The kind sandbox-runtime has no image."""
+    if isolation.kind != KIND_CONTAINER:
+        return
+    values = built_values(isolation)
+    try:
+        data = json.loads((folder / BUILT_FILE).read_text())
+    except (OSError, ValueError):
+        data = None
+    if not isinstance(data, dict) or any(data.get(key) != value for key, value in values.items()):
+        raise Refused(msg("built", image=values["image"], tool=isolation.tool))
+
+
 def build_command(tool: str, image: str, recipe: Path) -> list[str]:
     return [tool, "build", "--tag", image, str(recipe)]
 
@@ -338,7 +386,7 @@ def run_command(tool: str, image: str, root: Path, hosts: list[str], tokens: lis
     command += ["--workdir", WORKSPACE]
     for capability in CAPABILITIES:
         command += ["--cap-add", capability]
-    command += ["--security-opt", "no-new-privileges", "--env", f"{HOSTS_VARIABLE}={' '.join(hosts)}"]
+    command += ["--env", f"{HOSTS_VARIABLE}={' '.join(hosts)}"]
     for name in tokens:
         command += ["--env", name]
     return [*command, image, *claude_args]
@@ -546,7 +594,10 @@ def build(args: argparse.Namespace, out) -> int:
     if args.print:
         emit_command(command, out)
         return cc.PASS
-    return execute(Launch(command), tool)
+    code = execute(Launch(command), tool)
+    if code == cc.PASS:
+        record_build(folder, isolation)
+    return code
 
 
 def run(args: argparse.Namespace, claude_args: list[str], out) -> int:
@@ -558,6 +609,8 @@ def run(args: argparse.Namespace, claude_args: list[str], out) -> int:
     if not tokens:
         raise Refused(msg("no_token"))
     tool = isolation.tool if args.print else tool_of(isolation)
+    if not args.print:
+        check_built(folder, isolation)
     if isolation.kind == KIND_SANDBOX:
         with sandbox(isolation, args.root, folder, claude_args, tokens, create=not args.print) as launch:
             if args.print:

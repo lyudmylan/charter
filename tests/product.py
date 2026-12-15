@@ -19,6 +19,16 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
 ORG = ROOT / "tests" / "samples" / "organization.toml"
 CONTRACT = "charter.toml"
+
+
+def record_of_a_build(folder: Path) -> None:
+    """The record of a build, `image.json`, in the folder of a person: a step of the kind container starts only with it,
+    and these scenarios have no container tool to build with."""
+    sys.path.insert(0, str(ROOT / "tests"))
+    import built_record
+    built_record.write(folder / CONTRACT)
+
+
 APP = "src/app.py"
 APP_TEXT = 'print("the sample product works")\n'
 PRODUCT_COMMAND = f"python3 {APP}"
@@ -839,7 +849,10 @@ def isolation_of_a_run(work: Path) -> bool:
     with no option writes a contract with the kind `sandbox-runtime`. For that one contract, `charter-container build`
     says that the kind has no image, and `charter-container run --print` prints the command of `srt` and its settings,
     with the hosts of the contract and the folder of the person closed for reads; with the kind `container` and the tool
-    `podman`, it prints the command of `podman`. A fake `claude` stands on the path; no runtime and no container starts."""
+    `podman`, it prints the command of `podman`. With the tool `container`, the container tool of Apple, the printed
+    command holds no option for the limit "no new privileges"; a run refuses with no record of a build, `charter-container
+    build` writes the record, and a run then starts the tool. A fake `claude` and a fake `container` stand on the path; no
+    runtime and no container starts."""
     clone, folder, fake = work / "person-app", work / "isolation", work / "isolation-fake"
     fake.mkdir()
     (fake / "claude").write_text("#!/bin/sh\nexit 0\n")
@@ -870,9 +883,32 @@ def isolation_of_a_run(work: Path) -> bool:
                 "environment: CLAUDE_CODE_OAUTH_TOKEN", absent=(value, "GH_TOKEN", "--mount")):
         return False
     contract.write_text(contract.read_text().replace('kind = "sandbox-runtime"\n', 'kind = "container"\ntool = "podman"\n'))
-    return step("the isolation of a run, a container tool", printed(), 0, "podman\nrun\n--rm\n",
+    if not step("the isolation of a run, a container tool", printed(), 0, "podman\nrun\n--rm\n",
                 f"--mount\ntype=bind,source={clone.resolve()},target=/workspace\n", "-p\nhello\n",
-                absent=(value, "srt\n", "docker"))
+                absent=(value, "srt\n", "docker")):
+        return False
+    # The container tool of Apple: no option for the limit "no new privileges", and no step without the record of a build.
+    contract.write_text(contract.read_text().replace('tool = "podman"\n', 'tool = "container"\n'))
+    if not step("the isolation of a run, the container tool of Apple", printed(), 0, "container\nrun\n--rm\n",
+                "--cap-add\nNET_ADMIN\n", "-p\nhello\n", absent=(value, "--security-opt", "no-new-privileges")):
+        return False
+    (fake / "container").write_text("#!/bin/sh\nexit 0\n")
+    (fake / "container").chmod(0o755)
+
+    def tool(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([str(BIN / "charter-container"), *flags, *args], cwd=work, capture_output=True, text=True,
+                              check=False, env=env)
+
+    if not step("the isolation of a run, no record of a build", tool("run", "--", "-p", "hello"), 1,
+                "refused: no image charter-run-sample-app of the tool container", "charter-container build"):
+        return False
+    if not step("the isolation of a run, the build", tool("build"), 0, "written:"):
+        return False
+    if not step("the isolation of a run, the record of a build", file(folder / "image.json"), 0,
+                '"tool": "container"', '"image": "charter-run-sample-app"', '"recipe": "'):
+        return False
+    return step("the isolation of a run, a step with the record", tool("run", "--", "-p", "hello"), 0,
+                absent=("refused",))
 
 
 LOCAL_GH = r'''#!/usr/bin/env python3
@@ -941,6 +977,7 @@ def local_run(work: Path) -> bool:
                                                    PRODUCT_COMMAND, "--isolation", "container", cwd=work), 0,
                    "written:"):
         return False
+    record_of_a_build(folder)
     for name, text in (("gh", LOCAL_GH), ("docker", LOCAL_DOCKER)):
         (fake / name).write_text(text)
         (fake / name).chmod(0o755)
@@ -1332,6 +1369,7 @@ def headings_of_a_local_run(work: Path) -> bool:
                         "--isolation", "container", cwd=work), 0,
                 "written:"):
         return False
+    record_of_a_build(folder)
     if not step("the headings of a ready issue, the contract", file(folder / CONTRACT), 0,
                 '[issue]\ngoal = "### Goal"\nchecks = "### Done when"\nout_of_scope = "### Out of scope"\n'):
         return False
@@ -1409,6 +1447,7 @@ def private_before_publish(work: Path) -> bool:
                         "--person", "bob", "--quality", PRODUCT_COMMAND, "--isolation", "container", cwd=work), 0,
                 "written:"):
         return False
+    record_of_a_build(folder)
     # The pattern of the contract of the person: the domain of a mail address, built from its parts.
     domain = "@" + "example" + ".com"
     contract = folder / CONTRACT

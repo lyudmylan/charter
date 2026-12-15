@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
 RECIPE = ROOT / "charter" / "templates" / "container"
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import built_record  # noqa: E402
 import charter_check as cc  # noqa: E402
 import charter_run as cr  # noqa: E402
 
@@ -51,6 +53,7 @@ class Temp(unittest.TestCase):
                               "--repo", "App", "--person", "bob", "--quality", "true", "--isolation", "container")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
+        built_record.write(self.contract)
 
     def env(self, **extra: str) -> dict:
         """The environment of the person: its own home folder, and no token unless the test sets one."""
@@ -176,7 +179,10 @@ class Recipe(unittest.TestCase):
             self.assertEqual(result.returncode, 1 if firewall_code else 0, result.stdout + result.stderr)
             return log.read_text().splitlines()
 
-        drop = "--clear-groups --inh-caps=-all --bounding-set=-all -- claude -p hello"
+        # The command of the agent starts through the proof line of the script (intent 269, check 2).
+        proof = re.search(r"(?m)^PROVE='(.*)'$", entry).group(1)
+        drop = ("--clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs -- "
+                f"sh -c {proof}; exec \"$@\" sh claude -p hello")
         for owner, agent in (((1000, 1000), "1000"), ((0, 0), "1001"), ((1000, 0), "1001"), ((0, 1000), "1001")):
             with self.subTest(owner=owner):
                 calls = start(owner)
@@ -300,8 +306,11 @@ class Recipe(unittest.TestCase):
         # The entry script with the firewall script of the recipe, not a fake of it.
         entry = (RECIPE / "entry.sh").read_text()
         script = work / "entry.sh"
-        script.write_text(entry.replace("FIREWALL=/usr/local/lib/charter/init-firewall.sh",
-                                        f"FIREWALL={RECIPE / 'init-firewall.sh'}")
+        # The fake setpriv sets no limit and the computer may have no /proc: the proof line has its own test, so here
+        # it is a no-op, and this test reads the standard output of the command only.
+        script.write_text(re.sub(r"(?m)^PROVE='.*'$", "PROVE=:", entry)
+                          .replace("FIREWALL=/usr/local/lib/charter/init-firewall.sh",
+                                   f"FIREWALL={RECIPE / 'init-firewall.sh'}")
                           .replace("WORKSPACE=/workspace", f"WORKSPACE={work / 'workspace'}"))
         env = {"PATH": f"{fake}:{os.environ['PATH']}", "LOG": str(work / "log"), "CHARTER_HOSTS": MODEL_HOST}
         result = subprocess.run(["bash", str(script), "-p", "hello", "--output-format", "json"], env=env,

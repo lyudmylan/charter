@@ -474,6 +474,7 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     try:
         ccont.check_folders(start.folder, root)
         ccont.check_user(isolation)
+        ccont.check_built(start.folder, isolation)
     except ccont.Refused as e:
         raise Refused(str(e))
     tools(isolation)
@@ -789,13 +790,15 @@ class Record:
 
 
 PRIVATE_BEFORE, PRIVATE_AFTER = "private_hits_before", "private_hits_after"
-# The isolation of a record: the kind, and the version of the sandbox runtime, null for a container tool.
-RECORD_ISOLATION, RECORD_VERSION = "isolation", "isolation_version"
+# The isolation of a record: the kind, the command of its tool (the container tool of the contract, or `srt`), and the
+# version of the sandbox runtime, null for a container tool.
+RECORD_ISOLATION, RECORD_TOOL, RECORD_VERSION = "isolation", "isolation_tool", "isolation_version"
 
 
 def isolation_fields(start: Start) -> dict:
     isolation = getattr(start, "isolation", None)
-    return {RECORD_ISOLATION: isolation.kind if isolation else None, RECORD_VERSION: getattr(start, "version", None)}
+    return {RECORD_ISOLATION: isolation.kind if isolation else None,
+            RECORD_TOOL: isolation.tool if isolation else None, RECORD_VERSION: getattr(start, "version", None)}
 
 
 def private_of(start: Start, base: str, filled: dict[str, str]) -> list[str] | None:
@@ -2163,6 +2166,10 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None)
     if not contract.is_file():
         raise Refused(msg("queue_no_contract", path=contract))
     isolation = isolation_of(contract)
+    try:
+        ccont.check_built(contract.resolve().parent, isolation)
+    except ccont.Refused as e:
+        raise Refused(str(e))
     tools(isolation)
     queue = Queue.open(contract.resolve().parent, numbers)
     queue.tool = stop_tool(isolation)

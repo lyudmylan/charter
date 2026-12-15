@@ -19,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import built_record  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 import charter_check as cc  # noqa: E402
 import charter_local as cl  # noqa: E402
@@ -211,6 +213,7 @@ class Contract(unittest.TestCase):
                               capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.contract = self.folder / "charter.toml"
+        built_record.write(self.contract)
         self.original = self.contract.read_text()
 
     def failures(self, table: str | None) -> list[str]:

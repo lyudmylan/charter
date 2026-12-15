@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import built_record  # noqa: E402
 import charter_container as ccont  # noqa: E402
 import charter_local as cl  # noqa: E402
 import test_local_queue as lq  # noqa: E402
@@ -126,6 +127,7 @@ def set_isolation(contract: Path, lines: str) -> None:
     """The table [isolation] of the contract with these lines and nothing else; a table [container] goes too."""
     text = re.sub(r"(?ms)^\[(isolation|container)\]\n.*?(?=^\[|\Z)", "", contract.read_text())
     contract.write_text(text + "\n[isolation]\n" + lines)
+    built_record.write(contract)       # the record of a build, for the tool of these lines
 
 
 class Stand(unittest.TestCase):

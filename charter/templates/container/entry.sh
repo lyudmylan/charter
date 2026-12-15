@@ -1,7 +1,8 @@
 #!/bin/bash
 # The entry of the container of a local run of Charter. It starts as root: it sets the firewall, ends the container
 # when the firewall fails, and then starts claude, with the arguments of the command, as the user agent. setpriv
-# drops root and each capability, and the container runs with no-new-privileges, so no way leads back to root.
+# drops root and each capability and sets the limit no new privileges, so no way leads back to root. No option of the
+# container tool gives the limit: this script sets it, and the proof line below ends the container when it is absent.
 set -euo pipefail
 
 FIREWALL=/usr/local/lib/charter/init-firewall.sh
@@ -24,6 +25,10 @@ if [ "$AGENT_UID" -eq 0 ] || [ "$AGENT_GID" -eq 0 ]; then
 fi
 chown -R "$AGENT_UID:$AGENT_GID" "$AGENT_HOME"
 
+# The proof line. The command starts through it: it reads NoNewPrivs from the status of its own process, and when the
+# value is not 1, it prints one line and ends with exit code 1, so no agent and no check command starts.
+PROVE='grep -q "^NoNewPrivs:[[:space:]]*1$" /proc/self/status || { echo "entry: the limit no new privileges is absent; no command starts" >&2; exit 1; }'
+
 export HOME="$AGENT_HOME" USER="$AGENT_USER" LOGNAME="$AGENT_USER"
 
 # The second form, for a check command of a local run: `--check COMMAND` runs the one command with sh -c in place of
@@ -34,8 +39,10 @@ if [ "${1:-}" = "--check" ]; then
     exit 2
   fi
   exec setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
-    --inh-caps=-all --bounding-set=-all -- sh -c "$2"
+    --inh-caps=-all --bounding-set=-all --no-new-privs -- \
+    sh -c "$PROVE"'; exec "$@"' sh sh -c "$2"
 fi
 
 exec setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
-  --inh-caps=-all --bounding-set=-all -- claude "$@"
+  --inh-caps=-all --bounding-set=-all --no-new-privs -- \
+  sh -c "$PROVE"'; exec "$@"' sh claude "$@"

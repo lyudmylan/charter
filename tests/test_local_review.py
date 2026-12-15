@@ -26,6 +26,8 @@ BIN = ROOT / "charter" / "bin"
 SAMPLES = ROOT / "tests" / "samples" / "code-review"
 REVIEW_SCRIPT = ROOT / "charter" / "scripts" / "charter_review.py"
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import built_record  # noqa: E402
 import charter_local as cl  # noqa: E402
 import charter_review as rv  # noqa: E402
 
@@ -304,6 +306,7 @@ class Temp(Helpers, unittest.TestCase):
                                 capture_output=True, text=True, check=False, env=self.env())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
+        built_record.write(self.contract)
         (self.fake / "gh").write_text(FAKE_GH)
         (self.fake / "docker").write_text(FAKE_DOCKER)
         for path in self.fake.iterdir():

@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import built_record  # noqa: E402
 import charter_local as cl  # noqa: E402
 import test_local_run as lr  # noqa: E402
 
@@ -112,6 +113,7 @@ class Temp(unittest.TestCase):
         self.contract = self.folder / "charter.toml"
         self.contract.write_text("[person]\nname = \"bob\"\n[isolation]\nkind = \"container\"\n"
                                  "hosts = [\"api.anthropic.com\"]\n")
+        built_record.write(self.contract)
         self.state = self.folder / "queue.json"
         self.stop_file = self.folder / "queue.stop"
         self.plan, self.wait = self.dir / "plan.json", self.dir / "wait.json"

@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
 GATE_SCRIPT = ROOT / "charter" / "scripts" / "charter_gate.py"
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import built_record  # noqa: E402
 import charter_check as cc  # noqa: E402
 import charter_gate as cg  # noqa: E402
 import charter_local as cl  # noqa: E402
@@ -157,6 +159,7 @@ class Temp(unittest.TestCase):
                                 capture_output=True, text=True, check=False, env=self.env())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
+        built_record.write(self.contract)
         (self.fake / "gh").write_text(FAKE_GH)
         (self.fake / "docker").write_text(FAKE_DOCKER)
         for path in self.fake.iterdir():

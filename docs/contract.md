@@ -62,7 +62,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `instructions.file` | text | The instruction file of the repo |
 | `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing, or a path that is absolute or leaves the root. Needs the version 0.3.62 of the core |
 | `isolation.kind` | text | The isolation of a local run, in the contract of a person: `sandbox-runtime`, the sandbox runtime of Anthropic, or `container`, a container tool. `charter-person` writes `sandbox-runtime`, or with `--isolation container` the other kind. Without a value: `sandbox-runtime`. A command of the local run refuses another value, and names the field. Needs the version 0.4.0 of the core |
-| `isolation.tool` | text | The command of the container tool, for the kind `container`: one word, a name on the search path or a path, with no space, that does not start with `-`. Without a value: `docker`. A command of the local run refuses another value, and the field with the kind `sandbox-runtime`, since a setting with no effect misleads. Needs the version 0.4.0 of the core |
+| `isolation.tool` | text | The command of the container tool, for the kind `container`: one word, a name on the search path or a path, with no space, that does not start with `-`. Two values are tested: `docker`, and `container`, the container tool of Apple. Without a value: `docker`. A command of the local run refuses another value, and the field with the kind `sandbox-runtime`, since a setting with no effect misleads. Needs the version 0.4.0 of the core |
 | `isolation.hosts` | set | The hosts that the network of an agent of a local run reaches, for both kinds; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. It replaces `container.hosts` (version 0.3.63), which goes from the schema: a command of the local run refuses a contract that still holds it and names the new field. Needs the version 0.4.0 of the core |
 | `isolation.read` | set | More folders that a run with the kind `sandbox-runtime` can read, each an absolute path or a path that starts with `~/`, such as the tools of the repo in the home folder of the person. A command of the local run refuses another path, and the field with the kind `container`. Needs the version 0.4.0 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
@@ -1674,29 +1674,52 @@ clone. The recipe: `Dockerfile` (Node, Claude Code from npm, the tools of the fi
 `--toolchain FILE`, Dockerfile steps that install the tools of the repo; a file with a marker line is refused),
 `init-firewall.sh`, and `entry.sh`. The image copies no other file of Charter.
 
-`run` starts `claude ARGS...` in a fresh container of the image: `--rm`; the clone is the one mount, at
-`/workspace`, and the agent works there; the folder of the person, the home folder, the settings of Claude of the
-person, the git config, the SSH keys and the socket of the SSH agent, and the socket of the container tool are not
-mounted; the container gets the capabilities `NET_ADMIN` and `NET_RAW` for the firewall and no other added
-capability, is not privileged, and runs with `no-new-privileges`; the hosts go in `CHARTER_HOSTS`. The entry script
-runs the firewall as root and ends the container when it fails; the firewall sets the policies of INPUT, OUTPUT, and
-FORWARD to DROP, opens loopback and DNS, lets out only the addresses of the hosts in one ipset, and checks that
-`example.com`, a host outside the list, is not reached. The firewall and the entry script write their lines on the
-error stream: the standard output of the container is the output of `claude` alone, which a local run reads as JSON
-(version 0.3.69). Then the entry script starts `claude` as the owner of the
-clone, or as `agent` when that owner is root, never as uid 0, with no capability and no rule that gives root back.
-The limits of this kind: DNS is open to each address, so a process in the container can send data out in the
-names of its queries, and the list does not close that way; the clone is mounted read-write, so the agent can change
-`.git/hooks` and `.git/config` of the clone, which git runs on the computer of the person at its next use there;
-a local run, `charter-local`, closes that way with a second mount of `.git`, read only. The image takes disk space,
-1.6 GB to 4.6 GB for each repo in the tests of the issue, and on a Mac a file lock does not work on the folder that
-the container tool shares from the computer.
-The run needs a rootful engine: with rootless Docker or Podman the clone belongs to uid 0 in the container, the
-agent then runs as `agent`, which maps to a sub-uid of the person, and cannot write the clone. The local run works on
-a Linux computer with a rootful Docker Engine and on macOS with Docker Desktop, where the manual checks of 2026-12-10
-ran (version 0.3.75); the manual checks of the intents of the local run say "on a Linux computer", and an intent stays
-as it was approved. A tool other than `docker` that takes the same options works with no change of Charter: only
-the command of the tool changes, in the build, the run, each check, the review, and the stop of a list.
+`run` starts `claude ARGS...` in a fresh container of the image: `--rm`; the clone is the one mount, at `/workspace`,
+and the agent works there; the folder of the person, the home folder, the settings of Claude of the person, the git
+config, the SSH keys and the socket of the SSH agent, and the socket of the container tool are not mounted; the
+container gets the capabilities `NET_ADMIN` and `NET_RAW` for the firewall and no other added capability, and is not
+privileged; the hosts go in `CHARTER_HOSTS`. The limit "no new privileges" comes from the image, not from an option of
+the tool: the program gives the tool no `--security-opt`. The entry script sets the limit with `--no-new-privs` of
+`setpriv` when it drops root, for the agent and for a check command, and starts each command through one proof line,
+which reads `NoNewPrivs` from `/proc/self/status`. When the value is not 1, the proof line prints one line on the
+error stream and ends with exit code 1, and no agent and no check starts (version 0.5.0). The entry script runs the
+firewall as root and ends the container when it fails; the firewall sets the policies of INPUT, OUTPUT, and FORWARD to
+DROP, opens loopback and DNS, lets out only the addresses of the hosts in one ipset, and checks that `example.com`, a
+host outside the list, is not reached. The firewall and the entry script write their lines on the error stream: the
+standard output of the container is the output of `claude` alone, which a local run reads as JSON (version 0.3.69).
+Then the entry script starts `claude` as the owner of the clone, or as `agent` when that owner is root, never as uid
+0, with no capability and no rule that gives root back. The limits of this kind: DNS is open to each address, so a
+process in the container can send data out in the names of its queries, and the list does not close that way; the
+clone is mounted read-write, so the agent can change `.git/hooks` and `.git/config` of the clone, which git runs on
+the computer of the person at its next use there; a local run, `charter-local`, closes that way with a second mount of
+`.git`, read only. The image takes disk space, 1.6 GB to 4.6 GB for each repo in the tests of the issue. On a Mac with
+Docker Desktop, a file lock does not work on the folder that the tool shares from the computer; with the container
+tool of Apple it holds.
+
+The record of the build (version 0.5.0). After a build that ends with exit code 0, `build` writes `image.json` into
+the folder of the person, beside `container/`. It names the tool, the image, and a SHA-256 hash of the three templates
+of the recipe: the Dockerfile as the template has it, before the steps of the toolchain go in, and the two scripts.
+The steps of the toolchain are a file of the person and are not in the hash: the person who changes them builds the
+image again. A failed build and `build --print` write no file. Before each step of the kind `container`,
+`charter-container run` and each command of `charter-local` that starts a step (the list too, before its first
+issue) compare the file with the tool of the contract, the image of the repo, and the hash of this version of
+Charter. With no file, a file that is not a JSON object, or one difference, the program refuses with exit code 1 and
+one line that names the image, the tool, and `charter-container build`, and calls no tool. `run --print` needs no
+file. The kind `sandbox-runtime` has no image and no such file. A person who built the image with the version 0.4.0
+builds it again: that image has an entry script that gets the limit from an option.
+
+The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
+later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version
+1.7.1: the build of the image, the firewall script, the mounts of a run and of a review, a variable that goes in by
+its name, the standard input, a file lock on a folder that the tool shares from the computer, and, on a small test
+repo, a run of an issue to a change request and a review. They did not cover the check command of a real repo, an
+answer, the verdict, and the list. The run needs a rootful engine: with rootless Docker or Podman the clone belongs to
+uid 0 in the container, the agent then runs as `agent`, which maps to a sub-uid of the person, and cannot write the
+clone. The local run works on a Linux computer with a rootful Docker Engine and on macOS with Docker Desktop, where
+the manual checks of 2026-12-10 ran (version 0.3.75); the manual checks of the intents of the local run say "on a
+Linux computer", and an intent stays as it was approved. A tool other than `docker` that takes the same options works
+with no change of Charter, and the program gives no tool the option for the limit "no new privileges": only the
+command of the tool changes, in the build, the run, each check, the review, and the stop of a list.
 
 The kind `sandbox-runtime`: the sandbox runtime of Anthropic, the command `srt` of the package
 `@anthropic-ai/sandbox-runtime`, which limits the files and the network of a program on the computer itself, with no
@@ -1868,7 +1891,8 @@ contract of the person holds a text pattern and the check of private material ra
 `private_hits_before`, the count of the hits of the first check, and `private_hits_after`, the count after the
 correction, or `null` when no correction ran; it holds no value. Each record of a local run, of a run, a review, and
 an answer, holds `isolation`, the kind of the contract, and `isolation_version`, the line that `srt --version` gives
-for the sandbox runtime, else `null` (version 0.4.0). Nothing of the record goes into the clone or the
+for the sandbox runtime, else `null` (version 0.4.0). It also holds `isolation_tool`, the command of the tool: the
+container tool of the contract, or `srt` (version 0.5.0). Nothing of the record goes into the clone or the
 change request.
 
 ### The review of a local run
