@@ -72,7 +72,7 @@ def versions() -> list[str]:
 class Readme(unittest.TestCase):
     def test_the_readme_names_each_part_of_the_factory_with_a_link(self):
         """work-item-272, check 1: the section `## The factory` before `## Documents` names each part with its link in
-        the same item, and each link has an anchor that is a heading of its target file; the five links of the scope
+        the same row of its table, and each link has an anchor that is a heading of its target file; the five links of the scope
         stand; no sentence of the section is text of `docs/`; at most 100 lines; each command of `charter/bin/` is
         still named."""
         text = (ROOT / "README.md").read_text()
@@ -83,7 +83,7 @@ class Readme(unittest.TestCase):
         flat = one_line(section)
         self.assertIn("intent reviewer", flat.lower())
         self.assertIn("reviewer of the code", flat.lower())
-        items = [one_line(item) for item in section.split("\n- ")[1:]]
+        items = [one_line(item) for item in section.split("\n| ")[1:]]     # the rows of the table of the parts
         for part, links in PARTS.items():
             with self.subTest(part=part):
                 item = next((item for item in items if part in item.lower()), "")
