@@ -125,7 +125,7 @@ note = "The isolation of a local run, in the contract of a person: sandbox-runti
 
 [fields."isolation.tool"]
 kind = "text"
-note = "The command of the container tool, for the kind container: one word, a name on the search path or a path, with no space, that does not start with a hyphen. Without a value: docker. A command of the local run refuses it with the kind sandbox-runtime."
+note = "The command of the container tool, for the kind container: one word, a name on the search path or a path, with no space, that does not start with a hyphen. Two values are tested: docker, and container, the container tool of Apple. Without a value: docker. A command of the local run refuses it with the kind sandbox-runtime."
 
 [fields."isolation.hosts"]
 kind = "set"

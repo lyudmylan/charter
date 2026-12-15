@@ -21,6 +21,8 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
 RECIPE = ROOT / "charter" / "templates" / "container"
 sys.path.insert(0, str(ROOT / "charter" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import built_record  # noqa: E402
 import charter_local as cl  # noqa: E402
 
 CLAUDE_VALUE = "fake-claude-" + "value-1"
@@ -103,6 +105,7 @@ class Temp(unittest.TestCase):
                               "--isolation", "container")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.contract = self.folder / "charter.toml"
+        built_record.write(self.contract)
         (self.fake / "gh").write_text(FAKE_GH)
         (self.fake / "docker").write_text(FAKE_DOCKER)
         for path in self.fake.iterdir():
@@ -375,16 +378,18 @@ class Checks(Temp):
             done = subprocess.run(["bash", str(script), *args], env=env, capture_output=True, text=True, check=False)
             return done.returncode, log.read_text().splitlines()
 
+        proof = re.search(r"(?m)^PROVE='(.*)'$", entry).group(1)
         code, calls = start("--check", "python3 -m unittest")
         self.assertEqual(code, 0)
         self.assertEqual(calls[0], "firewall")
         self.assertEqual(calls[-1], "setpriv --reuid=1000 --regid=1000 --clear-groups --inh-caps=-all "
-                                    "--bounding-set=-all -- sh -c python3 -m unittest")
+                                    "--bounding-set=-all --no-new-privs -- sh -c " + proof +
+                                    "; exec \"$@\" sh sh -c python3 -m unittest")
         self.assertNotIn("claude", "\n".join(calls))
         self.assertEqual(start("--check", "true", firewall_code=1), (1, ["firewall"]))
         self.assertEqual(start("--check", "a", "b")[0], 2)
         code, calls = start("-p", "hello")
-        self.assertTrue(calls[-1].endswith("-- claude -p hello"))
+        self.assertTrue(calls[-1].endswith("; exec \"$@\" sh claude -p hello"))
 
 
 class Gate(Temp):

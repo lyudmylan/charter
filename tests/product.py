@@ -19,6 +19,16 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "charter" / "bin"
 ORG = ROOT / "tests" / "samples" / "organization.toml"
 CONTRACT = "charter.toml"
+
+
+def record_of_a_build(folder: Path) -> None:
+    """The record of a build, `image.json`, in the folder of a person: a step of the kind container starts only with it,
+    and these scenarios have no container tool to build with."""
+    sys.path.insert(0, str(ROOT / "tests"))
+    import built_record
+    built_record.write(folder / CONTRACT)
+
+
 APP = "src/app.py"
 APP_TEXT = 'print("the sample product works")\n'
 PRODUCT_COMMAND = f"python3 {APP}"
@@ -941,6 +951,7 @@ def local_run(work: Path) -> bool:
                                                    PRODUCT_COMMAND, "--isolation", "container", cwd=work), 0,
                    "written:"):
         return False
+    record_of_a_build(folder)
     for name, text in (("gh", LOCAL_GH), ("docker", LOCAL_DOCKER)):
         (fake / name).write_text(text)
         (fake / name).chmod(0o755)
@@ -1332,6 +1343,7 @@ def headings_of_a_local_run(work: Path) -> bool:
                         "--isolation", "container", cwd=work), 0,
                 "written:"):
         return False
+    record_of_a_build(folder)
     if not step("the headings of a ready issue, the contract", file(folder / CONTRACT), 0,
                 '[issue]\ngoal = "### Goal"\nchecks = "### Done when"\nout_of_scope = "### Out of scope"\n'):
         return False
@@ -1409,6 +1421,7 @@ def private_before_publish(work: Path) -> bool:
                         "--person", "bob", "--quality", PRODUCT_COMMAND, "--isolation", "container", cwd=work), 0,
                 "written:"):
         return False
+    record_of_a_build(folder)
     # The pattern of the contract of the person: the domain of a mail address, built from its parts.
     domain = "@" + "example" + ".com"
     contract = folder / CONTRACT

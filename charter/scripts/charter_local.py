@@ -474,6 +474,7 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     try:
         ccont.check_folders(start.folder, root)
         ccont.check_user(isolation)
+        ccont.check_built(start.folder, isolation)
     except ccont.Refused as e:
         raise Refused(str(e))
     tools(isolation)
@@ -2163,6 +2164,10 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None)
     if not contract.is_file():
         raise Refused(msg("queue_no_contract", path=contract))
     isolation = isolation_of(contract)
+    try:
+        ccont.check_built(contract.resolve().parent, isolation)
+    except ccont.Refused as e:
+        raise Refused(str(e))
     tools(isolation)
     queue = Queue.open(contract.resolve().parent, numbers)
     queue.tool = stop_tool(isolation)
