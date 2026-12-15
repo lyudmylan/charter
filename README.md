@@ -4,10 +4,24 @@
 [![verdict](https://github.com/lyudmylan/charter/actions/workflows/verdict.yml/badge.svg)](https://github.com/lyudmylan/charter/actions/workflows/verdict.yml)
 
 Engineering discipline framework for human-agent teams: the AI-native software development
-lifecycle, through the eyes of the engineering leader. This version is built for Claude Code.
+lifecycle, including the software factory, through the eyes of the engineering leader. This
+version is built for Claude Code.
 
 Charter is a written contract and the checks that enforce it. The organization owns the gates,
 the team owns the skills, and a person stays in control without approving every step.
+
+## The factory
+
+The factory takes a ready issue to a merged change request, with an agent that does the work and checks and
+reviewers that are not its author. A person starts it and decides at its limits.
+
+| Part | What it does |
+|---|---|
+| [A run on the code host](docs/contract.md#the-run) | The workflow `run` runs an agent on a ready issue, with no person present, and opens a change request. |
+| [The local run of a person](docs/contract.md#the-local-run) | `charter-local` runs the same steps on the computer of a person, for a repo that Charter does not control. |
+| [The isolation of a run](docs/contract.md#the-isolation-of-a-local-run) | On a computer of a person, each step of a local run runs in the sandbox runtime or in a container, with no file of Charter. |
+| Two reviewers: [the intent reviewer](docs/contract.md#the-intent-reviewer) and [the reviewer of the code](docs/contract.md#the-reviewer-of-the-code) | The intent reviewer answers a closed list of questions for each intent and plan; the reviewer of the code reviews the change against its intent and its plan. |
+| [The verdict that merges by tier](docs/contract.md#the-merge-by-the-verdict) | The approver of the risk tier merges: a person, or the verdict when the approver of the tier is `agent` and each condition holds. |
 
 ## Documents
 

@@ -102,6 +102,9 @@ UNREAD_REPORT = ("<!-- charter-code-review -->\nCommit: " + HEAD + "\n\n| item |
                  f"Files not read: {APP}, src/gone.py\n\nHighest open severity: low\n")
 # The diff of each file: a change of three files, and the diff file of each one in the order of the paths.
 DIFF_FILES = {"src/list.py": "items = []\n", "src/sort.py": "order = 1\n", "tests/test_list.py": "checked = True\n"}
+# The README of a change of a code path: the line of the list of the diff files.
+README_LINE = ("A file under a code path changed: read README.md, and report a finding of a stale document when the "
+               "change adds, removes, or renames a thing that it names, or adds a part of the factory that it lacks.")
 # The merge by tier: a ready change request of the planned run of issue 1, whose reviewers closed at `low` on the
 # head commit, in a contract with the approver `agent` in the low tier and the flag `review.code_blocks` true.
 MERGE_CONTRACT = "agent.toml"
@@ -222,6 +225,8 @@ def steps(repo: Path, work: Path) -> bool:
     if not files_not_read(repo, work):
         return False
     if not diff_of_each_file(repo, work):
+        return False
+    if not readme_of_a_code_path(repo, work):
         return False
     if not merge_by_tier(repo, work):
         return False
@@ -512,6 +517,37 @@ def diff_of_each_file(repo: Path, work: Path) -> bool:
     return step("diff of each file, the test files to judge in the list", file(judged / "index.md"), 0,
                 "- 001.diff: tests/test_list.py (",
                 "The report holds one line `Test change:` for each.\n- tests/test_list.py: 1 deleted lines")
+
+
+def readme_of_a_code_path(repo: Path, work: Path) -> bool:
+    """The scenario "the README of a change of a code path": in the repo of the setup, with a `README.md` and a contract
+    at the base whose `documents.code_paths` names the changed file, the list of the diff files tells the reviewer of
+    the code to read the README; after a change of a file under no code path, the list holds no such line."""
+    (repo / "README.md").write_text("# Sample\n\nThe app.\n")
+    for args in (["add", "README.md"], ["commit", "-q", "-m", "a README"], ["branch", "readme-base"]):
+        subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
+    (repo / "src/list.py").write_text("items = [1]\n")
+    for args in (["add", "src/list.py"], ["commit", "-q", "-m", "a change of code"], ["branch", "notes-base"]):
+        subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
+    out = work / "readme"
+    if not step("the README of a change of a code path, the command", command(
+            "charter-review", "diffs", "--base", "readme-base", "--out", str(out), cwd=repo), 0,
+            f"1 diff files of the changed files in {out}"):
+        return False
+    if not step("the README of a change of a code path, the list", file(out / "index.md"), 0,
+                "- 001.diff: src/list.py (", "lines)\n" + README_LINE + "\n\nNo test file of this change"):
+        return False
+    (repo / "docs").mkdir(exist_ok=True)
+    (repo / "docs/notes.md").write_text("Notes.\n")
+    for args in (["add", "docs/notes.md"], ["commit", "-q", "-m", "a note"]):
+        subprocess.run(["git", "-C", str(repo), *GIT_USER, *args], check=True, capture_output=True)
+    notes = work / "readme-notes"
+    if not step("the README of a change of a code path, a change of no code path", command(
+            "charter-review", "diffs", "--base", "notes-base", "--out", str(notes), cwd=repo), 0,
+            f"1 diff files of the changed files in {notes}"):
+        return False
+    return step("the README of a change of a code path, no line in the list", file(notes / "index.md"), 0,
+                "- 001.diff: docs/notes.md (", absent=("read README.md",))
 
 
 def merge_by_tier(repo: Path, work: Path) -> bool:
