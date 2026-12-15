@@ -28,8 +28,12 @@ README_LINE = ("A file under a code path changed: read README.md, and report a f
 LINKS = ("docs/contract.md#the-run", "docs/contract.md#the-local-run", "docs/contract.md#the-isolation-of-a-local-run",
          "docs/contract.md#the-intent-reviewer", "docs/contract.md#the-reviewer-of-the-code",
          "docs/contract.md#the-merge-by-the-verdict")
-PARTS = ("run on the code host", "local run of a person", "isolation of a run", "intent reviewer", "reviewer of the code",
-         "verdict that merges by tier")
+PARTS = {"run on the code host": ("docs/contract.md#the-run",),
+         "local run of a person": ("docs/contract.md#the-local-run",),
+         "isolation of a run": ("docs/contract.md#the-isolation-of-a-local-run",),
+         "two reviewers": ("docs/contract.md#the-intent-reviewer", "docs/contract.md#the-reviewer-of-the-code"),
+         "verdict that merges by tier": ("docs/contract.md#the-merge-by-the-verdict",)}
+MIN_MOVED_WORDS = 8    # a sentence of the README of at least this many words that a document of `docs/` holds is moved text
 LINK = re.compile(r"\]\((docs/(?:contract|product)\.md)#([^)]+)\)")
 MAX_README_LINES = 100
 GIT_USER = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
@@ -67,18 +71,30 @@ def versions() -> list[str]:
 
 class Readme(unittest.TestCase):
     def test_the_readme_names_each_part_of_the_factory_with_a_link(self):
-        """work-item-272, check 1: the section `## The factory` before `## Documents` names each part with a link whose
-        anchor is a heading of its target file; the five links of the scope stand; at most 100 lines; each command of
-        `charter/bin/` is still named."""
+        """work-item-272, check 1: the section `## The factory` before `## Documents` names each part with its link in
+        the same item, and each link has an anchor that is a heading of its target file; the five links of the scope
+        stand; no sentence of the section is text of `docs/`; at most 100 lines; each command of `charter/bin/` is
+        still named."""
         text = (ROOT / "README.md").read_text()
         self.assertLessEqual(len(text.splitlines()), MAX_README_LINES)
         self.assertIn("\n## The factory\n", text)
         self.assertLess(text.index("\n## The factory\n"), text.index("\n## Documents\n"))
         section = text.split("\n## The factory\n", 1)[1].split("\n## ", 1)[0]
         flat = one_line(section)
-        for part in PARTS:
+        self.assertIn("intent reviewer", flat.lower())
+        self.assertIn("reviewer of the code", flat.lower())
+        items = [one_line(item) for item in section.split("\n- ")[1:]]
+        for part, links in PARTS.items():
             with self.subTest(part=part):
-                self.assertIn(part, flat.lower())
+                item = next((item for item in items if part in item.lower()), "")
+                self.assertTrue(item, part)
+                for link in links:
+                    self.assertIn(f"]({link})", item)
+        docs = " ".join(one_line(path.read_text()) for path in sorted((ROOT / "docs").glob("*.md")))
+        for sentence in re.split(r"(?<=\.) ", flat):
+            if len(sentence.split()) >= MIN_MOVED_WORDS:
+                with self.subTest(sentence=sentence):
+                    self.assertNotIn(sentence, docs)
         for link in LINKS:
             with self.subTest(link=link):
                 self.assertIn(f"]({link})", section)
@@ -144,9 +160,11 @@ class Review(unittest.TestCase):
 
     def test_a_change_of_a_code_path_names_the_readme_in_the_list(self):
         """work-item-272, check 4: a change of `src/list.py` under the code path `src/**` puts the line of the README
-        after the lines of the diff files and before the empty line and the lines of the test changes."""
+        after the lines of the diff files and before the empty line and the lines of the test changes; the help text
+        of `diffs` names the line."""
         index, tests = self.diffs(self.repo())
         self.assertEqual(cr.README_LINE, README_LINE)
+        self.assertIn(README_LINE.split(": ", 1)[1], one_line(cr.__doc__))
         self.assertEqual(index.count(README_LINE), 1)
         at = index.index(README_LINE)
         self.assertEqual([line.split(": ", 1)[0] for line in index[1:at]], ["- 001.diff", "- 002.diff"])
