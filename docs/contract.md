@@ -1664,6 +1664,7 @@ decided on 2026-12-14 that the isolation is a setting; row B9 of `docs/decisions
 ```
 charter-container --contract FILE --root CLONE build [--toolchain FILE] [--print]
 charter-container --contract FILE --root CLONE run [--print] [-- ARGS...]
+charter-container --contract FILE --root CLONE checks [--print]
 ```
 
 The kind `container`. `build` writes the recipe of the image from `charter/templates/container/` into the folder of
@@ -1706,7 +1707,9 @@ issue) compare the file with the tool of the contract, the image of the repo, an
 Charter. With no file, a file that is not a JSON object, or one difference, the program refuses with exit code 1 and
 one line that names the image, the tool, and `charter-container build`, and calls no tool. `run --print` needs no
 file. The kind `sandbox-runtime` has no image and no such file. A person who built the image with the version 0.4.0
-builds it again: that image has an entry script that gets the limit from an option.
+builds it again: that image has an entry script that gets the limit from an option. The comment of the entry script
+on the owner of the clone changed (version 0.5.1), so the hash of the templates changed with it: a person with the kind
+`container` builds the image again.
 
 The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
 later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version
@@ -1768,13 +1771,32 @@ on a terminal Ctrl-C does not reach `claude`, and a session with a person is not
 processes of the step and its folder stay. The tools of the repo are the tools of the computer of the person, so a
 check can pass there and fail on the code host; the agent runs on the kernel of that computer, the limit that the
 page of the Agent SDK "Securely deploying AI agents" names; a tool that ignores `TMPDIR` and writes into the
-temporary folder of the user fails; and the package is a beta research preview, tested at version 0.0.83 on macOS.
+temporary folder of the user is refused that write (point 5 of the setup below); and the package is a beta research preview, tested at version 0.0.83 on macOS.
 The runtime on Linux, with bubblewrap, is not tested.
 
 The token of Claude comes from the environment of the person: each of `ANTHROPIC_API_KEY` and
 `CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`) into a container, and into the new
 environment of `srt` for the sandbox runtime, so its value is in no argument, no printed line, and no file. With
 neither, `run` refuses and names the two. No token of the code host goes in, and no env file is used.
+
+`checks` (version 0.5.1) runs only the commands of `checks.quality` of the contract of the person, read as
+`charter-local` reads it at its start (the effective contract), in the order of the contract, each in a fresh step of
+the isolation, the step of a check of step 5 of "The local run": one function builds it for both. With the kind
+`sandbox-runtime`, `srt` with a folder of a step of its own, no host, `.git` closed for writes, and `sh -c COMMAND` in
+the clone; with the kind `container`, a fresh container of the image with `--check COMMAND`. It starts no agent and
+passes no token, also when one is set, and it needs none: the refusal of `run` with no token does not hold for it. It
+calls no `gh`, needs no login, and reads no issue. It makes no commit, switches no branch, and does not reset or clean
+the work tree: it runs on the clone as it is, so a file of the person that is not committed stays, and only a file
+that a check command writes changes the clone. Its output: before each command one line `check: <command>`, then the
+standard output and the error stream of the command, then `check: <command>: pass` or `check: <command>: fail (exit
+code <N>)`. A failed command does not stop the others. The exit code is 0 when each command passes, else the exit code
+of the first command that fails, in the order of the contract. A contract with no command in `checks.quality` is
+refused, exit code 1, with one line that names the field, and no step starts; the other refusals and exit codes are
+those of `run`, the record of a build of the kind `container` included. With `--print`, it prints the line `check:`
+and the launch of each command as `run --print` prints the launch of an agent, runs nothing, makes no folder of a step,
+and ends with 0. At the end of each step its folder goes and each process of its group ends, also when SIGTERM or
+SIGINT ends the command, with the exit code 130. A person proves a tool folder and each new check line with it, also
+with a copy of the contract in a folder outside the clone, `--contract COPY`.
 
 With `--print`, a subcommand prints the command, one argument per line, and runs nothing; for the sandbox runtime it
 prints the settings and the names of the environment too, never a value, and makes no folder of a step. `build
@@ -1789,6 +1811,42 @@ has `container.hosts` and is refused until the person moves the hosts, so no suc
 without a change by the person. With no `--print` and no tool of the kind on the path it cannot run, the exit code 2. A
 sandbox of Claude Code inside a container is not used: bubblewrap does not start in a default container. Windows is
 not covered.
+
+### The setup of a local run with the sandbox runtime
+
+A person, or the session that works on a repo, builds the setup of a local run of that repo with the sandbox runtime
+from this part. The leader decided on 2026-12-15 that the session that works on a repo owns the setup of the local
+factory for that repo, and that Charter answers its questions. The points come from the first setup of a real repo
+with the sandbox runtime, gaps G1 to G7 of issue 255.
+
+1. The environment of a step is new (step 2 of the sandbox runtime): no variable of the person goes in but the ones
+   named there. Each variable that the tools of the repo need, such as a variable of the home of a tool, comes from a
+   wrapper in the check line, `export NAME=VALUE && <command>`, or from a small script that the check line calls
+   (gap G6).
+2. A tool folder: a folder outside the clone and outside the folder of the person, such as `~/charter-tools/<repo>`,
+   that holds the tools of the repo that are not in the system folders (a toolchain, a package manager, and their
+   installed packages), and the wrappers of the check lines. Its path goes into `isolation.read`, so a step can read
+   it; a step cannot write it.
+3. A cache that a tool must write: a folder of `isolation.read` is open for reads only, so a tool that writes into its
+   cache there fails. The wrapper copies the cache into the temporary folder of the step, `$TMPDIR`, and points the
+   tool there with its variable, before the command starts (gap G1).
+4. `~` in a check line names the home folder of the step, since `HOME` is that folder, and not the home folder of the
+   person; so the path of a tool in a check line is absolute. In `isolation.read`, `~/` names the home folder of the
+   person, since the program reads that field outside the step (gap G3).
+5. A tool that ignores `TMPDIR` and writes into the temporary folder of the user is refused the write: it prints an
+   error line, and the check can still pass when the tool goes on without that file. A person reads the output of
+   `checks` for such a line, and points the tool to `$TMPDIR` with its own option or variable in the wrapper (gap G2).
+6. Build output that git ignores stays in the clone between runs: a local run removes only the files that git does
+   not ignore. A check must start from clean build output, so the wrapper removes the ignored build folders of the
+   repo before the build, such as with `git clean -fdX -- <folder>` or `rm -rf <folder>` (gap G7).
+7. The order of the work: build the tool folder; copy the contract of the person to a folder outside the clone, and
+   add the tool folder to `isolation.read` and the check lines of the repo to `checks.quality` of the copy; run
+   `charter-container --contract COPY --root CLONE checks` until each check line passes, one new line at a time; then
+   ask the person who holds the contract for the change of the contract, with the lines that passed. The session that
+   sets the repo up does not change the contract of the person itself.
+
+A field for a folder for a step to write and a field for ignored paths that a run removes do not exist: the wrapper
+does both today, and a field comes when a second repo needs the same.
 
 ### The local run
 

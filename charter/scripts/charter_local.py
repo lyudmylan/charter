@@ -641,7 +641,14 @@ def isolated(start: Start, args: list[str], tokens: list[str], review: Path | No
     """One step in the isolation of the contract: an agent, a check (`--check COMMAND`, no token), or the reviewer,
     with its review folder. The kind `container`: the command of a fresh container, with the label of a list. The
     kind `sandbox-runtime`: the command of `srt`, its new environment, the clone as its folder, and the folder of the
-    step, which goes at the end of the step."""
+    step, which goes at the end of the step. The step of a check is the one of `charter-container checks`,
+    `ccont.check_step`."""
+    if review is None and args[:1] == [CHECK_ARG]:
+        with ccont.check_step(start.isolation, start.root, start.folder, args[1]) as launch:
+            if start.isolation.kind == ccont.KIND_CONTAINER:
+                launch = launch._replace(command=labelled(launch.command))
+            yield launch
+        return
     if start.isolation.kind == ccont.KIND_CONTAINER:
         command = review_container(start, review, args) if review is not None else container(start, args, tokens)
         yield ccont.Launch(command)

@@ -17,6 +17,13 @@ fi
 
 # The agent takes the uid and the gid of the owner of the clone, so it can change the files of the clone and git
 # does not refuse the repo as of another owner. An owner of uid 0 gives the user agent: the agent is never root.
+# What the container shows as that owner depends on the computer:
+# - Linux with a rootful engine: the clone shows the uid of the person, the agent takes it, and each file that the
+#   agent writes belongs to the person.
+# - Linux with rootless Docker or Podman: the clone shows uid 0, the agent runs as agent, which maps to a sub-uid of
+#   the person, and cannot write the clone; a local run needs a rootful engine there.
+# - A Mac, with Docker Desktop or the container tool of Apple: the tool shares the folder of the computer and gives
+#   each file that the agent writes to the person on the Mac, whatever uid the container shows.
 AGENT_UID=$(stat -c %u "$WORKSPACE")
 AGENT_GID=$(stat -c %g "$WORKSPACE")
 if [ "$AGENT_UID" -eq 0 ] || [ "$AGENT_GID" -eq 0 ]; then

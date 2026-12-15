@@ -9,6 +9,7 @@ expected, else with 0. It removes its temporary folder.
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -848,10 +849,12 @@ def isolation_of_a_run(work: Path) -> bool:
     """The scenario "the isolation of a run": with the clone of the scenario "the folder of a person", `charter-person`
     with no option writes a contract with the kind `sandbox-runtime`. For that one contract, `charter-container build`
     says that the kind has no image, and `charter-container run --print` prints the command of `srt` and its settings,
-    with the hosts of the contract and the folder of the person closed for reads; with the kind `container` and the tool
-    `podman`, it prints the command of `podman`. With the tool `container`, the container tool of Apple, the printed
+    with the hosts of the contract and the folder of the person closed for reads, and `charter-container checks --print`
+    prints the step of `srt` of the check command, with `sh -c`, an empty list of hosts, and no name of a token; with the
+    kind `container` and the tool `podman`, it prints the command of `podman`. With the tool `container`, the container tool of Apple, the printed
     command holds no option for the limit "no new privileges"; a run refuses with no record of a build, `charter-container
-    build` writes the record, and a run then starts the tool. A fake `claude` and a fake `container` stand on the path; no
+    build` writes the record, and a run then starts the tool, and `charter-container checks` ends with 0 and prints the
+    line `pass` of the check command. A fake `claude` and a fake `container` stand on the path; no
     runtime and no container starts."""
     clone, folder, fake = work / "person-app", work / "isolation", work / "isolation-fake"
     fake.mkdir()
@@ -882,6 +885,12 @@ def isolation_of_a_run(work: Path) -> bool:
                 '"api.anthropic.com"', f'"{folder.resolve()}"', f'"{clone.resolve() / ".git"}"',
                 "environment: CLAUDE_CODE_OAUTH_TOKEN", absent=(value, "GH_TOKEN", "--mount")):
         return False
+    checked = subprocess.run([str(BIN / "charter-container"), *flags, "checks", "--print"], cwd=work,
+                             capture_output=True, text=True, check=False, env=env)
+    if not step("the isolation of a run, the checks of the contract", checked, 0, f"check: {PRODUCT_COMMAND}\nsrt\n",
+                "exec sh -c " + shlex.quote(PRODUCT_COMMAND) + "\n", '"allowedDomains": []',
+                absent=(value, "GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "--mount")):
+        return False
     contract.write_text(contract.read_text().replace('kind = "sandbox-runtime"\n', 'kind = "container"\ntool = "podman"\n'))
     if not step("the isolation of a run, a container tool", printed(), 0, "podman\nrun\n--rm\n",
                 f"--mount\ntype=bind,source={clone.resolve()},target=/workspace\n", "-p\nhello\n",
@@ -907,8 +916,11 @@ def isolation_of_a_run(work: Path) -> bool:
     if not step("the isolation of a run, the record of a build", file(folder / "image.json"), 0,
                 '"tool": "container"', '"image": "charter-run-sample-app"', '"recipe": "'):
         return False
-    return step("the isolation of a run, a step with the record", tool("run", "--", "-p", "hello"), 0,
-                absent=("refused",))
+    if not step("the isolation of a run, a step with the record", tool("run", "--", "-p", "hello"), 0,
+                absent=("refused",)):
+        return False
+    return step("the isolation of a run, the checks with the record", tool("checks"), 0,
+                f"check: {PRODUCT_COMMAND}: pass\n", absent=("refused",))
 
 
 LOCAL_GH = r'''#!/usr/bin/env python3
