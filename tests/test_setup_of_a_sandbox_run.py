@@ -7,7 +7,6 @@ search path and log each call. Intent: work-item-255. Run: python3 -m unittest d
 Each test names the intent and the check that it implements, in its docstring.
 """
 
-import hashlib
 import json
 import os
 import re
@@ -34,9 +33,9 @@ API_VALUE = "fake-api-" + "value-5"
 TOKENS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GH_TOKEN")
 PASSES = "echo one-out && echo one-err >&2"
 FAILS = "echo two-out; exit 3"
-# The SHA-256 of the lines of `charter/templates/container/entry.sh` that are not comments, on the base commit of this
-# change: a change of the comment changes no line that runs.
-ENTRY_CODE_SHA256 = "96a41f01a81e33410c98af5fe7e324d3b9b78963005185952f2a9707868410b6"
+# The hash of the three templates of the recipe at the version 0.5.0, as `recipe_hash` gives it. This change keeps it:
+# a change of the hash asks each person with the kind `container` for a new build of the image.
+RECIPE_SHA256 = "7b0020c489664c8e4b1452bfd747bef91f44b24c285dd275c41a1e0399a92cf8"
 
 
 def set_checks(contract: Path, *commands: str) -> None:
@@ -330,12 +329,6 @@ class Checks(Fixture):
                 self.assert_no_step()
 
 
-def entry_code(text: str) -> str:
-    """The SHA-256 of the lines of a script that are not comments."""
-    lines = [line for line in text.splitlines(keepends=True) if not line.lstrip().startswith("#")]
-    return hashlib.sha256("".join(lines).encode()).hexdigest()
-
-
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
         """work-item-255, check 8."""
@@ -353,7 +346,7 @@ class Texts(unittest.TestCase):
             self.assertIn(part, flat)
         self.assertGreaterEqual(flat.count(" G"), 5)
         doc = " ".join(contract[isolation:setup].split())
-        self.assertIn("a person with the kind `container` builds the image again", doc)
+        self.assertIn("a person with an image of the version 0.5.0 builds nothing again", doc)
         self.assertIn("`checks`", ccont.__doc__)
         self.assertIn("checks [--print]", ccont.__doc__)
         product = " ".join((ROOT / "docs" / "product.md").read_text().split())
@@ -369,16 +362,16 @@ class Texts(unittest.TestCase):
         self.assertGreater(tuple(int(part) for part in versions[0].split(".")), (0, 5, 0))
         self.assertIn(f"(version {versions[0]})", doc)
 
-    def test_the_entry_script_says_what_holds_on_linux_and_on_a_mac(self):
+    def test_the_recipe_keeps_its_hash_and_the_document_names_the_owner_of_the_clone(self):
         """work-item-255, check 9."""
-        entry = (ROOT / "charter" / "templates" / "container" / "entry.sh").read_text()
-        self.assertEqual(entry_code(entry), ENTRY_CODE_SHA256, "only comment lines change")
-        comment = " ".join(line.lstrip("# ").strip() for line in entry.splitlines() if line.startswith("#"))
-        for part in ("Linux with a rootful engine", "rootless Docker or Podman", "A Mac", "Docker Desktop",
-                     "the container tool of Apple", "belongs to the person"):
-            self.assertIn(part, comment)
+        self.assertEqual(ccont.recipe_hash(), RECIPE_SHA256, "no file of the recipe changes: no image is built again")
         contract = " ".join((ROOT / "docs" / "contract.md").read_text().split())
-        self.assertIn("a person with the kind `container` builds the image again", contract)
+        for part in ("On Linux with a rootful engine, the clone shows the uid of the person",
+                     "with rootless Docker or Podman the clone belongs to uid 0 in the container",
+                     "On a Mac, with Docker Desktop or the container tool of Apple",
+                     "gives each file that the agent writes to the person on the Mac",
+                     "a person with an image of the version 0.5.0 builds nothing again"):
+            self.assertIn(part, contract)
 
 
 if __name__ == "__main__":

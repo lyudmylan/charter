@@ -21,10 +21,10 @@ Intent: `intents/work-item-255.md`, checks 1 to 12.
    - The docstring and the help text name `checks`.
 2. `charter/scripts/charter_local.py`: `isolated` builds the step of a check (`--check COMMAND` with no review)
    through `ccont.check_step`, and adds the label of a list to the command of a container as today.
-3. `charter/templates/container/entry.sh`: only the comment above the uid and the gid of the owner of the clone: Linux
-   with a rootful engine, rootless Docker or Podman, and the Mac (Docker Desktop, the container tool of Apple).
+3. No file of the recipe changes. The three cases of the owner of the clone (Linux with a rootful engine, rootless
+   Docker or Podman, and the Mac) go into "The isolation of a local run" of `docs/contract.md`.
 4. `docs/contract.md`: the synopsis line of `checks` and its paragraph in "The isolation of a local run", the sentence
-   that a person with the kind `container` builds the image again at this version, and the new part
+   that a person with an image of the version 0.5.0 builds nothing again, and the new part
    `### The setup of a local run with the sandbox runtime` with its seven passages and the sentence on the two fields
    that do not exist.
 5. `docs/product.md`: one sentence of the local run on `charter-container checks` and the setup part.
@@ -35,7 +35,7 @@ Intent: `intents/work-item-255.md`, checks 1 to 12.
 
 ## Files
 
-`charter/scripts/charter_container.py`, `charter/scripts/charter_local.py`, `charter/templates/container/entry.sh`,
+`charter/scripts/charter_container.py`, `charter/scripts/charter_local.py`,
 `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`, `docs/contract.md`,
 `docs/product.md`, `docs/decisions.md`, `tests/test_setup_of_a_sandbox_run.py`, `tests/product.py`,
 `plans/work-item-255.md`.
@@ -45,6 +45,6 @@ Intent: `intents/work-item-255.md`, checks 1 to 12.
 `tests/test_setup_of_a_sandbox_run.py`, a new file, with the stand-in `srt` of
 `tests/test_isolation_of_a_local_run.py` and the fake `gh` and `docker` of `tests/test_local_run.py`, and stand-ins of
 `gh` and `claude` that log each call. Classes: `Checks` (checks 1 to 7) and `Texts` (checks 8 and 9; check 9 compares
-the lines of `entry.sh` that are not comments with the base commit, read with `git show`, or with a copy of those
-lines in the test when the history is absent). The product test gets the two steps of check 12. The existing tests
+the hash of the recipe with the hash of the version 0.5.0 and reads the three cases of the owner of the clone in the
+contract document). The product test gets the two steps of check 12. The existing tests
 must still pass (check 10), and the quality commands of the contract (check 11).

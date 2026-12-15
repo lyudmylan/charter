@@ -85,15 +85,15 @@ checks of that setup with one command.
      session that sets the repo up does not change the contract of the person itself.
   The part ends with one sentence that the field for a folder that a step can write and the field for ignored paths
   that a run removes do not exist: the wrapper does both today.
-- `charter/templates/container/entry.sh`: the comment above the lines that take the uid and the gid of the owner of
-  the clone says what holds on Linux and what holds on a Mac (gap 2 of the draft), in agreement with
-  "The isolation of a local run": on Linux with a rootful engine the clone shows the uid of the person, the agent
-  takes it, and the files that the agent writes belong to the person; with rootless Docker or Podman the clone shows
-  uid 0, the agent runs as `agent`, and cannot write the clone; on a Mac (Docker Desktop, or the container tool of
-  Apple) the tool shares the folder of the computer and gives each file that the agent writes to the person on the
-  Mac, whatever uid the container shows. Only comment lines change: each line of the script that is not a comment
-  stays as it is. The hash of the templates of the recipe changes with it, so a person with the kind `container`
-  builds the image again; "The isolation of a local run" says so in one sentence, at the version of this change.
+- The owner of the files in a container (gap 2 of the draft). "The isolation of a local run" of the contract
+  document says what the container shows as the owner of the clone: on Linux with a rootful engine the clone shows
+  the uid of the person, the agent takes it, and the files that the agent writes belong to the person; with rootless
+  Docker or Podman the clone shows uid 0, the agent runs as `agent`, and cannot write the clone; on a Mac (Docker
+  Desktop, or the container tool of Apple) the tool shares the folder of the computer and gives each file that the
+  agent writes to the person on the Mac, whatever uid the container shows. No file of the recipe of the image
+  changes, also no comment of the entry script: a change of a comment changes the hash of the templates of the
+  recipe, and each person with the kind `container` would have to build the image again. The same section says so in
+  one sentence.
 - `docs/product.md`: one sentence of the local run says that `charter-container checks` runs only the check commands
   of the contract of the person in its isolation, and that the contract document has the setup of a local run with
   the sandbox runtime.
@@ -173,10 +173,10 @@ Each check proves one sentence of the scope. Each is automatic; this work item h
    checks`; `docs/decisions.md` has the row of the checks and the wrapper; both manifests name the same version after
    0.5.0.
    test: `tests/test_setup_of_a_sandbox_run.py::Texts.test_the_documents_and_the_version`
-9. The comment of `charter/templates/container/entry.sh` on the owner of the clone names Linux, rootless Docker or
-   Podman, and the Mac; each line of the script that is not a comment is the same as on the base commit of this
-   change; the contract document says that a person with the kind `container` builds the image again.
-   test: `tests/test_setup_of_a_sandbox_run.py::Texts.test_the_entry_script_says_what_holds_on_linux_and_on_a_mac`
+9. The contract document names what the container shows as the owner of the clone on Linux with a rootful engine,
+   with rootless Docker or Podman, and on a Mac. The hash of the templates of the recipe is the hash of the version
+   0.5.0, so no person builds an image again, and the contract document says so.
+   test: `tests/test_setup_of_a_sandbox_run.py::Texts.test_the_recipe_keeps_its_hash_and_the_document_names_the_owner_of_the_clone`
 10. The existing tests still pass, among them the tests of the isolation of a local run, of the container, and of
    the local run.
    command: `python3 -m unittest discover -s tests`

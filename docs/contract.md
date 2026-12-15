@@ -1707,18 +1707,22 @@ issue) compare the file with the tool of the contract, the image of the repo, an
 Charter. With no file, a file that is not a JSON object, or one difference, the program refuses with exit code 1 and
 one line that names the image, the tool, and `charter-container build`, and calls no tool. `run --print` needs no
 file. The kind `sandbox-runtime` has no image and no such file. A person who built the image with the version 0.4.0
-builds it again: that image has an entry script that gets the limit from an option. The comment of the entry script
-on the owner of the clone changed (version 0.5.1), so the hash of the templates changed with it: a person with the kind
-`container` builds the image again.
+builds it again: that image has an entry script that gets the limit from an option. A change of a comment of a
+file of the recipe changes the hash too, so the version 0.5.1 changes no file of the recipe, and a person with an
+image of the version 0.5.0 builds nothing again.
 
 The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
 later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version
 1.7.1: the build of the image, the firewall script, the mounts of a run and of a review, a variable that goes in by
 its name, the standard input, a file lock on a folder that the tool shares from the computer, and, on a small test
 repo, a run of an issue to a change request and a review. They did not cover the check command of a real repo, an
-answer, the verdict, and the list. The run needs a rootful engine: with rootless Docker or Podman the clone belongs to
+answer, the verdict, and the list. What the container shows as the owner of the clone depends on the computer. On
+Linux with a rootful engine, the clone shows the uid of the person, the agent takes it, and each file that the agent
+writes belongs to the person. The run needs a rootful engine: with rootless Docker or Podman the clone belongs to
 uid 0 in the container, the agent then runs as `agent`, which maps to a sub-uid of the person, and cannot write the
-clone. The local run works on a Linux computer with a rootful Docker Engine and on macOS with Docker Desktop, where
+clone. On a Mac, with Docker Desktop or the container tool of Apple, the tool shares the folder of the computer and
+gives each file that the agent writes to the person on the Mac, whatever uid the container shows. The local run works
+on a Linux computer with a rootful Docker Engine and on macOS with Docker Desktop, where
 the manual checks of 2026-12-10 ran (version 0.3.75); the manual checks of the intents of the local run say "on a
 Linux computer", and an intent stays as it was approved. A tool other than `docker` that takes the same options works
 with no change of Charter, and the program gives no tool the option for the limit "no new privileges": only the
