@@ -196,6 +196,43 @@ class Temporary(Folder):
                 shutil.rmtree(folder, ignore_errors=True)
 
 
+class Git(Folder):
+    GIT_PROBE = ("import json, subprocess, unittest\nfrom pathlib import Path\n\nclass Probe(unittest.TestCase):\n"
+                 "    def test_probe(self):\n"
+                 "        subprocess.run(['git', 'init', '-q', {repo!r}], check=True)\n"
+                 "        found = {{key: subprocess.run(['git', '-C', {repo!r}, 'config', '--get', key],\n"
+                 "                                     capture_output=True, text=True).stdout.strip()\n"
+                 "                 for key in {keys!r}}}\n"
+                 "        Path({out!r}).write_text(json.dumps(found))\n")
+
+    @unittest.skipUnless(shutil.which("git"), "git is not on this computer")
+    def test_git_starts_no_cleanup_in_the_background_in_a_child_process(self):
+        """tests-start-no-background-cleanup-of-git, check 1: a real git in a child process of the runner reads the two
+        settings from its environment, also when the environment of the runner holds a setting of its own."""
+        out, repo = self.folder / "git.json", self.folder / "repo"
+        keys = [key for key, _ in suite.GIT_SETTINGS] + ["user.name"]
+        self.write("test_git.py", self.GIT_PROBE.format(repo=str(repo), keys=keys, out=str(out)))
+        env = {**os.environ, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "probe"}
+        done = subprocess.run([sys.executable, str(TESTS / "suite.py"), "--folder", str(self.folder)], env=env,
+                              capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(json.loads(out.read_text()), {**dict(suite.GIT_SETTINGS), "user.name": "probe"})
+
+    def test_the_settings_come_after_the_settings_of_the_environment(self):
+        """tests-start-no-background-cleanup-of-git, check 1: the variables continue the count of the environment."""
+        self.assertEqual(suite.git_settings({}), {
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
+            "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0"})
+        self.assertEqual(suite.git_settings({"GIT_CONFIG_COUNT": "3"})["GIT_CONFIG_COUNT"], "5")
+        self.assertIn("GIT_CONFIG_KEY_4", suite.git_settings({"GIT_CONFIG_COUNT": "3"}))
+        env, made = suite.environment("test_any")
+        try:
+            self.assertEqual(env["GIT_CONFIG_KEY_" + str(int(env["GIT_CONFIG_COUNT"]) - 1)], "gc.auto")
+        finally:
+            for folder in made:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
 class Texts(unittest.TestCase):
     def test_the_contract_and_the_readme_name_the_runner(self):
         """faster-test-suite, check 7: the quality check of the contract is the runner, and the README names it."""
