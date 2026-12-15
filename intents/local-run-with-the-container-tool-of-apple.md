@@ -35,6 +35,8 @@ gives.
   - The steps of the toolchain are a file of the person and are not in the hash: the person who changes them builds
     the image again.
 - The kind `sandbox-runtime` has no image and no such file. Nothing changes for it.
+- The record of a run. Each record of a local run names the command of the tool of its isolation, in
+  `isolation_tool`: the container tool of the contract, or `srt`. So a record says which of two container tools ran.
 - The documents. `docs/contract.md` and `docs/product.md` say where the limit comes from, name the file of the build
   and the refusal, and name the container tool of Apple as a tested value of `isolation.tool`, with what it needs
   (Apple silicon, macOS 26 or later, its service started) and what the tests did not cover. The comment of
@@ -65,10 +67,12 @@ a small program on the search path that writes its arguments to a file. No test 
 
 1. With `isolation.tool = "container"`, the printed command of the build and of the run of an agent, and the command
    that `charter-local` gives the stand-in for an agent, a check, and a review, start with `container`. No command
-   holds `--security-opt`. Each other argument of the run of an agent is the argument of today.
+   holds `--security-opt`. Each other argument of the run of an agent is the argument of today. The record of the
+   run and the record of the review name the tool, `container`.
    test: `tests/test_local_run_with_the_container_tool_of_apple.py::Commands.test_no_command_holds_an_option_for_the_limit`
    test: `tests/test_local_run_with_the_container_tool_of_apple.py::Commands.test_each_step_of_a_local_run_starts_the_tool`
    test: `tests/test_local_run_with_the_container_tool_of_apple.py::ReviewCommand.test_the_review_starts_the_tool`
+   test: `tests/test_local_run_with_the_container_tool_of_apple.py::Commands.test_the_record_of_a_run_names_the_tool`
 2. The entry script: each call of `setpriv` holds `--no-new-privs` and starts its command through the proof line, for
    the agent and for a check command.
    test: `tests/test_local_run_with_the_container_tool_of_apple.py::Entry.test_each_drop_of_root_sets_the_limit_and_proves_it`
@@ -94,7 +98,9 @@ a small program on the search path that writes its arguments to a file. No test 
    with the record of a build in the folder of its person.
    command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`
    command: `python3 charter/scripts/charter_check.py all charter.toml`
-7. `python3 tests/product.py` passes.
+7. `python3 tests/product.py` passes, with the scenario "the isolation of a run". Its steps for the tool `container`
+   show the printed command with no option for the limit, the refusal of a run with no record of a build, the record
+   that a build writes, and a run that starts the tool with the record.
    command: `python3 tests/product.py`
 
 ## Manual checks

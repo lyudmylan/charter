@@ -26,6 +26,7 @@ the Mac of the leader with the real container tool of Apple.
 3. `charter/scripts/charter_local.py`: the start of each command that starts a step calls `ccont.check_built` beside
    `ccont.check_folders` and `ccont.check_user`, and gives its refusal as the refusal of the local run. The program
    of a list refuses at its start in the same way, before the first issue.
+   `isolation_fields` gives each record the key `isolation_tool`, the tool of the isolation of the contract.
 4. `charter/templates/person.toml`: the comment of `isolation.tool` names the two tested values, `docker` and
    `container`, the container tool of Apple. `charter/schema/contract.toml`: the note of `isolation.tool` says the
    same.
@@ -50,7 +51,8 @@ start a step of the kind `container` or read the entry script or the run command
 `tests/test_isolation_of_a_local_run.py`, `tests/test_local_run.py`, `tests/test_local_review.py`,
 `tests/test_local_answer.py`, `tests/test_local_verdict.py`, `tests/test_local_headings.py`,
 `tests/test_local_queue.py`, `tests/test_small_points_of_the_local_run.py`, and others that a run of the suite names.
-`tests/product.py`, for the record of a build in its scenarios of a local run.
+`tests/product.py`, for the record of a build in its scenarios of a local run, and for the steps of the tool
+`container` in its scenario "the isolation of a run" (check 7).
 `plans/local-run-with-the-container-tool-of-apple.md`.
 
 ## Tests
@@ -62,7 +64,7 @@ arguments to a log.
 - `Commands`, check 1: the printed build and run with `isolation.tool = "container"`; the commands of an agent and
   of a check that `charter-local` gives the stand-in. None holds `--security-opt`; the run of an agent has each other
   argument of today, in the order of today. `ReviewCommand`, check 1, on the fixture of the tests of the review: the
-  command of a review.
+  command of a review. Both classes read the record: it names the tool.
 - `Entry`, check 2: the text of the entry script. Each `setpriv` call holds `--no-new-privs` and gives its command
   to `sh -c` with the proof line first.
 - `Entry`, check 3: the proof line, read from the script by its variable. With `setpriv --no-new-privs`, the line and

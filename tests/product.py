@@ -849,7 +849,10 @@ def isolation_of_a_run(work: Path) -> bool:
     with no option writes a contract with the kind `sandbox-runtime`. For that one contract, `charter-container build`
     says that the kind has no image, and `charter-container run --print` prints the command of `srt` and its settings,
     with the hosts of the contract and the folder of the person closed for reads; with the kind `container` and the tool
-    `podman`, it prints the command of `podman`. A fake `claude` stands on the path; no runtime and no container starts."""
+    `podman`, it prints the command of `podman`. With the tool `container`, the container tool of Apple, the printed
+    command holds no option for the limit "no new privileges"; a run refuses with no record of a build, `charter-container
+    build` writes the record, and a run then starts the tool. A fake `claude` and a fake `container` stand on the path; no
+    runtime and no container starts."""
     clone, folder, fake = work / "person-app", work / "isolation", work / "isolation-fake"
     fake.mkdir()
     (fake / "claude").write_text("#!/bin/sh\nexit 0\n")
@@ -880,9 +883,32 @@ def isolation_of_a_run(work: Path) -> bool:
                 "environment: CLAUDE_CODE_OAUTH_TOKEN", absent=(value, "GH_TOKEN", "--mount")):
         return False
     contract.write_text(contract.read_text().replace('kind = "sandbox-runtime"\n', 'kind = "container"\ntool = "podman"\n'))
-    return step("the isolation of a run, a container tool", printed(), 0, "podman\nrun\n--rm\n",
+    if not step("the isolation of a run, a container tool", printed(), 0, "podman\nrun\n--rm\n",
                 f"--mount\ntype=bind,source={clone.resolve()},target=/workspace\n", "-p\nhello\n",
-                absent=(value, "srt\n", "docker"))
+                absent=(value, "srt\n", "docker")):
+        return False
+    # The container tool of Apple: no option for the limit "no new privileges", and no step without the record of a build.
+    contract.write_text(contract.read_text().replace('tool = "podman"\n', 'tool = "container"\n'))
+    if not step("the isolation of a run, the container tool of Apple", printed(), 0, "container\nrun\n--rm\n",
+                "--cap-add\nNET_ADMIN\n", "-p\nhello\n", absent=(value, "--security-opt", "no-new-privileges")):
+        return False
+    (fake / "container").write_text("#!/bin/sh\nexit 0\n")
+    (fake / "container").chmod(0o755)
+
+    def tool(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([str(BIN / "charter-container"), *flags, *args], cwd=work, capture_output=True, text=True,
+                              check=False, env=env)
+
+    if not step("the isolation of a run, no record of a build", tool("run", "--", "-p", "hello"), 1,
+                "refused: no image charter-run-sample-app of the tool container", "charter-container build"):
+        return False
+    if not step("the isolation of a run, the build", tool("build"), 0, "written:"):
+        return False
+    if not step("the isolation of a run, the record of a build", file(folder / "image.json"), 0,
+                '"tool": "container"', '"image": "charter-run-sample-app"', '"recipe": "'):
+        return False
+    return step("the isolation of a run, a step with the record", tool("run", "--", "-p", "hello"), 0,
+                absent=("refused",))
 
 
 LOCAL_GH = r'''#!/usr/bin/env python3

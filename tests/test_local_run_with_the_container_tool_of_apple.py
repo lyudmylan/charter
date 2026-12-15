@@ -1,6 +1,6 @@
 """Tests of a local run with the container tool of Apple: the tool `container` gets no option for the limit "no new
 privileges", the entry script of the image sets and proves that limit, and a record of the build, `image.json`, guards
-each step of the kind `container`. No test starts a real container tool, and none uses the network or a token: a
+each step of the kind `container`. The record of a run names the tool. No test starts a real container tool, and none uses the network or a token: a
 stand-in `container` on the search path writes its arguments to a log, and `--print` starts nothing.
 Intent: local-run-with-the-container-tool-of-apple. Run: python3 -m unittest discover -s tests
 
@@ -114,6 +114,15 @@ class Commands(lr.Temp):
         self.assertEqual(agent[:3], ["run", "--rm", "--interactive"])
         self.assertIn("--cap-add", agent)
 
+    def test_the_record_of_a_run_names_the_tool(self):
+        """local-run-with-the-container-tool-of-apple, check 1."""
+        result = self.local()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        records = self.records()
+        self.assertEqual(len(records), 1)
+        self.assertEqual((records[0]["isolation"], records[0]["isolation_tool"], records[0]["isolation_version"]),
+                         ("container", TOOL, None))
+
 
 class ReviewCommand(lrv.Temp):
     def test_the_review_starts_the_tool(self):
@@ -130,6 +139,8 @@ class ReviewCommand(lrv.Temp):
         self.assertNotIn(NO_LIMIT_OPTION, calls[0])
         self.assertNotIn("no-new-privileges", "\n".join(calls[0]))
         self.assertEqual(self.docker_calls(), [], "the review starts no tool docker")
+        records = [json.loads(p.read_text()) for p in (self.folder / "records").glob("*-review.json")]
+        self.assertEqual([record["isolation_tool"] for record in records], [TOOL])
 
 
 # ---------------------------------------------------------------------------
@@ -169,6 +180,8 @@ class Entry(unittest.TestCase):
         done = subprocess.run(["setpriv", "--no-new-privs", "--", *command], capture_output=True, text=True,
                               check=False, stdin=subprocess.DEVNULL)
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "ran\n", ""))
+        if re.search(r"(?m)^NoNewPrivs:\s*1$", Path("/proc/self/status").read_text()):
+            self.skipTest("the process of the tests has the limit already: the half without the limit cannot run here")
         done = subprocess.run(command, capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
         self.assertEqual(done.returncode, 1)
         self.assertEqual(done.stdout, "", "the command after the proof line does not run")
