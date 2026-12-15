@@ -518,9 +518,9 @@ class Record(Temp):
         for record in records:
             self.assertEqual(set(record), {"issue", "branch", "outcome", "reason", "turns", "duration_seconds",
                                            "cost_usd", "commit", "url", "started", "isolation", "isolation_tool",
-                                           "isolation_version"})
-            self.assertEqual((record["isolation"], record["isolation_tool"], record["isolation_version"]),
-                             ("container", "docker", None))
+                                           "isolation_version", "model"})
+            self.assertEqual((record["isolation"], record["isolation_tool"], record["isolation_version"],
+                              record["model"]), ("container", "docker", None, None))
         # A failed agent also writes its record, with the numbers of its result.
         self.set_issue()
         result = self.local(FAKE_AGENT_CODE="1")

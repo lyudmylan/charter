@@ -1689,10 +1689,17 @@ def cmd_tier(args) -> int:
     return cc.PASS
 
 
+def model_given(values: dict, role: str) -> str | None:
+    """The model of one agent role that the contract gives, or None when it gives none. The agent of a local run calls
+    it: with no value, it keeps the default model of the person, not the default of Charter."""
+    value = values.get(FIELD_MODEL.format(role=role))
+    return str(value) if value else None
+
+
 def model_of(values: dict, role: str) -> str:
     """The model of one agent role: the value of the contract, else the default of Charter. The command `model` and
     the review of a local run call it."""
-    return str(values.get(FIELD_MODEL.format(role=role)) or DEFAULT_MODELS[role])
+    return model_given(values, role) or DEFAULT_MODELS[role]
 
 
 def cmd_model(args) -> int:

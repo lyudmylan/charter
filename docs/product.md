@@ -83,6 +83,9 @@ boundary of the contract of the person, pushes the branch, and opens the change 
 contract, with no text of Charter and no attribution; a line of the summary of the agent that holds such text, the
 word charter, or a link that closes an issue is dropped from the change request. The summary says what the change
 does and why; a line on the work of the agent, such as "Nothing is committed.", is dropped too.
+The output of each check of a local run is shown while the check runs, in the order of the events, so a person can
+tell a slow check from one that hangs; the agent of a local run runs on the model of `models.developer` of the
+contract of the person, else on the default model of the person.
 Also, a run checks its own change for private material before it publishes it, with the patterns of the verdict:
 the added lines, the commit messages, the title, and the text of the change request. The check runs outside the
 agent and tells the agent only the place and the field of each hit, never the pattern or the value, and

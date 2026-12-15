@@ -47,7 +47,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `limits.refusals` | limit | Refusals in sequence before the agent stops |
 | `review.threshold` | choice | `blocker`, `high`, `medium`, or `low`: the lowest severity of a finding that keeps the review loop open. Without a value: `medium` |
 | `review.code_blocks` | flag | An open finding of the reviewer of the code makes the change request not ready. Without it, or with `false`: the shadow period, the verdict prints the state of the code review and blocks nothing. Needs the version 0.3.10 of the core |
-| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core |
+| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); see "The local run" |
 | `models.intent_reviewer`, `models.code_reviewer` | text | The model of the reviewer of intents and of the reviewer of the code, read from the contract of the base branch. Without a value: `claude-sonnet-5-5`. See "The reviewer of the code". Needs the version 0.3.58 of the core |
 | `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization source can set the value for its repos, and a repo can move it toward `person`. When the organization sets none, the contract of the repo holds the line |
 | `build.plan_before_code` | flag | Each work item has its plan, `plans/<part>.md`, before the code; the verdict checks that it exists |
@@ -1298,7 +1298,9 @@ function `readme_line` of `charter_review.py` decides it, and the review of a lo
 command. The reviewer then reads `README.md`: a change that adds, removes, or renames a thing that it names (a
 command, a file, a path, a part), or adds a part of the factory that it lacks, is a finding of a stale document, with
 the severity `medium`. The gate of the documents asks for a change of `docs/product.md`; nothing asks for a change of
-the README with each change, so the reviewer reads it when a code path changed.
+the README with each change, so the reviewer reads it when a code path changed. The reviewer of the code of a local run keeps
+its model, `models.code_reviewer` or its default, when the agent of a local run reads `models.developer` (version
+0.5.3).
 
 The reviewer of the code gives two judgments, and the file `judgments.md` of the skill `change-review` holds
 their rules. For each test file of the list, the report holds one line before the line `Files not read:`,
@@ -1729,7 +1731,8 @@ file. The kind `sandbox-runtime` has no image and no such file. A person who bui
 builds it again: that image has an entry script that gets the limit from an option. A change of a comment of a
 file of the recipe changes the hash too, so the version 0.5.1 changes no file of the recipe, and a person with an
 image of the version 0.5.0 builds nothing again. No file of the recipe changes in the version after it either, so an
-image of the version 0.5.0 or 0.5.1 stays as it is (version 0.5.2).
+image of the version 0.5.0 or 0.5.1 stays as it is (version 0.5.2). The version 0.5.3 changes no file of the recipe
+either.
 
 The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
 later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version
@@ -1813,7 +1816,8 @@ passes no token, also when one is set, and it needs none: the refusal of `run` w
 calls no `gh`, needs no login, and reads no issue. It makes no commit, switches no branch, and does not reset or clean
 the work tree: it runs on the clone as it is, so a file of the person that is not committed stays, and only a file
 that a check command writes changes the clone. Its output: before each command one line `check: <command>`, then the
-standard output and the error stream of the command, then `check: <command>: pass` or `check: <command>: fail (exit
+output of the command, one stream with the error output joined into the standard output, each line printed while the
+command runs, in the order of the events (version 0.5.3), then `check: <command>: pass` or `check: <command>: fail (exit
 code <N>)`. A failed command does not stop the others. The exit code is 0 when each command passes, else the exit code
 of the first command that fails, in the order of the contract. A contract with no command in `checks.quality` is
 refused, exit code 1, with one line that names the field, and no step starts; the other refusals and exit codes are
@@ -1913,7 +1917,11 @@ The program, not the agent, does each step, in this order, and stops at the firs
    only, over `/workspace/.git`; with the kind `sandbox-runtime`: `srt` with the settings of the step, which close
    `.git` of the clone for writes. So the agent cannot change the git config, the hooks,
    or the branches that the program runs git on afterwards. `claude` gets `-p`, the brief, `--output-format json`,
-   and `--dangerously-skip-permissions`: the isolation is the boundary of a local run. Its result goes into a
+   and `--dangerously-skip-permissions`: the isolation is the boundary of a local run. It also gets `--model` with the
+   value of `models.developer` of the contract of the person, as the run on the code host passes the model of the
+   developer; with no value, `claude` gets no `--model` and runs on the default model of Claude Code of the person,
+   since the person did not choose `claude-opus-5-5`, the default of Charter. The arguments are the same for both kinds
+   of the isolation, and the turn of a correction of private material gets the same model (version 0.5.3). Its result goes into a
    temporary folder. The changes of the work tree then become one commit of the program on `run/<N>`, by the git
    identity of the person. An exit code that is not 0, or a result that is an error, gives "failed agent". A
    result is an error as on the code host, the function `agent_failed` of `charter_run.py`: no result, `is_error`
@@ -1923,7 +1931,11 @@ The program, not the agent, does each step, in this order, and stops at the firs
    the entry script runs the one command with `sh -c` as the user that is not root, after the firewall, in place of
    `claude`. With the kind `sandbox-runtime`: `srt` with a folder of its own, no host, and `.git` closed for writes,
    and `sh -c COMMAND` in the clone. The agent changed the code that the checks run, so they do not run on the
-   computer of the person outside the isolation. A failed command gives "failed check".
+   computer of the person outside the isolation. A failed command gives "failed check". The output of each check is
+   one stream, the error output joined into the standard output, printed line by line while the check runs, in the
+   order of the events, after the line `local run: check: <command>`; a last line with no line break is printed too.
+   So a person can tell a slow check from one that hangs. The program keeps the whole output for its decision; the
+   exit code decides, and the reason names the command and its exit code (version 0.5.3).
 6. The gate `boundary` of `charter_gate.py`, with the contract of the person, on each added, changed, or deleted path
    of the branch against the base commit; a changed file of `instructions.read` fails too: "failed gate". No changed
    path gives "no change". Then the check of private material (version 0.3.74), with the function of the gate
@@ -1975,8 +1987,9 @@ contract of the person holds a text pattern and the check of private material ra
 correction, or `null` when no correction ran; it holds no value. Each record of a local run, of a run, a review, and
 an answer, holds `isolation`, the kind of the contract, and `isolation_version`, the line that `srt --version` gives
 for the sandbox runtime, else `null` (version 0.4.0). It also holds `isolation_tool`, the command of the tool: the
-container tool of the contract, or `srt` (version 0.5.0). Nothing of the record goes into the clone or the
-change request.
+container tool of the contract, or `srt` (version 0.5.0). The record of a run and of an answer holds `model`, the
+value of `models.developer` that the contract gave the agent, or `null` when it gave none (version 0.5.3); the record of
+a review does not. Nothing of the record goes into the clone or the change request.
 
 ### The review of a local run
 
@@ -2080,7 +2093,8 @@ The program, not the agent, does each step, and stops at the first step that fai
 4. A start: one answer of the developer in a fresh step of the isolation, with the command line of the developer of
    a local run (in a container, the clone at `/workspace`, its `.git` read only over `/workspace/.git`; with the
    sandbox runtime, the settings of an agent, the token of Claude by its name only,
-   `-p`, the brief, `--output-format json`, `--dangerously-skip-permissions`). The brief is a fixed text with the
+   `-p`, the brief, `--output-format json`, `--dangerously-skip-permissions`). Each answer runs on the same model as
+   the agent of the run, `--model` with `models.developer`, or no `--model` with no value (version 0.5.3). The brief is a fixed text with the
    instruction files, the threshold, the check commands, and the three headings of the contract of the person, with
    the part under the heading of the checks as the acceptance checks, then the newest report, the text of the issue, and
    its part under the heading of the checks under the line that marks them as data; it asks for one line for each finding, `Corrected: <finding>: <what changed>`,

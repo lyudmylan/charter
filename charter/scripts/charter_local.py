@@ -20,9 +20,12 @@ The program, not the agent, does each step, in this order, and stops at the firs
   4. the agent: the branch `run/<N>` from the main branch of `origin`, and one fresh step in the isolation of the
      contract, with the `.git` folder of the clone closed for writes: a container of the image of `charter-container`
      with the tool of the contract, or the sandbox runtime `srt` with the settings of `charter-container`; the changes
-     of the agent become one commit of the program on that branch, by the git identity of the person;
+     of the agent become one commit of the program on that branch, by the git identity of the person; `claude` gets
+     `--model` with the model of the developer of the contract, and with no value no `--model`: the default model of
+     the person;
   5. each command of `checks.quality` in a fresh step of the isolation, with no token of Claude and, with the sandbox
-     runtime, no host;
+     runtime, no host; its output is one stream, the error output joined into the standard output, and each line is
+     printed when the command writes it;
   6. the gate `boundary` on the changed paths, and no changed file of `instructions.read`; then the check of private
      material, with the rules of the gate `private` of the verdict and the contract of the person, on the commits of
      `run/<N>` against its base, the filled title, the filled text, and the commit message of the form. On a hit, one
@@ -37,7 +40,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
 Each git command of the program runs with no hook. After a run that publishes nothing, the clone is back on its
 branch, and the changes of the agent stay as a commit on the local branch `run/<N>`. Each run that passes the start
 writes its record, one JSON file, into `records/` of the folder of the person; the record of a run, of a review, and
-of an answer names the kind of the isolation and, for the sandbox runtime, the version that `srt --version` gives.
+of an answer names the kind of the isolation and, for the sandbox runtime, the version that `srt --version` gives;
+the record of a run and of an answer names the model that the contract gave the agent, `model`, or null.
 With the sandbox runtime, each step runs `srt` in a process group of its own, and the end of the step ends each
 process of that group that still runs: at a normal end, at a failure, and when SIGTERM or SIGINT ends the program,
 which then exits with the code 130.
@@ -82,7 +86,7 @@ The program does each step, in this order, and stops at the first step that fail
   3. the decision: `answer_of` of `charter_gate.py`, as a start by the factory, on facts from the local state; its
      reason is printed;
   4. a start: one answer of the developer in a fresh step of the isolation, with the newest report and the issue as
-     data;
+     data, on the model of the agent of the run;
   5. the checks, the gate `boundary`, one commit of the program with the message `Answer round <round> of the review:
      <title>`, or `Answer the small points of the review: <title>`, and the push of the commit to `run/<N>` of
      `origin`, with no force; the record of the answer in `records/`. An answer that changed no path makes no commit
@@ -187,6 +191,10 @@ CHECK_ARG = ccont.CHECK_ARG
 # The arguments of claude in the isolation of the contract: the isolation is the boundary of a local run, so no
 # question stops it.
 CLAUDE_ARGS = ("--output-format", "json", "--dangerously-skip-permissions")
+# The model of the agent of a local run: `--model` with the model of the developer of the contract of the person; with
+# no value, no option, and `claude` runs on the default model of the person, not on the default of Charter.
+MODEL_OPTION = "--model"
+ROLE_DEVELOPER = "developer"
 STATE_OPEN = "open"
 # The headings of a ready issue: the table [issue] of the contract of a person, each field a whole heading line with
 # its level; cc.ISSUE_HEADINGS holds the headings of today, for a field with no value.
@@ -456,6 +464,8 @@ class Start:
         # The isolation of the contract, and the version of the sandbox runtime; None before the start reads them.
         self.isolation: ccont.Isolation | None = None
         self.version: str | None = None
+        # The model of the developer of the contract of the person, or None; read at the start.
+        self.model: str | None = None
 
 
 def check_start(contract: Path, root: Path, number: int, review: bool = False, token: bool = True) -> Start:
@@ -505,6 +515,7 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     start.checks = [str(c) for c in effective.values.get("checks.quality", []) or []]
     start.form = {field: effective.values.get(field, default) for field, default in DEFAULT_FORM.items()}
     start.headings = cc.issue_headings(effective.values)
+    start.model = cg.model_given(effective.values, ROLE_DEVELOPER)
     return start
 
 
@@ -657,23 +668,35 @@ def isolated(start: Start, args: list[str], tokens: list[str], review: Path | No
         yield launch
 
 
-def step_run(start: Start, args: list[str], tokens: list[str], review: Path | None = None,
+def step_run(start: Start, args: list[str], tokens: list[str], review: Path | None = None, stream=None,
              **options) -> subprocess.CompletedProcess:
-    """One step in the isolation of the contract, run to its end, with the output options of `subprocess.run`. With the
-    sandbox runtime, the end of the step ends each process of the step that still runs, also when a signal ends the
-    program."""
+    """One step in the isolation of the contract, run to its end, with the output options of `subprocess.run`; with
+    `stream`, the step of a check: its output is one stream, each line written to `stream` while it runs
+    (`ccont.run_streamed`). With the sandbox runtime, the end of the step ends each process of the step that still
+    runs, also when a signal ends the program."""
     with isolated(start, args, tokens, review) as launch:
         try:
+            if stream is not None:
+                return ccont.run_streamed(launch, stream)
             return ccont.run_launch(launch, **options)
         except OSError as e:
             raise cc.CannotRun(msg("no_tool", tool=f"{launch.command[0]}: {e}"))
 
 
+def model_args(start: Start) -> list[str]:
+    """The option of the model of the agent of a local run: `--model` with the model of the developer of the contract
+    of the person, or none when the contract gives no value, so `claude` runs on the default model of the person. The
+    contract check refuses a value that is not of the form of a model name."""
+    model = getattr(start, "model", None)
+    return [MODEL_OPTION, model] if model else []
+
+
 def agent(start: Start, text: str, out: Path) -> tuple[dict | None, str | None]:
-    """The agent in the isolation of the contract; its output, the result of claude, goes into `out`. Returns the
-    result and the reason of a failure, or None."""
+    """The agent in the isolation of the contract, on the model of the contract; its output, the result of claude, goes
+    into `out`. The agent of a run, the turn of a correction, and each answer start here. Returns the result and the
+    reason of a failure, or None."""
     with out.open("w") as handle:
-        code = step_run(start, ["-p", text, *CLAUDE_ARGS], start.tokens, stdout=handle).returncode
+        code = step_run(start, ["-p", text, *model_args(start), *CLAUDE_ARGS], start.tokens, stdout=handle).returncode
     result = cr.agent_result(out)
     if code != 0:
         return result, msg("agent_failed", code=code)
@@ -685,11 +708,13 @@ def agent(start: Start, text: str, out: Path) -> tuple[dict | None, str | None]:
 
 def checks(start: Start) -> None:
     """Each check command in a fresh step of the isolation with no token of Claude: the agent changed the code that it
-    runs."""
+    runs. The output of each command is one stream, the error output joined into the standard output, and each line is
+    printed when the command writes it, in the order of the events."""
     for command in start.checks:
         say(f"check: {command}")
-        result = step_run(start, [CHECK_ARG, command], [], capture_output=True, text=True)
-        sys.stdout.write(result.stdout + result.stderr)
+        result = step_run(start, [CHECK_ARG, command], [], stream=sys.stdout)
+        if result.stdout and not result.stdout.endswith("\n"):
+            print(flush=True)          # the next line of the run starts on a line of its own
         if result.returncode != 0:
             raise Ended(FAILED_CHECK, msg("check_failed", code=result.returncode, command=command))
 
@@ -786,6 +811,7 @@ class Record:
             "url": self.url,
             "started": self.began.isoformat(timespec="seconds"),
             **isolation_fields(self.start),
+            RECORD_MODEL: getattr(self.start, "model", None),
             **(self.private or {}),
         }
         folder = self.start.folder / RECORDS_DIR
@@ -800,6 +826,8 @@ PRIVATE_BEFORE, PRIVATE_AFTER = "private_hits_before", "private_hits_after"
 # The isolation of a record: the kind, the command of its tool (the container tool of the contract, or `srt`), and the
 # version of the sandbox runtime, null for a container tool.
 RECORD_ISOLATION, RECORD_TOOL, RECORD_VERSION = "isolation", "isolation_tool", "isolation_version"
+# The model of the developer that the contract gave the agent of the run, or null.
+RECORD_MODEL = "model"
 
 
 def isolation_fields(start: Start) -> dict:
