@@ -70,6 +70,13 @@ class Parallel(Folder):
         self.assertEqual(one.returncode, 1, one.stdout + one.stderr)
         self.assertIn("FAIL  test_", one.stdout)
 
+    @unittest.skipUnless((os.cpu_count() or 1) >= 2, "this computer has one processor core")
+    def test_without_the_option_the_runner_takes_the_cores_of_the_computer(self):
+        """faster-test-suite, check 1: with no `--jobs`, the two files that wait for each other both pass."""
+        self.meeting()
+        done = self.run_suite("test_a.py", "test_b.py")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
     def test_the_runner_runs_only_the_files_of_its_arguments(self):
         """faster-test-suite, check 1: with names of files, only those files run."""
         for name in ("test_a.py", "test_b.py", "test_c.py"):
@@ -125,6 +132,15 @@ class Lost(Folder):
         self.assertIn(suite.NO_RESULT, done.stdout)
         self.assertNotRegex(done.stdout.splitlines()[-1], r": 0 failed")
 
+    def test_fewer_tests_run_than_the_file_holds_is_a_failed_file(self):
+        """faster-test-suite, check 3: fewer tests run than loaded give a failed file, also with exit code 0."""
+        numbers = {"loaded": 3, "ran": 2, "failures": 0, "errors": 0, "skipped": 0}
+        self.assertEqual(suite.why_failed(numbers, 0), suite.EARLY.format(loaded=3, ran=2))
+        self.assertEqual(suite.why_failed({**numbers, "ran": 3}, 0), "")
+        self.assertEqual(suite.why_failed({**numbers, "ran": 3}, 1), suite.EXIT_CODE.format(code=1))
+        self.assertEqual(suite.why_failed(None, 0), suite.NO_RESULT)
+        self.assertEqual(suite.why_failed({**numbers, "ran": 0}, 0, count_only=True), "", "a count runs nothing")
+
     def test_the_runner_finds_each_test_that_discover_finds(self):
         """faster-test-suite, check 3: the count of the runner in `tests/` is the count of the loader."""
         import unittest as loader
@@ -178,6 +194,19 @@ class Temporary(Folder):
         finally:
             for folder in made:
                 shutil.rmtree(folder, ignore_errors=True)
+
+
+class Texts(unittest.TestCase):
+    def test_the_contract_and_the_readme_name_the_runner(self):
+        """faster-test-suite, check 7: the quality check of the contract is the runner, and the README names it."""
+        import tomllib
+        root = TESTS.parent
+        checks = tomllib.loads((root / "charter.toml").read_text())["checks"]
+        self.assertEqual(checks["quality"], ["python3 tests/suite.py"])
+        readme = (root / "README.md").read_text()
+        part = readme.split("## Checks", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("`python3 tests/suite.py`", part)
+        self.assertIn("`--jobs N`", part)
 
 
 class Once(unittest.TestCase):

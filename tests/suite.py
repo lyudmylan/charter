@@ -27,6 +27,7 @@ LINKED = ("test_local_run", "test_local_review", "test_local_answer", "test_loca
 KEYS = ("loaded", "ran", "failures", "errors", "skipped")
 NO_RESULT = "the process of the file printed no last line of JSON with the numbers of its tests"
 EARLY = "the file holds {loaded} tests and {ran} ran"
+EXIT_CODE = "the process of the file ended with the exit code {code}"
 
 
 def files(folder: Path) -> list[Path]:
@@ -76,6 +77,16 @@ def numbers_of(output: str) -> dict | None:
     return found if isinstance(found, dict) and all(isinstance(found.get(key), int) for key in KEYS) else None
 
 
+def why_failed(found: dict | None, code: int, count_only: bool = False) -> str:
+    """The reason that a file is a failed file, or no text: no numbers, fewer tests run than the file holds, or an
+    exit code of its process that is not 0."""
+    if found is None:
+        return NO_RESULT
+    if not count_only and found["ran"] < found["loaded"]:
+        return EARLY.format(**found)
+    return EXIT_CODE.format(code=code) if code != 0 else ""
+
+
 def run_one(path: Path, count_only: bool, base: Path) -> dict:
     """Run the child process of one file. Remove its temporary folders after, also when the file failed."""
     env, made = environment(path.stem, base)
@@ -87,17 +98,8 @@ def run_one(path: Path, count_only: bool, base: Path) -> dict:
         for folder in made:
             shutil.rmtree(folder, ignore_errors=True)
     found = numbers_of(done.stdout)
-    why = ""
-    if found is None:
-        why = NO_RESULT
-    elif count_only:
-        pass
-    elif found["ran"] < found["loaded"]:
-        why = EARLY.format(**found)
-    if not why and done.returncode != 0:
-        why = f"the process of the file ended with the exit code {done.returncode}"
-    return {"path": path, "numbers": found, "why": why, "seconds": time.monotonic() - started,
-            "output": done.stdout + done.stderr}
+    return {"path": path, "numbers": found, "why": why_failed(found, done.returncode, count_only),
+            "seconds": time.monotonic() - started, "output": done.stdout + done.stderr}
 
 
 def failed_count(result: dict) -> int:

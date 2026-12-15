@@ -54,3 +54,7 @@ starts the runner on it with `--jobs` and the names of the files; no test runs t
   reads. Two files have two folders; a folder is a real path; after the run none exists. A file with the name of a
   module of `LINKED` gets a link.
 - `Once`, check 6: the text of the two test functions, read with `inspect`, holds no call of `subprocess`.
+- `Texts`, check 7: `checks.quality` of the contract is the runner, and the part "Checks" of the README names the
+  runner and `--jobs N`.
+- `Parallel` also runs the two files with no `--jobs`; `Lost` also gives the function of the reason numbers with
+  fewer tests run than loaded.

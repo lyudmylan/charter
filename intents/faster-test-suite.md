@@ -51,16 +51,19 @@ of another test a second time.
 
 ## Acceptance checks
 
-Checks 1 to 8 are automatic. Checks 7 and 8 are commands. Checks 1 to 6 are tests in `tests/test_suite_runner.py`.
-They run the runner on small folders of test files that the test writes, not on the suite of this repo, apart from
-the count of check 3.
+Checks 1 to 8 are automatic. Checks 7 and 8 are commands, with one test. The tests of checks 1 to 6 are in
+`tests/test_suite_runner.py`, apart from the two tests of today that keep their names, in checks 5 and 6. The tests
+of that file run the runner on small folders of test files that the test writes, not on the suite of this repo,
+apart from the count of check 3.
 
 ## Automatic checks
 
 1. Several files at a time. With `--jobs 2`, two test files run at the same time: each of the two waits for a file
    that the other one writes at its start, and both pass. With `--jobs 1`, the same two files do not both pass. With
-   names of files as arguments, the runner runs only those files.
+   names of files as arguments, the runner runs only those files. With no `--jobs`, on a computer with two cores or
+   more, the two files both pass.
    test: `tests/test_suite_runner.py::Parallel.test_two_files_run_at_the_same_time`
+   test: `tests/test_suite_runner.py::Parallel.test_without_the_option_the_runner_takes_the_cores_of_the_computer`
    test: `tests/test_suite_runner.py::Parallel.test_the_runner_runs_only_the_files_of_its_arguments`
 2. The result. With one file that passes, one with a failed test, and one with a skipped test: the exit code is 1; the
    output holds one line for each file, the full output of the failed file with the name of its failed test, and one
@@ -69,8 +72,10 @@ the count of check 3.
    test: `tests/test_suite_runner.py::Result.test_a_failed_file_shows_its_output_and_the_last_line_counts`
    test: `tests/test_suite_runner.py::Result.test_files_that_pass_give_exit_code_0`
 3. No test is lost. A file that cannot be imported, and a file whose process ends in the middle of its tests, are
-   failed files, and the exit code is 1. The number of tests that the runner finds in the folder `tests/` of this
-   repo is the number that the loader of `unittest` finds there.
+   failed files, and the exit code is 1. Numbers with fewer tests run than the file holds give a failed file, also
+   with the exit code 0 of the process. The number of tests that the runner finds in the folder `tests/` of this repo
+   is the number that the loader of `unittest` finds there.
+   test: `tests/test_suite_runner.py::Lost.test_fewer_tests_run_than_the_file_holds_is_a_failed_file`
    test: `tests/test_suite_runner.py::Lost.test_a_file_that_ends_early_or_does_not_import_is_a_failed_file`
    test: `tests/test_suite_runner.py::Lost.test_the_runner_finds_each_test_that_discover_finds`
 4. The temporary folder. The child process of a file has a `TMPDIR` that is a folder of its own by its real path, two
@@ -87,16 +92,22 @@ the count of check 3.
    test: `tests/test_suite_runner.py::Once.test_the_two_tests_start_no_run_of_other_tests`
 7. `python3 charter/scripts/charter_gate.py quality --contract charter.toml`, which now runs the runner, and
    `python3 charter/scripts/charter_check.py all charter.toml` pass. `python3 -m unittest discover -s tests` passes.
+   The quality check of the contract is the runner, and the part "Checks" of the README names the runner and its
+   option.
+   test: `tests/test_suite_runner.py::Texts.test_the_contract_and_the_readme_name_the_runner`
    command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`
    command: `python3 charter/scripts/charter_check.py all charter.toml`
    command: `python3 -m unittest discover -s tests`
 8. `python3 tests/product.py` passes, also with no `TMPDIR` in the environment.
    command: `python3 tests/product.py`
+   command: `env -u TMPDIR python3 tests/product.py`
 
 ## Manual checks
 
-9. Manual, the author of the change request, because the time of a run on the code host exists only after a push:
-   the text of the change request names the time of the job `tests` of the last run on the main branch before this
-   change, and of the run on the last commit of this change request.
-10. Manual, the author of the change request, because a test that fails only sometimes shows only in repeated runs:
-    the runner passes five times in sequence on the computer of the leader, with the number of jobs of that computer.
+9. Manual, the leader, because the time of a run on the code host exists only after a push: the text of the change
+   request names the time of the job `tests` on the last commit of the change request before this one, and on the
+   last commit of this change request. Drafted by the agent, reviewed by an agent that is not the author, confirmed
+   by the leader, who reads both times in the checks of the code host.
+10. Manual, the leader, because a test that fails only sometimes shows only in repeated runs: the runner passes five
+    times in sequence on the computer of the leader, with the number of jobs of that computer. Drafted by the agent,
+    reviewed by an agent that is not the author, confirmed by the leader.
