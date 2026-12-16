@@ -16,7 +16,9 @@ answers:
   strength. The change adds, moves, renames, or changes the form.
 - `Test change: <path>: follows check <n>`: a case or an assertion is removed or changed, and acceptance check
   `<n>` of the intent asks for the new behaviour. Name the number of that check. For more than one check:
-  `follows checks <n>, <n>`.
+  `follows checks <n>, <n>`. In a local run, whose intent is the text of an issue, `<n>` is the number of the check
+  in `/review/checks.md`, the number that the program gives, also when the issue has no numbers; in a run with an
+  intent file, `<n>` is the number of the check in the intent.
 - `Test change: <path>: weakens a test`: a case or an assertion is removed, loosened, skipped, or changed, and no
   acceptance check of the intent asks for it. This is also a finding of the severity `high`. A person approves
   such a change with a commit that adds to the intent an acceptance check that asks for the new behaviour; you

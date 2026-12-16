@@ -77,7 +77,9 @@ of the person, with the record of the run in the folder of the person. The text 
 its goal, its acceptance checks, and what is out of scope; the run writes no intent and no plan into the repo. The
 contract of the person names the headings of a ready issue, each a whole heading line with its level, so a local run
 takes an issue in the form of its repo and writes nothing to it; the part under the heading of the checks is the
-acceptance checks of the agent and of the reviewer of the code. The
+acceptance checks of the agent and of the reviewer of the code. The program gives each check a number in the order
+of the issue, also when the issue has no numbers, and the agent of the run, the reviewer, and the agent of the answer
+read the same numbers, so the reviewer names the check that a changed test follows by its number. The
 program, not the agent, runs the check commands of the repo in the isolation, checks the changed paths against the
 boundary of the contract of the person, pushes the branch, and opens the change request, in the form of that
 contract, with no text of Charter and no attribution; a line of the summary of the agent that holds such text, the

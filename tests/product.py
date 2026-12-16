@@ -268,6 +268,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not headings_of_a_local_run(work):
         return False
+    if not numbers_of_a_local_run(work):
+        return False
     if not private_before_publish(work):
         return False
     if not gate_of_private_material(repo, work):
@@ -1601,6 +1603,46 @@ def headings_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the headings of a ready issue, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "records"))
+
+
+def numbers_of_a_local_run(work: Path) -> bool:
+    """The scenario "the numbers of the checks of a local run": with a clone, a bare origin, and a folder of a person
+    written by `charter-person`, a fake `gh` and the fake `docker` of the scenario "a local run" on the path,
+    `charter-local --issue` on a ready issue whose acceptance checks are two lines with `-` marks starts the agent, and
+    the brief of the agent in the log of the fake tool holds `Check 1:` and `Check 2:` with the two checks, in the order
+    of the issue."""
+    clone, folder, origin = work / "numbers-app", work / "numbers-person", work / "numbers-origin.git"
+    (clone / "src").mkdir(parents=True)
+    (clone / APP).write_text(APP_TEXT)
+    for args in (["init", "-q", "-b", "main"], ["config", "user.name", "bob"],
+                 ["config", "user.email", "bob@example.invalid"], ["add", "."], ["commit", "-q", "-m", "one"],
+                 ["init", "-q", "--bare", str(origin)], ["remote", "add", "origin", str(origin)],
+                 ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
+    if not step("the numbers of the checks of a local run, the folder",
+                command("charter-person", "--folder", str(folder), "--target", str(clone), "--repo", "numbers-app",
+                        "--person", "bob", "--quality", PRODUCT_COMMAND, "--isolation", "container", cwd=work), 0,
+                "written:"):
+        return False
+    record_of_a_build(folder)
+    log = work / "numbers.log"
+    text = ("## Goal\n\nA greeting.\n\n## Acceptance checks\n\n- The app prints a greeting.\n- The greeting ends with a "
+            "full stop.\n\n## Out of scope\n\nColours.\n")
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{work / 'headings-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_BODY": text}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone),
+                          "--issue", "7"], cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the numbers of the checks of a local run, the run", run, 0, "outcome: published"):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    briefs = [c[c.index("-p") + 1] for c in calls if c[:1] == ["docker"] and "-p" in c]
+    brief = briefs[0] if len(briefs) == 1 else ""
+    first, second = "Check 1: The app prints a greeting.\n", "Check 2: The greeting ends with a full stop.\n"
+    ordered = first in brief and second in brief and brief.index(first) < brief.index(second)
+    shown = subprocess.CompletedProcess([], 0 if ordered else 1, brief, "")
+    return step("the numbers of the checks of a local run, the brief of the agent", shown, 0,
+                "each with its number, in the order of the issue:", first, second)
 
 
 # The fake docker of the scenario "private material before a local run publishes": the first turn of the agent writes

@@ -47,7 +47,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `limits.refusals` | limit | Refusals in sequence before the agent stops |
 | `review.threshold` | choice | `blocker`, `high`, `medium`, or `low`: the lowest severity of a finding that keeps the review loop open. Without a value: `medium` |
 | `review.code_blocks` | flag | An open finding of the reviewer of the code makes the change request not ready. Without it, or with `false`: the shadow period, the verdict prints the state of the code review and blocks nothing. Needs the version 0.3.10 of the core |
-| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); an answer that a person started with `charter-local --answer --by person` runs on the same model (version 0.5.4), and so does the turn on the main branch of a local run (version 0.5.5); see "The local run" |
+| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); an answer that a person started with `charter-local --answer --by person` runs on the same model (version 0.5.4), and so does the turn on the main branch of a local run (version 0.5.5); the numbers of the checks of a local run change no model (version 0.5.6); see "The local run" |
 | `models.intent_reviewer`, `models.code_reviewer` | text | The model of the reviewer of intents and of the reviewer of the code, read from the contract of the base branch. Without a value: `claude-sonnet-5-5`. See "The reviewer of the code". Needs the version 0.3.58 of the core |
 | `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization source can set the value for its repos, and a repo can move it toward `person`. When the organization sets none, the contract of the repo holds the line |
 | `build.plan_before_code` | flag | Each work item has its plan, `plans/<part>.md`, before the code; the verdict checks that it exists |
@@ -1315,7 +1315,9 @@ commit of a person adds to the intent an acceptance check that asks for the new 
 answers `follows check <n>`, and the leader merges (version 0.3.59). A removed test file has one more answer,
 `removed, its checks moved to <path>`, when each case and each assertion of the removed file is in the named
 test file of the same change; for a removed file whose checks moved to no test file and whose removal an
-acceptance check asks for, the answer is `follows check <n>`. When the text of the change request holds a line
+acceptance check asks for, the answer is `follows check <n>`. In a local run, whose intent is the text of an issue,
+`<n>` is the number of the check in `/review/checks.md`, the number that the program gives, also when the issue has
+no numbers (version 0.5.6); see "The local run". When the text of the change request holds a line
 `Dropped finding: by the agent of a run:`, the report holds one line
 `Dropped findings of the agent: <n> accepted, <n> not accepted`. The reviewer accepts a reason when a fact of
 the intent, the plan, the code, or a document makes the finding wrong, or when the change corrected the
@@ -1736,7 +1738,8 @@ file of the recipe changes the hash too, so the version 0.5.1 changes no file of
 image of the version 0.5.0 builds nothing again. No file of the recipe changes in the version after it either, so an
 image of the version 0.5.0 or 0.5.1 stays as it is (version 0.5.2). The version 0.5.3 changes no file of the recipe
 either, and neither does the version after it (version 0.5.4). The turn on the main branch of a local run runs in
-the step of an agent of today, and no file of the recipe changes (version 0.5.5).
+the step of an agent of today, and no file of the recipe changes (version 0.5.5). The numbers of the checks of a
+local run change no file of the recipe either (version 0.5.6).
 
 The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
 later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version
@@ -1913,7 +1916,20 @@ The program, not the agent, does each step, in this order, and stops at the firs
    change only the clone, to commit nothing, and to end with a summary of only what the change does and why, with
    no sentence on the work of the agent: its steps, the rules of the brief, or what it did not commit, push, or
    open (version 0.3.75); then the text of the issue
-   and its part under the heading of the checks, as the program reads it, under the line that marks them as data. The text of the issue serves as the intent; the brief names no file of
+   and its part under the heading of the checks, as the program reads it, under the line that marks them as data.
+   The numbers of the checks (version 0.5.6): the program splits that part into checks, in the order of the issue.
+   When the part holds a list item at the top level (at most three spaces, a mark `-`, `*`, `+`, `<digits>.`, or
+   `<digits>)`, and a space), each item is one check, with the lines that follow it up to the next item, or up to an
+   empty line followed by a line that is neither indented nor an item; a paragraph outside each item stays at its
+   place with no number. With no item, each paragraph is one check. A line in a fence of code starts no item and no
+   paragraph. When each item has a number mark of its own and no two are the same, each check keeps the number of the
+   issue; else the checks get 1, 2, 3, in the order of the issue. The block starts with the label `The acceptance
+   checks of the issue, the part under `<heading>`, each with its number, in the order of the issue:`, and each check
+   is a line `Check <n>: <its first line, without its mark>` with its other lines as they are; with no text under the
+   heading, the label of the part and the line `(the issue has no text under this heading)`. The brief of the agent,
+   the brief of a correction of private material, the file `checks.md` of the review, and the brief of an answer hold
+   the same block, so each reads the same numbers. The split never refuses an issue: the ready check asks for the
+   three headings only. The text of the issue serves as the intent; the brief names no file of
    Charter, holds no word `Charter`, and asks for no intent file and no plan file.
 4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
    `run/<N>` from it, and one fresh step in the isolation of the contract. With the kind `container`: one fresh
@@ -2065,7 +2081,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
    USD`. The verdict keeps its own merge of the main branch (step 5 of "The verdict of a local run").
 3. The review folder, a temporary folder outside the clone and outside the folder of the person: the diff files, with
    `charter-review diffs` against the merge base of the base branch, in `diff/`; the title and the text of the issue,
-   in `issue.md`; the part of the issue under the heading of the checks, as the program reads it, in `checks.md`;
+   in `issue.md`; the part of the issue under the heading of the checks, as the program reads it, in `checks.md`,
+   each check with its number (version 0.5.6; see "The local run", step 3);
    a copy of `SKILL.md` and `judgments.md` of the skill; the earlier reports of the same issue from
    `reviews/`, newest last, in `earlier-reports.md`; and, when the newest one names a commit that the clone holds,
    the diff from that commit to the head commit in `since.diff`.
@@ -2082,7 +2099,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
    `--dangerously-skip-permissions`.
 5. The brief: a fixed text. The reviewer follows `/review/SKILL.md` at the depth `deep`; the intent is the text of
    the issue in `/review/issue.md`, with the three headings of the contract of the person, and the acceptance checks
-   are the part under the heading of the checks, also in `/review/checks.md`; the run has no intent file and no plan, so their absence is no
+   are the part under the heading of the checks, also in `/review/checks.md`, each with its number; the reviewer
+   names an acceptance check by that number, also in the line `Test change: <path>: follows check <n>`, when the
+   issue has no numbers too (version 0.5.6); the run has no intent file and no plan, so their absence is no
    finding; the
    diff files are listed in `/review/diff/index.md`; the results of the checks are not given; the report holds the
    line `Commit: <head commit>`; the earlier reports and `since.diff` when they exist; the report is the final
@@ -2162,7 +2181,8 @@ The program, not the agent, does each step, and stops at the first step that fai
    the agent of the run, `--model` with `models.developer`, or no `--model` with no value (version 0.5.3). The brief is a fixed text with the
    instruction files, the threshold, the check commands, and the three headings of the contract of the person, with
    the part under the heading of the checks as the acceptance checks, then the newest report, the text of the issue, and
-   its part under the heading of the checks under the line that marks them as data; it asks for one line for each finding, `Corrected: <finding>: <what changed>`,
+   its part under the heading of the checks under the line that marks them as data, each check with the number that
+   the reviewer read in `checks.md` (version 0.5.6); it asks for one line for each finding, `Corrected: <finding>: <what changed>`,
    `Dropped finding: <finding>: <reason>`, or `For a person: <finding>: <reason>`. For the answer on the small points
    (`small=true` of the decision), the brief of the small points: each finding below the threshold and each note
    decided one time, `Corrected:` or `Dropped finding:`; no point moves to an issue. The program takes a list
