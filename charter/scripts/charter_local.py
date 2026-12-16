@@ -73,13 +73,17 @@ does each step, in this order, and stops at the first step that fails:
   5. the reviewer in a fresh step of the isolation, with the clone and the review folder read only: in a container at
      /workspace and /review, with the sandbox runtime at their real places, which the brief and the closed list of
      tools of the workflow `review-code` then name;
-  6. the report: `extract` and `code --commit` of `charter_review.py`, and a second read for the files that the
-     first report did not read;
+  6. the report: `extract` and `code --commit` of `charter_review.py`; when the first report is not complete (no line
+     `Commit: <head>`, no line `Files not read:`, or no line of the highest open severity), one second try of the
+     reviewer on the same head commit, with the same brief, in a fresh step, after the line `review: the first
+     report is not complete: ...`; a second report that is not complete ends the review, and its line says that
+     both tries failed; then a second read for the files that the first report did not read;
   7. the report of the round, one file `reviews/<stamp>-issue-<N>-<commit>.md` of the folder of the person;
   8. the record of the review, one file `records/<stamp>-issue-<N>-review.json` of the folder of the person, also for
-     a review with no complete report: the head commit, the outcome, the path of the report, and the turns, the
-     duration, and the cost of the reviewer over its two reads. Its kind `review` keeps it out of the fact `run` of the
-     verdict and out of the records of the answers.
+     a review with no complete report: the head commit, the outcome, the path of the report, `tries` (1 or 2),
+     `first_try` (null, or the reason and the cost of a first try that was not complete), and the turns, the
+     duration, and the cost of the reviewer, the sums over each start. Its kind `review` keeps it out of the fact
+     `run` of the verdict and out of the records of the answers.
 
 It writes nothing to the code host and nothing into the clone, but the merge commit of a turn on the main branch and
 its push to `run/<N>`. Exit codes: 0 a complete report is written, 1 refused or no complete report, 2 the command
@@ -319,6 +323,12 @@ DIFF_DIR, ISSUE_FILE, EARLIER_FILE, SINCE_FILE = "diff", "issue.md", "earlier-re
 CHECKS_FILE = "checks.md"
 FIRST_REPORT, NOT_READ_FILE = "first-report.md", "not-read.md"
 FIRST_RESULT, SECOND_RESULT = "first.json", "second.json"   # the results of claude of the two reads, in the work folder
+# The result of claude of a first try whose report was not complete, in the work folder; the second try writes
+# FIRST_RESULT. One second try at most, for each review.
+FIRST_TRY_RESULT = "first-try.json"
+# The fields of the record of a review on its tries: the number of starts of the reviewer for the first read, and the
+# reason and the cost of a first try that gave no complete report, or null.
+RECORD_TRIES, RECORD_FIRST_TRY = "tries", "first_try"
 # The record of each review, in `records/` of the folder of the person, with the cost of the reviewer.
 REVIEW_RECORD = "{stamp}-issue-{number}-review.json"
 KIND_REVIEW, REVIEWED = "review", "reviewed"
@@ -411,6 +421,8 @@ MSG = {
     "reviewer_code": "the reviewer ended with the exit code {code}",
     "review_written": "review: {path}",
     "not_written": "review: no report is written: {reason}",
+    "second_try": "the first report is not complete: {reason}: the reviewer starts a second time on {head}",
+    "two_tries": "the reviewer gave no complete report in two tries: first: {first}; second: {second}",
     "private_found": "private material: {hit}",
     "private_stays": "private material stays, and the verdict gives the merge to a person: {hit}",
     "private_ok": "no private material in the change",
@@ -434,6 +446,11 @@ class Ended(Exception):
         self.outcome, self.reason = outcome, reason
         # The command of a failed check, for the outcome `failed check`; else None.
         self.command: str | None = None
+
+
+class Incomplete(Ended):
+    """A report of the reviewer of the code that is not complete for one of the three causes of a second try: no line
+    `Commit: <head>`, no line `Files not read:`, or no line of the highest open severity."""
 
 
 class PersonMerges(Exception):
@@ -1219,12 +1236,12 @@ def complete(result: Path, out: Path, changed: list[str], head: str) -> str:
         raise Ended(FAILED_AGENT, message)
     report = out.read_text()
     if not rv.has_commit(report, head):
-        raise Ended(FAILED_AGENT, rv.msg("no_commit", commit=head))
+        raise Incomplete(FAILED_AGENT, rv.msg("no_commit", commit=head))
     text, dropped, unknown = rv.code_report(report, changed)
     if text is None:
-        raise Ended(FAILED_AGENT, rv.msg("no_unread_line"))
+        raise Incomplete(FAILED_AGENT, rv.msg("no_unread_line"))
     if not rv.has_severity(text):
-        raise Ended(FAILED_AGENT, rv.msg("no_severity"))
+        raise Incomplete(FAILED_AGENT, rv.msg("no_severity"))
     for each in dropped:
         review_say(rv.msg("not_reviewed", path=each, intents=rv.INTENTS_DIR, plans=rv.PLANS_DIR))
     for each in unknown:
@@ -1232,17 +1249,39 @@ def complete(result: Path, out: Path, changed: list[str], head: str) -> str:
     return text
 
 
-def reviewed(start: Start, folder: Path, work: Path, base: str, head: str, found: dict[str, bool]) -> str:
-    """The report of the round: the first read, and a second read when the first report names changed files as not
-    read."""
+def first_read(start: Start, folder: Path, work: Path, args: list[str], changed: list[str], head: str,
+               record: "ReviewRecord | None" = None) -> str:
+    """The complete report of the first read. A report that is not complete for one of the three causes of
+    `Incomplete` starts the reviewer one more time, with the same arguments, for the same head commit, in a fresh step
+    of the isolation; a second report that is not complete ends the review with both reasons. One second try at
+    most; a result with no report starts none."""
+    reviewer(start, folder, args, work / FIRST_RESULT)
+    try:
+        return complete(work / FIRST_RESULT, work / "first.md", changed, head)
+    except Incomplete as first:
+        review_say(msg("second_try", reason=first.reason, head=head))
+        if (work / FIRST_RESULT).exists():
+            (work / FIRST_RESULT).replace(work / FIRST_TRY_RESULT)
+        if record is not None:
+            record.first_reason = first.reason
+        reviewer(start, folder, args, work / FIRST_RESULT)
+        try:
+            return complete(work / FIRST_RESULT, work / "first.md", changed, head)
+        except Ended as second:
+            raise Ended(second.outcome, msg("two_tries", first=first.reason, second=second.reason)) from second
+
+
+def reviewed(start: Start, folder: Path, work: Path, base: str, head: str, found: dict[str, bool],
+             record: "ReviewRecord | None" = None) -> str:
+    """The report of the round: the first read, with its second try when its report is not complete, and a second
+    read when the first report names changed files as not read."""
     (work / "changed").write_bytes(git_out(start.root, "diff", "--name-only", "-z", f"{base}...HEAD"))
     changed = rv.changed_all(work / "changed")
     model = cg.model_of(start.values, ROLE_CODE_REVIEWER)
     turns = rv.turns(rv.changed_code(work / "changed"))
     review_say(f"the reviewer reads the change at {head}, {len(changed)} changed paths")
-    reviewer(start, folder, reviewer_args(start, folder, review_brief(start, base, head, found, folder), model, turns),
-             work / FIRST_RESULT)
-    first = complete(work / FIRST_RESULT, work / "first.md", changed, head)
+    args = reviewer_args(start, folder, review_brief(start, base, head, found, folder), model, turns)
+    first = first_read(start, folder, work, args, changed, head, record)
     lines = rv.second_lines(first, changed, folder / DIFF_DIR, base, placed(f"{REVIEW_MOUNT}/{DIFF_DIR}", start, folder))
     if not lines:
         review_say(rv.msg("no_second"))
@@ -1270,13 +1309,37 @@ def write_review(start: Start, report: str, head: str) -> Path:
 
 class ReviewRecord(Record):
     """The record of one review of a local run: the head commit that it reviewed, its outcome, the path of its report,
-    and the turns, the duration, and the cost of the reviewer, the sums over the first and the second read. The kind
-    `review` keeps it out of the fact `run` of the verdict and out of the records of the answers."""
+    its tries, and the turns, the duration, and the cost of the reviewer, the sums over each start: the first try, the
+    second try, and the second read. The kind `review` keeps it out of the fact `run` of the verdict and out of the
+    records of the answers."""
 
     def __init__(self, start: Start, head: str):
         super().__init__(start)
         self.commit = head
         self.report: Path | None = None
+        # The reason why the report of the first try was not complete, and the result of claude of that try; None
+        # when no second try started.
+        self.first_reason: str | None = None
+        self.first_try: dict | None = None
+
+    def number(self, key: str) -> float | None:
+        """A number of the results of the reviewer: the sum over each start, or None when no start reports it."""
+        found = [value for value in (cr.number_of(result, key) for result in (self.first_try, self.result, self.second))
+                 if value is not None]
+        return sum(found) if found else None
+
+    def tries(self) -> dict:
+        """The fields `tries` and `first_try` of the record."""
+        if self.first_reason is None:
+            return {RECORD_TRIES: 1, RECORD_FIRST_TRY: None}
+        turns = cr.number_of(self.first_try, cr.AGENT_TURNS)
+        duration = cr.number_of(self.first_try, cr.AGENT_DURATION)
+        return {RECORD_TRIES: 2, RECORD_FIRST_TRY: {
+            "reason": self.first_reason,
+            "turns": int(turns) if turns is not None else None,
+            "duration_seconds": round(duration / 1000, 3) if duration is not None else None,
+            "cost_usd": cr.number_of(self.first_try, cr.AGENT_COST),
+        }}
 
     def write(self, outcome: str, reason: str) -> Path:
         turns = self.number(cr.AGENT_TURNS)
@@ -1291,6 +1354,7 @@ class ReviewRecord(Record):
             "turns": int(turns) if turns is not None else None,
             "duration_seconds": round(duration / 1000, 3) if duration is not None else None,
             "cost_usd": self.number(cr.AGENT_COST),
+            **self.tries(),
             "report": str(self.report) if self.report else None,
             "started": self.began.isoformat(timespec="seconds"),
             **isolation_fields(self.start),
@@ -1316,7 +1380,7 @@ def review_head(start: Start, skill: Path, issue: dict, base: str, head: str) ->
                 raise Refused(msg("inside_review", path=path))
         record = ReviewRecord(start, head)
         found = review_folder(start, folder, issue, skill, base, head)
-        report = reviewed(start, folder, work, base, head, found)
+        report = reviewed(start, folder, work, base, head, found, record)
         path = write_review(start, report, head)
         record.report = path
         outcome, reason = REVIEWED, ""
@@ -1331,6 +1395,7 @@ def review_head(start: Start, skill: Path, issue: dict, base: str, head: str) ->
         if record is not None:
             record.result = cr.agent_result(work / FIRST_RESULT)
             record.second = cr.agent_result(work / SECOND_RESULT)
+            record.first_try = cr.agent_result(work / FIRST_TRY_RESULT)
             print(msg("record", path=record.write(outcome, reason)))
         shutil.rmtree(folder, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
@@ -2713,7 +2778,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--review", action="store_true",
                         help="review the open change request of the branch run/<N> in the isolation of the contract; "
                              "the report goes into reviews/ of the folder of the person; before the review, the test "
-                             "of the main branch, and one turn of the agent on a conflict or a failed check; exit "
+                             "of the main branch, and one turn of the agent on a conflict or a failed check; a first "
+                             "report that is not complete starts the reviewer a second time on the same commit; exit "
                              "codes: 0 a report, 1 refused or no report, 2 cannot run, 3 a person merges: the turn on "
                              "the main branch did not resolve")
     parser.add_argument("--answer", action="store_true",

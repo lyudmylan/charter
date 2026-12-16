@@ -101,7 +101,11 @@ reads the clone and the diff files read only and writes no file: the program tak
 answer and writes it outside each step of a developer, so the agent of a run cannot reach it, and the author
 of a change still does not write its review. The text of the issue serves as the intent of the review. Each review
 writes a record of its own in the folder of the person, with the head commit and the cost of the reviewer; the
-record of the run holds the cost of the agent that wrote the code.
+record of the run holds the cost of the agent that wrote the code. When the first report of the reviewer is not
+complete, with no line of the head commit, of the files not read, or of the highest open severity, the program starts
+the reviewer a second time on the same commit, so the cycle goes on with no person; when the second report is not
+complete either, the review ends, and its line says that both tries failed. The record of the review names both tries
+and the cost of both.
 A local run answers the findings of the reviewer of the code up to the limit of rounds of the contract of the person,
 with the decision of the code host, and at the limit a person decides. After each report, the program decides
 whether an answer starts: a finding at the threshold or above starts one, in a fresh step, with the report as

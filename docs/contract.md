@@ -47,7 +47,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `limits.refusals` | limit | Refusals in sequence before the agent stops |
 | `review.threshold` | choice | `blocker`, `high`, `medium`, or `low`: the lowest severity of a finding that keeps the review loop open. Without a value: `medium` |
 | `review.code_blocks` | flag | An open finding of the reviewer of the code makes the change request not ready. Without it, or with `false`: the shadow period, the verdict prints the state of the code review and blocks nothing. Needs the version 0.3.10 of the core |
-| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); an answer that a person started with `charter-local --answer --by person` runs on the same model (version 0.5.4), and so does the turn on the main branch of a local run (version 0.5.5); the numbers of the checks of a local run change no model (version 0.5.6); see "The local run" |
+| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); an answer that a person started with `charter-local --answer --by person` runs on the same model (version 0.5.4), and so does the turn on the main branch of a local run (version 0.5.5); the numbers of the checks of a local run change no model (version 0.5.6), and neither does the second try of the reviewer of the code of a local run, which runs on the model of `models.code_reviewer` as its first try (version 0.5.7); see "The local run" |
 | `models.intent_reviewer`, `models.code_reviewer` | text | The model of the reviewer of intents and of the reviewer of the code, read from the contract of the base branch. Without a value: `claude-sonnet-5-5`. See "The reviewer of the code". Needs the version 0.3.58 of the core |
 | `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization source can set the value for its repos, and a repo can move it toward `person`. When the organization sets none, the contract of the repo holds the line |
 | `build.plan_before_code` | flag | Each work item has its plan, `plans/<part>.md`, before the code; the verdict checks that it exists |
@@ -1399,6 +1399,9 @@ Claude Code has a review of its own: the plugin `code-review` of the official ma
 `/security-review`. They report faults of correctness as inline comments, and know no intent, no plan, and
 no severity line that the verdict reads. A repo can run them beside the reviewer of Charter.
 
+A report of the reviewer of the code that is not complete gets one second try in the review of a local run (version
+0.5.7): see "The review of a local run", step 6. The workflow `review-code` has no such second try.
+
 ## The merge by the verdict
 
 The approver of the tier of a change request merges it. With `leader`, `team_lead`, or `engineer`, a person
@@ -1846,7 +1849,8 @@ kind `sandbox-runtime` (the leader decided the default on 2026-12-14). Each cont
 has `container.hosts` and is refused until the person moves the hosts, so no such contract changes its isolation
 without a change by the person. With no `--print` and no tool of the kind on the path it cannot run, the exit code 2. A
 sandbox of Claude Code inside a container is not used: bubblewrap does not start in a default container. Windows is
-not covered.
+not covered. The second try of the reviewer of the code of a local run runs in a fresh step of the same isolation,
+and it changes no file of the recipe (version 0.5.7).
 
 ### The setup of a local run with the sandbox runtime
 
@@ -1928,8 +1932,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
    is a line `Check <n>: <its first line, without its mark>` with its other lines as they are; with no text under the
    heading, the label of the part and the line `(the issue has no text under this heading)`. The brief of the agent,
    the brief of a correction of private material, the file `checks.md` of the review, and the brief of an answer hold
-   the same block, so each reads the same numbers. The split never refuses an issue: the ready check asks for the
-   three headings only. The text of the issue serves as the intent; the brief names no file of
+   the same block, so each reads the same numbers. The numbers of the checks (version 0.5.7) are also the ones of the
+   second try of the reviewer of the code, which reads the same `checks.md`; see "The review of a local run". The
+   split never refuses an issue: the ready check asks for the three headings only. The text of the issue serves as the intent; the brief names no file of
    Charter, holds no word `Charter`, and asks for no intent file and no plan file.
 4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
    `run/<N>` from it, and one fresh step in the isolation of the contract. With the kind `container`: one fresh
@@ -2011,8 +2016,9 @@ container tool of the contract, or `srt` (version 0.5.0). The record of a run an
 value of `models.developer` that the contract gave the agent, or `null` when it gave none (version 0.5.3); the record of
 a review does not. The record of an answer also holds `started_by` and `word`, who started it and the text of the
 person (version 0.5.4); see "The answers of a local run". The record of a turn on the main branch, of the kind
-`main branch`, holds `model` too (version 0.5.5); see "The review of a local run". Nothing of the record goes into
-the clone or the change request.
+`main branch`, holds `model` too (version 0.5.5); see "The review of a local run". The record of a review holds
+`tries` and `first_try`, the tries of the reviewer of the code (version 0.5.7); see "The review of a local run".
+Nothing of the record goes into the clone or the change request.
 
 ### The review of a local run
 
@@ -2082,7 +2088,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
 3. The review folder, a temporary folder outside the clone and outside the folder of the person: the diff files, with
    `charter-review diffs` against the merge base of the base branch, in `diff/`; the title and the text of the issue,
    in `issue.md`; the part of the issue under the heading of the checks, as the program reads it, in `checks.md`,
-   each check with its number (version 0.5.6; see "The local run", step 3);
+   each check with its number (version 0.5.7: the second try of the reviewer reads the same file; the numbers came
+   with the version 0.5.6; see "The local run", step 3);
    a copy of `SKILL.md` and `judgments.md` of the skill; the earlier reports of the same issue from
    `reviews/`, newest last, in `earlier-reports.md`; and, when the newest one names a commit that the clone holds,
    the diff from that commit to the head commit in `since.diff`.
@@ -2112,15 +2119,32 @@ The program, not the agent, does each step, in this order, and stops at the firs
    severity is not complete: the function `has_severity` of `charter_review.py`, which the command `code` calls too
    (version 0.3.78). The line `Commit:` of each report that the program reads is the one directly under its first
    marker line, the function `commit_of_report` of `charter_facts_github.py` that the facts of the code host call.
+   The second try of the reviewer (version 0.5.7): when the report of the first read is not complete for one of three
+   causes, no line `Commit: <head commit>` (the message `no_commit` of `charter_review.py`), no line `Files not read:`
+   before the severity line (`no_unread_line`), or no line of the highest open severity (`no_severity`), the program
+   prints `review: the first report is not complete: <reason>: the reviewer starts a second time on <head>` and starts
+   the reviewer one more time, for the same head commit, with the same review folder, brief, model, and number of
+   turns, in a fresh step of the isolation. A complete report of the second try goes on as a first report: the second
+   read for the files that it names as not read, the report of the round, and the exit code 0. A second report that
+   is not complete ends the step as before, with no report and the exit code 1 of `--review`, and the line
+   `review: no report is written: the reviewer gave no complete report in two tries: first: <reason>; second:
+   <reason>`. One second try at most for each review: none after a second try, none for a final answer with no
+   report (`extract` writes nothing), and none for a report of the round after the second read. The review of
+   `--answer`, in its steps 2 and 6, is the same review, with the same second try. The workflow `review-code` of the
+   code host has no such second try.
 7. The report of the round is one file in `reviews/` of the folder of the person, `<stamp>-issue-<N>-<commit>.md`,
    with the line `Commit: <head commit>`. The program prints its path and its line of the highest open severity.
 8. The record of the review (version 0.3.75): one JSON file in `records/` of the folder of the person,
    `<stamp>-issue-<N>-review.json`, for each review, also the review that `--answer` runs and a review that ends
    with no complete report: `issue`, `branch`, `kind` (`review`), `commit` (the head commit that it reviewed),
    `outcome` (`reviewed`, or `failed agent` for a review with no complete report; `failed step` when a git step of
-   the review folder fails), `reason`, `turns`, `duration_seconds`, and `cost_usd` (the sums over the first and the
-   second read, from the results of `claude`; `null` when no read reports it), `report` (the path of the report, or
-   `null`), and `started`. The record of the run holds the cost of the agent that wrote the code; this record holds
+   the review folder fails), `reason`, `turns`, `duration_seconds`, and `cost_usd` (the sums over each start of the
+   reviewer of the review, the first try, the second try, and the second read, from the results of `claude`; `null`
+   when no start reports it), `tries` (version 0.5.7: the number of starts of the reviewer for the first read, 1 or
+   2), `first_try` (version 0.5.7: `null` when no second try started, else an object with the `reason` why the first
+   report was not complete and the `turns`, `duration_seconds`, and `cost_usd` of the first try), `report` (the path
+   of the report, or `null`), and `started`. The record of a review whose two tries failed is written too, with the
+   outcome `failed agent` and the reason that names both tries. The record of the run holds the cost of the agent that wrote the code; this record holds
    the cost of the reviewer. The fact `run` of the verdict reads only a record with no kind, and the records of the
    answers only the kinds of an answer, so neither reads it. Nothing of it goes into the clone or the change request.
 
@@ -2243,7 +2267,9 @@ one more answer with `--by person`, and the answer on the small points at the li
 person (version 0.5.4). The exit code 3 also ends a turn on the main branch that did not resolve, with its line
 `merge: a person merges: ...` and no line `reason:` after it, so `--queue` stops the issue for a person with that
 line, by its prefix `merge: `, after the name of its step: `#N: waits for a person: answer: merge: a person merges:
-...`; a person then merges the main branch by hand (version 0.5.5). The template
+...`; a person then merges the main branch by hand (version 0.5.5). The review of step 2 and of step 6 is the
+review of `--review`, with its second try of the reviewer of the code for a report that is not complete (version
+0.5.7). The template
 of the contract of a person writes `[run] answer_start = "factory"`, `[limits] review_loop = 3`, and
 `[review] threshold = "medium"`.
 
