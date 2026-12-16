@@ -2544,16 +2544,60 @@ other command does what it does above.
 8. The agent of a run reaches no file of an add: the folder of the person is closed in the settings of the sandbox
    runtime and `adds/` is not opened again, and no mount of a container shows it.
 
+The needs (version 0.5.13): with the flag on, a number of `--queue` and of `--add` is `N`, as above, or `N:D1,D2`:
+issue N needs the issues D1 and D2, each a whole number in digits, at least one. With the flag `lines.on` off or absent,
+a list or an add with one form `N:D...` is refused before each other work, with exit code 1 and a line that names
+`lines.on`; it writes nothing into the folder of the person and asks the code host nothing. With the flag off, each
+command with numbers alone does what it does above.
+
+1. The parser refuses, with exit code 2 and a line that names the value: a form with no need (`20:`), an empty need
+   (`20:3,`), a need that is no number (`20:x`), and a need twice in one form (`20:3,3`). The rule of a number twice
+   reads the number N of each form, so `--queue 20 20:3` is refused.
+2. The start of a list refuses, with exit code 1, a line that names the numbers, and no change of `queue.json`: an
+   issue that needs itself (`20:20`), and a circle of issues that need each other, also through more issues (`20:21
+   21:22 22:20`); the circle reads the needs of the command together with the needs that `queue.json` holds. An add
+   refuses the same, for its own forms together with the needs of the list and of each add that waits (`--add 30:10`
+   to a list that holds `10:30`).
+3. The rule of a free line: it takes the next issue in the order of the list that is not finished, that no line
+   holds, and whose needs are each closed. A need of the list is closed when its state in the list is `merged`, with
+   no question to the code host; each other state, `waits for a person` too, is not closed. A need outside the list is
+   closed when the code host gives the state `CLOSED` for it, `gh issue view D --json state`, a read only; a failed
+   question counts as not closed. An issue whose needs are not closed is skipped, and an issue after it that can start
+   starts. A need that an add puts into the list counts by its state in the list from then on. The needs hold back an
+   issue `not started` only: an issue at a step went past its needs at its start.
+4. The questions to the code host: the program keeps an answer `CLOSED` for its life and asks again for a need that is
+   not closed no sooner than each 10 seconds (the poll of the stop is 1 second). Before the list ends because no issue
+   can start, it asks once more for each need outside the list that is not closed, with no wait, so a need closed in
+   the meantime is not skipped. A list with no form `N:D...` asks the code host nothing more than above.
+5. The summary: an issue whose need is not closed stays `not started`, and its line says `#N: waits for #D`, with each
+   need that is not closed in the order of its form (`#N: waits for #D1 #D2`); each other line is as above.
+6. The end: the list ends when each issue is finished, or when no issue can start and no line is at work, after the
+   last take of the adds under the lock, so an add that gives an issue that can start is run. In the second case the
+   exit code is 3, the code of a list with an issue that waits for a person. With one line and with two lines or more
+   alike: a line with no issue that can start waits while another line is at work, since a merge on that line can
+   close a need; the copies of the start are for the issues that can start, and no further line comes for an issue
+   that cannot start; a list with no issue that can start at its start makes no copy and ends with exit code 3. A
+   stop, a refused start, and a step that cannot run end the list with the codes above.
+7. The state: each issue of `queue.json` with needs holds them in its field `needs`, a list of numbers in the order of
+   the form; an issue with no needs has no such field, so a `queue.json` of an earlier version reads as before. A
+   `needs` that is no list of whole numbers is refused with the line of a file that holds no state of a list. An add
+   file under `adds/` holds the needs of its forms, `{"numbers": [...], "needs": {"N": [D, ...]}}`, and the program
+   and an add that writes `queue.json` itself carry them into `queue.json`.
+8. The continue: the same command continues the list, and the needs of `queue.json` stay. A continue with the numbers
+   alone in the same order keeps them; a form `N:D...` whose needs differ from the needs of N in the state is refused,
+   with exit code 1, a line that names the number and its needs in the state, and no change. The command of the
+   continue that an add prints gives each number of the list in its form, `N:D1,D2` for a number with needs.
+
 The label: the program gives each step the label of the list in the environment variable `CHARTER_LOCAL_QUEUE`, and
 each container that the step starts carries `--label charter-local-queue=<label>` after `<tool> run`. A container
 outside a list gets no label, and its command stays as it is.
 
 The summary, at the end of the list, at a stop, and at a refused start: one line for each issue, in the order of the
-list, `#N: merged`, `#N: waits for a person: <reason>`, `#N: at <step>`, or `#N: not started`, then
-`queue: <the path of queue.json>`. The exit code: 0 each issue merged; 3 the list ended and at least one issue waits
+list, `#N: merged`, `#N: waits for a person: <reason>`, `#N: at <step>`, `#N: not started`, or `#N: waits for #D` for an issue
+whose need is not closed, then `queue: <the path of queue.json>`. The exit code: 0 each issue merged; 3 the list ended and at least one issue waits
 for a person; 1 a stop, a refused start, or a refused list; 2 cannot run (no `gh`, no tool of the isolation). The program writes
 nothing to the code host but what the steps write: no label, no milestone, no comment, and no change of an issue;
-its one command of `gh` is `gh pr view`.
+its commands of `gh` are `gh pr view` and, for a need outside the list, `gh issue view D --json state`, both reads.
 
 ### The update of a repo
 
