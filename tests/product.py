@@ -256,6 +256,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not review_of_a_local_run(work):
         return False
+    if not second_try_of_a_local_review(work):
+        return False
     if not answers_of_a_local_run(work):
         return False
     if not verdict_of_a_local_run(work):
@@ -992,9 +994,15 @@ source = mount.split(",")[1].split("=", 1)[1]
 if any(a.endswith(",target=/review,readonly") for a in args):
     head = subprocess.run(["git", "-C", source, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     severity = os.environ.get("FAKE_SEVERITY", "low")
+    # With FAKE_FIRST_INCOMPLETE, a file that does not exist yet: the first reviewer writes it, and its report has no
+    # line `Files not read`.
+    flag = os.environ.get("FAKE_FIRST_INCOMPLETE")
+    incomplete = bool(flag) and not os.path.exists(flag)
+    if incomplete:
+        open(flag, "w").close()
     report = ("The review is done.\n<!-- charter-code-review -->\nCommit: " + head +
               "\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | src/app.py:1 | The greeting has no test. | "
-              + severity + " |\n\nFiles not read: none" +
+              + severity + " |" + ("" if incomplete else "\n\nFiles not read: none") +
               ("" if os.environ.get("FAKE_NO_SEVERITY") else "\n\nHighest open severity: " + severity))
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": report,
                       "num_turns": 5, "duration_ms": 20000, "total_cost_usd": 0.08}))
@@ -1157,6 +1165,43 @@ def review_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the review of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "reviews", "HEAD (no branch)"))
+
+
+def second_try_of_a_local_review(work: Path) -> bool:
+    """The scenario "the second try of the reviewer of a local run" (work-item-283): with the clone, the bare origin,
+    and the folder of the scenario "a local run", and its fake `gh` and fake `docker` on the path, `charter-local
+    --review --issue` with a fake reviewer whose first report has no line `Files not read` and whose second report is
+    complete starts two containers of the reviewer, prints the line of the second try, writes a report in `reviews/`
+    that names the head commit, writes a record with `"tries": 2` and the sum of the cost of both tries, and ends with
+    the exit code 0."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True, text=True).stdout.strip()
+    shutil.rmtree(folder / "reviews", ignore_errors=True)
+    before = set((folder / "records").glob("*-issue-7-review.json"))
+    log = work / "second-try.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_HEAD": head, "FAKE_FIRST_INCOMPLETE": str(work / "second-try.flag")}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone),
+                          "--issue", "7", "--review"], cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the second try of the reviewer of a local run, the line", run, 0,
+                "review: the first report is not complete: the report holds no line `Files not read: none`",
+                f"the reviewer starts a second time on {head}", "Highest open severity: low",
+                absent=("not written", "refused", "two tries")):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    containers = [c for c in calls if c[:1] == ["docker"] and any(a.endswith(",target=/review,readonly") for a in c)]
+    reports = sorted((folder / "reviews").glob(f"*-issue-7-{head}.md"))
+    shown = subprocess.CompletedProcess([], 0 if len(containers) == 2 and len(reports) == 1 and head else 1,
+                                        reports[0].read_text() if reports else json.dumps(containers), "")
+    if not step("the second try of the reviewer of a local run, two containers and the report", shown, 0,
+                f"<!-- charter-code-review -->\nCommit: {head}\n", "Files not read: none"):
+        return False
+    records = sorted(set((folder / "records").glob("*-issue-7-review.json")) - before)
+    record = subprocess.CompletedProcess([], 0 if len(records) == 1 else 1,
+                                         records[0].read_text() if records else "", "")
+    return step("the second try of the reviewer of a local run, the record", record, 0, '"tries": 2',
+                '"cost_usd": 0.16', '"turns": 10', '"first_try": {', '"outcome": "reviewed"')
 
 
 def answers_of_a_local_run(work: Path) -> bool:
