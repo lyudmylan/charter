@@ -21,7 +21,8 @@ The way of an add:
   - a living program of the list (the `pid` of `queue.json` lives): the add file, then, without the lock, a wait (a
     poll of 0.1 seconds) until the file is gone or the program no longer holds the list; a `queue.json` that cannot
     be read then counts as held while the program lives. Then, under the lock: a file that is still there is folded
-    into `queue.json` by the add itself, only when the program of `queue.json` no longer lives; when the program lives or the list is
+    into `queue.json` by the add itself, only when the program of `queue.json` no longer lives; when another program of
+    the list lives and the file is still there, the add waits for that program in the same way; when the program lives or the list is
     finished, one line that names the numbers and the program, else the command of the continue;
   - no living program: the add writes the numbers into `queue.json` itself, `not started`, atomic, and prints the
     command of the continue, `charter-local --contract <FILE> --root <CLONE> --queue <each number in order>`.

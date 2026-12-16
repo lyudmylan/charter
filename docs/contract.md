@@ -2518,7 +2518,8 @@ other command does what it does above.
    (each second), also while each line is at work on a step: under the lock, each add file in the order of its name,
    each number that the list does not hold at the end of the list, then `queue.json` written and the file removed,
    and one line `queue: #N ...: added to the list`. The add waits until its file is taken, then prints `add: #N ...:
-   taken by the list of the program <pid>` and exits with 0.
+   taken by the list of the program <pid>` and exits with 0. When another program took the list before its file was
+   taken, the add waits for that program in the same way.
 4. With no living program of the list (after a stop, a Ctrl-C, a refused start, a kill), or when the program ends
    before it took the add, the add writes the numbers into `queue.json` itself, under the lock and atomic as each write
    of the state, prints `add: #N ...: written into <path>; no program of the list lives; continue the list with:` and

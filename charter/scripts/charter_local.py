@@ -3462,20 +3462,25 @@ def add_list(contract: Path, numbers: list[int]) -> int:
             return alive(pid)
         return now is not None and now.get("pid") == pid and alive(pid)
 
-    while add.exists() and holds():
-        time.sleep(ADD_WAIT_SECONDS)
-    with folder_lock(folder):
-        data = read_state(path)
-        if data is None:
-            raise Refused(msg("add_no_list", folder=folder))
-        if add.exists() and not alive(data.get("pid")):
-            # The program ended before it took the add: the add writes the numbers itself.
-            fold_adds(folder, data)
-        living = data.get("pid") == pid and alive(pid)
-        if living or all(each["state"] in ENDED_STATES for each in data["issues"]):
-            print(msg("add_taken", numbers=numbers_text(numbers), pid=pid), flush=True)
-            return cc.PASS
-    return written(contract, path, numbers)
+    while True:
+        while add.exists() and holds():
+            time.sleep(ADD_WAIT_SECONDS)
+        with folder_lock(folder):
+            data = read_state(path)
+            if data is None:
+                raise Refused(msg("add_no_list", folder=folder))
+            if add.exists() and alive(data.get("pid")):
+                # Another program took the list before this one took the add: wait for that program.
+                pid = data.get("pid")
+                continue
+            if add.exists():
+                # The program ended before it took the add: the add writes the numbers itself.
+                fold_adds(folder, data)
+            living = data.get("pid") == pid and alive(pid)
+            if living or all(each["state"] in ENDED_STATES for each in data["issues"]):
+                print(msg("add_taken", numbers=numbers_text(numbers), pid=pid), flush=True)
+                return cc.PASS
+        return written(contract, path, numbers)
 
 
 def continue_command(contract: Path, numbers: list[int]) -> str:
