@@ -30,10 +30,11 @@ Intent: `intents/work-item-283.md`, checks 1 to 10.
 6. `tests/product.py`: a new scenario "the second try of the reviewer of a local run", after the scenario "the review
    of a local run"; the fake `docker` of the scenario "a local run" gets `FAKE_FIRST_INCOMPLETE`, a flag file: the
    first reviewer writes it, and its report has no line `Files not read`.
-7. `tests/test_numbers_of_the_checks_of_a_local_run.py` (work-item-282, check 6): it asked for the phrases
-   `The numbers of the checks (version <current>)` and `each check with its number (version <current>` with the
-   version of the manifests, so each later version would have to rewrite when the numbers came. The two phrases now
-   name 0.5.6, the version that brought the numbers; its check that the manifests are after 0.5.5 stays.
+7. `docs/contract.md` (work-item-282, check 6): the test of the numbers of the checks asks for the phrases
+   `The numbers of the checks (version <current>)` in "The local run" and `each check with its number (version
+   <current>` in "The review of a local run", with the version of the manifests. The test stays as it is; each of the
+   two sections gets a true note with 0.5.7: the second try of the reviewer reads the same `checks.md`, and the
+   numbers came with 0.5.6.
 8. `docs/contract.md`: the tests of earlier work items ask for the version of the manifests in more places, so a true
    note with 0.5.7 goes also into "The reviewer of the code", "The isolation of a local run", "The local run" (the
    record of a review), "The answers of a local run" (steps 2 and 6), and the row of `models.developer`.
@@ -42,8 +43,7 @@ Intent: `intents/work-item-283.md`, checks 1 to 10.
 
 `charter/scripts/charter_local.py`, `docs/contract.md`, `docs/product.md`, `docs/decisions.md`,
 `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`,
-`tests/test_second_try_of_the_local_reviewer.py`, `tests/product.py`,
-`tests/test_numbers_of_the_checks_of_a_local_run.py`, `plans/work-item-283.md`.
+`tests/test_second_try_of_the_local_reviewer.py`, `tests/product.py`, `plans/work-item-283.md`.
 
 ## Tests
 

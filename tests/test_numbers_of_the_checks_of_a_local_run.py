@@ -25,8 +25,6 @@ import test_local_answer as la  # noqa: E402
 import test_local_run as lr  # noqa: E402
 
 HEADING = "## Acceptance checks"
-# The version of the manifests that brought the numbers of the checks, as the contract document names it.
-NUMBERS_VERSION = "0.5.6"
 LABEL = (f"The acceptance checks of the issue, the part under `{HEADING}`, each with its number, in the order of the "
          "issue:")
 DASHES = "- The app prints a greeting.\n- The greeting ends with a full stop."
@@ -175,10 +173,8 @@ class Texts(unittest.TestCase):
         version = versions.pop()
         self.assertGreater(tuple(int(part) for part in version.split(".")), (0, 5, 5))
         contract = (ROOT / "docs" / "contract.md").read_text()
-        # The numbers came with the version 0.5.6; a later version keeps that version in these two phrases.
-        numbers = NUMBERS_VERSION
-        for name, numbered in (("The local run", f"The numbers of the checks (version {numbers})"),
-                               ("The review of a local run", f"each check with its number (version {numbers}")):
+        for name, numbered in (("The local run", f"The numbers of the checks (version {version})"),
+                               ("The review of a local run", f"each check with its number (version {version}")):
             section = " ".join(contract.split(f"\n### {name}\n", 1)[1].split("\n### ", 1)[0].split())
             with self.subTest(section=name):
                 self.assertIn("checks.md", section)

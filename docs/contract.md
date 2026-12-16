@@ -1932,8 +1932,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
    is a line `Check <n>: <its first line, without its mark>` with its other lines as they are; with no text under the
    heading, the label of the part and the line `(the issue has no text under this heading)`. The brief of the agent,
    the brief of a correction of private material, the file `checks.md` of the review, and the brief of an answer hold
-   the same block, so each reads the same numbers. The split never refuses an issue: the ready check asks for the
-   three headings only. The text of the issue serves as the intent; the brief names no file of
+   the same block, so each reads the same numbers. The numbers of the checks (version 0.5.7) are also the ones of the
+   second try of the reviewer of the code, which reads the same `checks.md`; see "The review of a local run". The
+   split never refuses an issue: the ready check asks for the three headings only. The text of the issue serves as the intent; the brief names no file of
    Charter, holds no word `Charter`, and asks for no intent file and no plan file.
 4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
    `run/<N>` from it, and one fresh step in the isolation of the contract. With the kind `container`: one fresh
@@ -2087,7 +2088,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
 3. The review folder, a temporary folder outside the clone and outside the folder of the person: the diff files, with
    `charter-review diffs` against the merge base of the base branch, in `diff/`; the title and the text of the issue,
    in `issue.md`; the part of the issue under the heading of the checks, as the program reads it, in `checks.md`,
-   each check with its number (version 0.5.6; see "The local run", step 3);
+   each check with its number (version 0.5.7: the second try of the reviewer reads the same file; the numbers came
+   with the version 0.5.6; see "The local run", step 3);
    a copy of `SKILL.md` and `judgments.md` of the skill; the earlier reports of the same issue from
    `reviews/`, newest last, in `earlier-reports.md`; and, when the newest one names a commit that the clone holds,
    the diff from that commit to the head commit in `since.diff`.
