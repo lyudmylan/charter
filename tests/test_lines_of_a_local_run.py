@@ -350,7 +350,7 @@ class Lines(Temp):
         self.assertEqual((both[10]["state"], both[11]["state"]), ("at run", "at run"))
         self.assertEqual(both[12]["state"], "not started")
         self.assertNotIn("line", both[12])
-        self.assertEqual(seen["calls at both"], [(10, "run"), (11, "run")])
+        self.assertEqual(sorted(seen["calls at both"]), [(10, "run"), (11, "run")], "the two lines start at the same time")
         copies = {each["line"]: each["path"] for each in seen["both"]["copies"]}
         self.assertEqual(len(copies), 2)
         records = self.records(self.step_log)

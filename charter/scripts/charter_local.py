@@ -600,7 +600,8 @@ def lines_count(contract: Path) -> int | None:
 
 def lines_number(contract: Path, given: int | None = None) -> int:
     """The number of lines of a list with the flag on: `--lines`, else `lines.count`, else 3."""
-    return given or lines_count(contract) or DEFAULT_LINES
+    counted = lines_count(contract)
+    return given or counted or DEFAULT_LINES
 
 
 def copies_of(folder: Path) -> Path:

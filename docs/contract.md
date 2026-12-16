@@ -2367,12 +2367,12 @@ true.
 
 `charter-local --queue` takes a list of issues, one at a time in the given order, through the run, the answers, and
 the verdict of a local run; `charter-local --stop` stops it (version 0.3.68). `--queue` goes with `--contract`,
-`--root`, and the optional `--skill` of `--answer`. The parser refuses `--queue` with `--issue`, `--review`, `--answer`,
+`--root`, the optional `--skill` of `--answer`, and the optional `--lines` of the lines. The parser refuses `--queue` with `--issue`, `--review`, `--answer`,
 `--verdict`, or `--stop`, and a number that the list holds twice; it refuses `--stop` with `--issue`, `--queue`, and
 each step. Each other form needs `--issue` and `--root`.
 
 ```
-charter-local --contract FILE --root CLONE --queue N [N ...] [--skill DIR]
+charter-local --contract FILE --root CLONE --queue N [N ...] [--skill DIR] [--lines N]
 charter-local --contract FILE --stop
 ```
 

@@ -72,7 +72,8 @@ the program works through one list of issues on that number of lines at the same
     output of each step on the screen, as the work item of the copies gives it.
 - The tests of the work item of the copies and its product scenario "the copies of a local run", which assume one copy
   for a list of two issues, set `lines.count = 1` in their contract of a person. That is a change of their setup, not
-  of their expected results.
+  of their expected results, except the check of the version of `tests/test_copies_of_a_local_run.py`, which takes
+  0.5.10 or a later version, since this work item raises the version.
 - The documents: `docs/contract.md` names `lines.count` in the field table, with the version of the core, and in "The
   list of a local run" describes `--lines`, the lines, the number and its order (`--lines`, then `lines.count`, then
   3), the copy of each line, the files of the output and their folder, the lines of the screen, and the stop; the help
@@ -149,8 +150,9 @@ the stand-in steps write, not for a time, so that they do not fail under load.
     each line; `docs/decisions.md` holds a row on the lines; the help of `charter-local` names `--lines`;
     `docs/product.md` names the lines of a list.
     test: `tests/test_lines_of_a_local_run.py::Texts.test_the_version_and_the_documents`
-13. The existing tests still pass with no change of their expected results, among them the tests of the list of a
-    local run and of the copies of a local run.
+13. The existing tests still pass with no change of their expected results, except the check of the version of
+    `tests/test_copies_of_a_local_run.py`, which takes 0.5.10 or a later version; among them the tests of the list of
+    a local run and of the copies of a local run.
     command: `python3 -m unittest discover -s tests`
 14. The quality checks and the contract checks of this repo pass; `docs/product.md` holds no text of the
     text-checked patterns.
