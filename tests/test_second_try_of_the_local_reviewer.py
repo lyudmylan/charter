@@ -364,7 +364,9 @@ class Texts(unittest.TestCase):
         section = " ".join(contract[start:contract.index("\n### ", start + 1)].split())
         self.assertIn(f"The second try of the reviewer (version {core})", section)
         for word in ("`no_commit`", "`no_unread_line`", "`no_severity`", "`tries`", "`first_try`",
-                     "the reviewer starts a second time on <head>", "the reviewer gave no complete report in two tries"):
+                     "`review: the first report is not complete: <reason>: the reviewer starts a second time on <head>`",
+                     "`review: no report is written: the reviewer gave no complete report in two tries: first: <reason>; "
+                     "second: <reason>`"):
             self.assertIn(word, section)
         help_text = subprocess.run([str(BIN / "charter-local"), "--help"], capture_output=True, text=True,
                                    check=False).stdout
