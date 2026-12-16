@@ -141,7 +141,10 @@ With the flag of the lines on in the contract of the person, a local run works i
 makes and removes: the clone of the person gets no change, a list works in one copy for all its issues, a command
 alone in a copy of its own, and the program that made a copy removes it at its end, also at a stop or a Ctrl-C. A copy
 whose program no longer lives, after a kill or a restart of the computer, goes at the next command. Without the flag,
-each command works in the clone as before.
+each command works in the clone as before. With the flag on, a list works on a number of lines at the same time, from one common
+list: three lines without a value, or the number of the contract of the person or of the command. Each line works in a
+copy of its own and takes the next issue of the list when it is free; the output of each step goes into a file of its
+own, the screen shows one line for each event, and the stop ends the agent of each line.
 
 ## Who does the work
 

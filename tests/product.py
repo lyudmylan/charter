@@ -1580,7 +1580,7 @@ def copies_of_a_local_run(work: Path) -> bool:
     contract = folder / CONTRACT
     written = contract.read_text()
     contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
-                        .replace("code_blocks = false", "code_blocks = true") + "\n[lines]\non = true\n")
+                        .replace("code_blocks = false", "code_blocks = true") + "\n[lines]\non = true\ncount = 1\n")
     log = work / "copies.log"
     env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
            "PATH": f"{work / 'queue-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
@@ -1615,6 +1615,59 @@ def copies_of_a_local_run(work: Path) -> bool:
             return False
     finally:
         contract.write_text(written)
+    return lines_of_a_local_run(work)
+
+
+def lines_of_a_local_run(work: Path) -> bool:
+    """The scenario "the lines of a local run" (work-item-293): with the clone, the bare origin, and the folder of the
+    scenario "a local run", a contract of the person with `[lines] on = true` and the tier of the scenario "a list of
+    issues of a local run", and its fake `gh` and fake `docker`, `charter-local --queue` with three issues and
+    `--lines 2` makes two copies, prints the line of the start and of the end of each step with its line and its file,
+    merges the three issues, leaves one file of output for each step, leaves no folder under `copies/`, and leaves the
+    clone on `main` with no change."""
+    clone, folder, origin = work / "local-app", work / "local-person", work / "local-origin.git"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true") + "\n[lines]\non = true\n")
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{work / 'queue-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(work / "lines.log"), "FAKE_ORIGIN": str(origin)}
+    copies, outputs = folder / "copies", folder / "outputs"
+    try:
+        run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--queue",
+                              "12", "13", "14", "--lines", "2"], cwd=work, capture_output=True, text=True, check=False,
+                             env=env)
+        made = re.findall(r"^copy: (\S+): made in \d+(?:\.\d+)? seconds$", run.stdout, re.MULTILINE)
+        starts = re.findall(r"^#(\d+): line ([12]): the step (\w+) starts: (\S+)$", run.stdout, re.MULTILINE)
+        ends = re.findall(r"^#(\d+): line ([12]): the step (\w+) ends with the exit code 0: (\S+)$", run.stdout,
+                          re.MULTILINE)
+        if not step("the lines of a local run, a list of three issues on two lines", run, 0,
+                    "#12: merged\n#13: merged\n#14: merged\n", f"copy: {copies}/", ": removed\n",
+                    f": line 1: the step run starts: {outputs}/", f": line 2: the step run starts: {outputs}/",
+                    absent=("outcome: published\n", "queue: #12: the step")) or len(made) != 2:
+            return False
+        files = sorted(str(path) for path in outputs.iterdir()) if outputs.is_dir() else []
+        steps = sorted((n, s) for n in ("12", "13", "14") for s in ("run", "answer", "verdict"))
+        shown = subprocess.CompletedProcess([], 0 if sorted((n, s) for n, _, s, _ in starts) == steps
+                                            and sorted((n, s) for n, _, s, _ in ends) == steps
+                                            and sorted(path for *_, path in starts) == files
+                                            and sorted(path for *_, path in ends) == files else 1,
+                                            json.dumps({"starts": starts, "ends": ends, "files": files}), "")
+        if not step("the lines of a local run, one file of output for each step", shown, 0):
+            return False
+        left = subprocess.CompletedProcess([], 0 if not copies.exists() or not list(copies.iterdir()) else 1,
+                                           str(sorted(copies.iterdir()) if copies.exists() else []), "")
+        if not step("the lines of a local run, no folder under copies/ after the list", left, 0):
+            return False
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
+                                capture_output=True, text=True)
+        if not step("the lines of a local run, the clone has no change", status, 0, "## main",
+                    absent=("?", " M", "HEAD (no branch)")):
+            return False
+    finally:
+        contract.write_text(written)
+        shutil.rmtree(outputs, ignore_errors=True)
     return True
 
 

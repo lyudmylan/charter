@@ -148,7 +148,7 @@ It posts no check, no status, no comment, and no review. Exit codes: 0 the verdi
 failed step, 2 the command could not run (no `gh`, no tool of the isolation), 3 the verdict is ready and a person
 merges.
 
-  charter-local --contract FILE --root CLONE --queue N [N ...] [--skill DIR]
+  charter-local --contract FILE --root CLONE --queue N [N ...] [--lines N] [--skill DIR]
 
 A list of issues, run one at a time in the given order. The program, not an agent, takes each issue through the steps
 above, each a child process of `charter-local` in a process group of its own: the run (`published` goes on), the
@@ -185,6 +185,19 @@ of its own, and removes the copy at the end of the list, a stop, a refused start
 SIGTERM. Each command with the flag on removes first each copy of `copies/` whose program no longer lives, with one line
 that names its path; a copy of a living program stays. A local branch that a command keeps, such as the branch of a
 failed answer, is in the copy and goes with it.
+
+The lines of a list, with the flag on: the number of lines is `--lines N` of the command, else `lines.count` of the
+contract of the person, else 3; with the flag off, `--lines` is refused with a line that names `lines.on`, and no
+command reads `lines.count`. With the number 1, the list runs as above, in one copy. With two or more, the program
+makes one copy for each line, no more copies than the list has issues that are not `merged` and not `waits for a
+person`, and none when no such issue is left; `queue.json` holds them in `copies`. A free line takes the next issue of
+the list, in its order, that is not finished and that no line holds, and takes it through its steps in its copy, as
+above; an issue at work names its line in `queue.json`. The output of each step goes into a file of its own,
+`outputs/<stamp>-issue-<N>-<step>.log` of the folder of the person, which the agent does not reach; the screen shows
+one line for each start and each end of a step, with the issue, the line, the exit code, and the path of the file,
+and `#N: merged` or `#N: waits for a person: <reason>`. The stop, a Ctrl-C, and a SIGTERM end the step of each line;
+a refused start and a step that cannot run let the step of each other line end by itself; then no step starts, and
+the copies go. The continue, the summary, and the exit codes are the ones above.
 """
 
 from __future__ import annotations
@@ -542,8 +555,13 @@ IDENTITY_KEYS = ("user.name", "user.email")
 # A remote that is a path, not a URL such as `https://host/x` or `git@host:x`: a relative path is read from the clone.
 URL_FORM = re.compile(r"^[A-Za-z][\w+.-]*://|^[^/:]+:")
 
+# The number of lines of a list with the flag on: `--lines`, else `lines.count`, else 3.
+FIELD_LINES_COUNT = "lines.count"
+DEFAULT_LINES = 3
+
 MSG.update({
     "bad_lines": "refused: {path}: field {field}: expected true or false",
+    "bad_count": "refused: {path}: field {field}: expected a whole number of 1 or more",
     "no_origin": "refused: the clone has no remote origin: {path}",
     "copy_made": "copy: {path}: made in {seconds} seconds",
     "copy_failed": "the copy of the clone {clone} failed: {detail}",
@@ -565,6 +583,24 @@ def lines_on(contract: Path) -> bool:
     if not isinstance(value, bool):
         raise Refused(msg("bad_lines", path=contract, field=FIELD_LINES_ON))
     return value
+
+
+def lines_count(contract: Path) -> int | None:
+    """The number of lines `lines.count` of the contract of a person, or None without a value. A value that is not a
+    whole number of 1 or more, a flag too, is refused, and the line names the field. Only a list with the flag on reads
+    it."""
+    table = cc.load_toml(contract).get(FIELD_LINES_COUNT.split(".")[0])
+    value = table.get(FIELD_LINES_COUNT.split(".")[1]) if isinstance(table, dict) else None
+    if value is None:
+        return None
+    if type(value) is not int or value < 1:
+        raise Refused(msg("bad_count", path=contract, field=FIELD_LINES_COUNT))
+    return value
+
+
+def lines_number(contract: Path, given: int | None = None) -> int:
+    """The number of lines of a list with the flag on: `--lines`, else `lines.count`, else 3."""
+    return given or lines_count(contract) or DEFAULT_LINES
 
 
 def copies_of(folder: Path) -> Path:
@@ -2607,6 +2643,10 @@ POLL_SECONDS = 1.0          # how often the program looks for the stop while a s
 END_SECONDS = 5.0           # how long the process group of a step has after SIGTERM, before SIGKILL
 READ_SECONDS = 5.0          # how long the program waits for the rest of the output of an ended step
 PR_STATE_FIELDS = "state"
+# With two lines or more, the output of each step of each issue: a file of its own under `outputs/` of the folder of
+# the person. The folder of the person is closed to the agent, and `outputs/` is not opened again.
+OUTPUTS_DIR = "outputs"
+OUTPUT_NAME = "{stamp}-issue-{number}-{step}.log"
 
 MSG.update({
     "queue_step": "queue: {text}",
@@ -2624,6 +2664,10 @@ MSG.update({
     "queue_line_waits": "#{number}: waits for a person: {reason}",
     "queue_line_other": "#{number}: {state}",
     "queue_path": "queue: {path}",
+    "lines_off": ("refused: --lines needs the flag of the lines of the contract, {field}: {path} has no [lines] on = "
+                  "true"),
+    "line_start": "#{number}: line {line}: the step {step} starts: {path}",
+    "line_end": "#{number}: line {line}: the step {step} ends with the exit code {code}: {path}",
     "stopped_before_pr": "the run was stopped before its change request",
     "exit_code": "exit code {code}",
     "stop_written": "stop: written: {path}",
@@ -2712,7 +2756,8 @@ def kill_containers(label: object, tool: str | None) -> list[str]:
 
 
 class Queue:
-    """A list of issues and the state of each, as `queue.json` holds them."""
+    """A list of issues and the state of each, as `queue.json` holds them. Each write and each pick of an issue by a
+    line holds the lock of the list, so two lines that end a step at the same moment write one after the other."""
 
     def __init__(self, folder: Path, numbers: list[int]):
         self.folder, self.numbers = folder, list(numbers)
@@ -2725,6 +2770,9 @@ class Queue:
         # `queue.json` holds no such field.
         self.copy: str | None = None
         self.copy_seconds: float | None = None
+        # With two lines or more, the copy of each line, `{line, path, seconds}`; else None, and no such field.
+        self.copies: list[dict] | None = None
+        self.lock = threading.RLock()
 
     @classmethod
     def open(cls, folder: Path, numbers: list[int]) -> "Queue":
@@ -2753,17 +2801,28 @@ class Queue:
             queue.label = f"{stamp}-{os.getpid()}"
         return queue
 
-    def set(self, number: int, state: str, reason: str | None = None) -> None:
-        self.states[number] = {"state": state, "reason": reason}
-        self.write()
+    def set(self, number: int, state: str, reason: str | None = None, line: int | None = None) -> None:
+        """The state of an issue, with the line that holds it while it is at work on a line."""
+        with self.lock:
+            self.states[number] = {"state": state, "reason": reason, **({"line": line} if line is not None else {})}
+            self.write()
+
+    def free(self) -> None:
+        """No issue is at work: no issue names a line."""
+        with self.lock:
+            for number in self.numbers:
+                self.states[number].pop("line", None)
 
     def write(self) -> None:
-        data = {"numbers": self.numbers,
-                "issues": [{"number": n, **self.states[n]} for n in self.numbers],
-                "pid": self.pid, "label": self.label}
-        if self.copy is not None:
-            data.update({"copy": self.copy, "copy_seconds": self.copy_seconds})
-        write_atomic(self.path, json.dumps(data, indent=2) + "\n")
+        with self.lock:
+            data = {"numbers": self.numbers,
+                    "issues": [{"number": n, **self.states[n]} for n in self.numbers],
+                    "pid": self.pid, "label": self.label}
+            if self.copy is not None:
+                data.update({"copy": self.copy, "copy_seconds": self.copy_seconds})
+            if self.copies is not None:
+                data["copies"] = self.copies
+            write_atomic(self.path, json.dumps(data, indent=2) + "\n")
 
     def summary(self) -> None:
         for number in self.numbers:
@@ -2775,6 +2834,27 @@ class Queue:
             else:
                 print(msg("queue_line_other", number=number, state=state))
         print(msg("queue_path", path=self.path), flush=True)
+
+
+# One line of the screen at a time, from each line of a list.
+SHOWN = threading.Lock()
+
+
+def shown(text: str) -> None:
+    with SHOWN:
+        print(text, flush=True)
+
+
+class Place:
+    """Where the steps of an issue run: the root of `--root`, the copy of `CHARTER_LOCAL_COPY` with the flag of the
+    lines, and the line, 1 to N, with two lines or more; without a line, the output of each step goes to the screen as
+    before. `ended` is set by a Ctrl-C or a SIGTERM of the program: the step of each line ends. `halt` is set by a
+    refused start or a step that cannot run on a line: no line takes a new step, and each step ends by itself."""
+
+    def __init__(self, contract: Path, root: Path, skill: Path | None, copy: str | None = None,
+                 line: int | None = None, ended: threading.Event | None = None, halt: threading.Event | None = None):
+        self.contract, self.root, self.skill, self.copy, self.line = contract, root, skill, copy, line
+        self.ended, self.halt = ended, halt
 
 
 def echo(stream, lines: list[str]) -> None:
@@ -2804,30 +2884,48 @@ def end_step(queue: Queue, process: subprocess.Popen, step: str, number: int) ->
     except (ProcessLookupError, PermissionError):
         pass
     process.wait()
-    print(msg("queue_ended", step=step, number=number, ids=" ".join(ids) or "none"), flush=True)
+    shown(msg("queue_ended", step=step, number=number, ids=" ".join(ids) or "none"))
 
 
-def run_step(queue: Queue, number: int, step: str, contract: Path, root: Path, skill: Path | None
-             ) -> tuple[int | None, list[str]]:
+def output_of(queue: Queue, number: int, step: str) -> Path:
+    """A new file of the output of one step of an issue, under `outputs/` of the folder of the person: the time of its
+    start, the issue, and the step, so a step that runs again writes a new file."""
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)
+    folder = queue.folder.resolve() / OUTPUTS_DIR
+    folder.mkdir(exist_ok=True)
+    return folder / OUTPUT_NAME.format(stamp=stamp, number=number, step=step)
+
+
+def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | None, list[str]]:
     """One step of an issue as a child process in a process group of its own, with the label of the list in its
-    environment and its output shown. Returns its exit code, or None when the stop ended it (also a step that failed
-    while the stop file was there), and its lines."""
-    command = [*STEP_PROGRAM, "--contract", str(contract), "--root", str(root), "--issue", str(number),
+    environment. Without a line, its output is shown; with a line, it goes into a file of its own, and the screen
+    shows one line at its start and one at its end. Returns its exit code, or None when the stop, a Ctrl-C, or a
+    SIGTERM ended it (also a step that failed while the stop file was there), and its lines."""
+    command = [*STEP_PROGRAM, "--contract", str(place.contract), "--root", str(place.root), "--issue", str(number),
                *STEP_FLAGS[step]]
-    if step == STEP_ANSWER and skill is not None:
-        command += ["--skill", str(skill)]
-    queue_say(f"#{number}: the step {step} starts")
+    if step == STEP_ANSWER and place.skill is not None:
+        command += ["--skill", str(place.skill)]
+    env = {**os.environ, QUEUE_VARIABLE: queue.label, **({COPY_VARIABLE: place.copy} if place.copy else {})}
+    out: Path | None = None
+    lines: list[str] = []
+    reader = None
     try:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, errors="replace",
-                                   env={**os.environ, QUEUE_VARIABLE: queue.label,
-                                        **({COPY_VARIABLE: queue.copy} if queue.copy else {})},
-                                   start_new_session=True)
+        if place.line is None:
+            queue_say(f"#{number}: the step {step} starts")
+            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True, errors="replace", env=env,
+                                       start_new_session=True)
+        else:
+            out = output_of(queue, number, step)
+            shown(msg("line_start", number=number, line=place.line, step=step, path=out))
+            with out.open("w") as handle:
+                process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT,
+                                           env=env, start_new_session=True)
     except OSError as e:
         raise cc.CannotRun(msg("no_tool", tool=f"{command[0]}: {e}"))
-    lines: list[str] = []
-    reader = threading.Thread(target=echo, args=(process.stdout, lines), daemon=True)
-    reader.start()
+    if out is None:
+        reader = threading.Thread(target=echo, args=(process.stdout, lines), daemon=True)
+        reader.start()
     code: int | None = None
     try:
         while code is None:
@@ -2835,7 +2933,10 @@ def run_step(queue: Queue, number: int, step: str, contract: Path, root: Path, s
                 code = process.wait(timeout=POLL_SECONDS)
             except subprocess.TimeoutExpired:
                 if queue.stop.exists():
-                    print(msg("queue_stopped", path=queue.stop), flush=True)
+                    shown(msg("queue_stopped", path=queue.stop))
+                    end_step(queue, process, step, number)
+                    break
+                if place.ended is not None and place.ended.is_set():
                     end_step(queue, process, step, number)
                     break
     except KeyboardInterrupt:
@@ -2843,13 +2944,17 @@ def run_step(queue: Queue, number: int, step: str, contract: Path, root: Path, s
         code = None
     if code not in (None, cc.PASS) and queue.stop.exists():
         # The stop killed the containers before the poll saw its file: the step ended by the stop, not by itself.
-        print(msg("queue_stopped", path=queue.stop), flush=True)
+        shown(msg("queue_stopped", path=queue.stop))
         end_step(queue, process, step, number)
         code = None
-    reader.join(READ_SECONDS)
-    if not reader.is_alive():
-        process.stdout.close()
-    return code, list(lines)
+    if reader is not None:
+        reader.join(READ_SECONDS)
+        if not reader.is_alive():
+            process.stdout.close()
+        return code, list(lines)
+    lines = out.read_text(errors="replace").splitlines()
+    shown(msg("line_end", number=number, line=place.line, step=step, code=process.returncode, path=out))
+    return code, lines
 
 
 def reason_of(step: str, code: int, lines: list[str]) -> str:
@@ -2868,50 +2973,146 @@ def pr_open(root: Path, number: int) -> bool:
     return isinstance(data, dict) and str(data.get("state") or "").lower() == STATE_OPEN
 
 
-def work_list(queue: Queue, contract: Path, root: Path, skill: Path | None) -> int:
-    """Each issue in order, each step in order, one at a time. Returns the exit code of the list."""
-    for number in queue.numbers:
-        while queue.states[number]["state"] not in ENDED_STATES:
-            state = queue.states[number]["state"]
-            if queue.stop.exists():
-                print(msg("queue_stopped", path=queue.stop), flush=True)
-                return cc.FAIL
-            if state == AT_PREFIX + STEP_RUN:
-                # A run that an earlier program started and did not end: its change request tells how far it came.
-                if pr_open(root, number):
-                    queue.set(number, AT_PREFIX + STEP_ANSWER)
-                else:
-                    queue.set(number, WAITS, f"{STEP_RUN}: {msg('stopped_before_pr')}")
-                continue
-            step = STEP_RUN if state == NOT_STARTED else state[len(AT_PREFIX):]
-            queue.set(number, AT_PREFIX + step)
-            code, lines = run_step(queue, number, step, contract, root, skill)
-            if code is None:
-                return cc.FAIL
-            if code == cc.CANNOT_RUN:
-                print(msg("queue_cannot", step=step, number=number), flush=True)
-                return cc.CANNOT_RUN
-            if step == STEP_RUN:
-                outcomes = [line.strip()[len(OUTCOME_PREFIX):] for line in lines if line.strip().startswith(OUTCOME_PREFIX)]
-                if code == cc.FAIL and not outcomes:
-                    queue.set(number, NOT_STARTED)
-                    print(msg("queue_refused", number=number), flush=True)
-                    return cc.FAIL
-                if code == cc.PASS and outcomes and outcomes[-1] == PUBLISHED:
-                    queue.set(number, AT_PREFIX + STEP_ANSWER)
-                else:
-                    queue.set(number, WAITS, reason_of(step, code, lines))
-            elif code == cc.PASS:
-                queue.set(number, IS_MERGED if step == STEP_VERDICT else AT_PREFIX + STEP_VERDICT)
+def ended_issue(queue: Queue, number: int, state: str, place: Place, reason: str | None = None) -> None:
+    """An issue that is merged or waits for a person; with a line, its line of the screen."""
+    queue.set(number, state, reason)
+    if place.line is not None:
+        shown(msg("queue_line_merged", number=number) if state == IS_MERGED
+              else msg("queue_line_waits", number=number, reason=reason))
+
+
+def work_issue(queue: Queue, number: int, place: Place) -> int | None:
+    """One issue through its steps, from the state of the list, until it is merged or waits for a person: None. A
+    stop, a Ctrl-C, a SIGTERM, a halt of the list by another line, a refused start, or a step that cannot run return the
+    exit code of the list, and the issue stays at its step."""
+    while queue.states[number]["state"] not in ENDED_STATES:
+        state = queue.states[number]["state"]
+        if queue.stop.exists():
+            shown(msg("queue_stopped", path=queue.stop))
+            return cc.FAIL
+        if any(event is not None and event.is_set() for event in (place.ended, place.halt)):
+            return cc.FAIL
+        if state == AT_PREFIX + STEP_RUN:
+            # A run that an earlier program started and did not end: its change request tells how far it came.
+            if pr_open(place.root, number):
+                queue.set(number, AT_PREFIX + STEP_ANSWER, line=place.line)
             else:
-                queue.set(number, WAITS, reason_of(step, code, lines))
+                ended_issue(queue, number, WAITS, place, f"{STEP_RUN}: {msg('stopped_before_pr')}")
+            continue
+        step = STEP_RUN if state == NOT_STARTED else state[len(AT_PREFIX):]
+        queue.set(number, AT_PREFIX + step, line=place.line)
+        code, lines = run_step(queue, number, step, place)
+        if code is None:
+            return cc.FAIL
+        if code == cc.CANNOT_RUN:
+            shown(msg("queue_cannot", step=step, number=number))
+            return cc.CANNOT_RUN
+        if step == STEP_RUN:
+            outcomes = [line.strip()[len(OUTCOME_PREFIX):] for line in lines if line.strip().startswith(OUTCOME_PREFIX)]
+            if code == cc.FAIL and not outcomes:
+                queue.set(number, NOT_STARTED)
+                shown(msg("queue_refused", number=number))
+                return cc.FAIL
+            if code == cc.PASS and outcomes and outcomes[-1] == PUBLISHED:
+                queue.set(number, AT_PREFIX + STEP_ANSWER, line=place.line)
+            else:
+                ended_issue(queue, number, WAITS, place, reason_of(step, code, lines))
+        elif code == cc.PASS:
+            if step == STEP_VERDICT:
+                ended_issue(queue, number, IS_MERGED, place)
+            else:
+                queue.set(number, AT_PREFIX + STEP_VERDICT, line=place.line)
+        else:
+            ended_issue(queue, number, WAITS, place, reason_of(step, code, lines))
+    return None
+
+
+def list_code(queue: Queue) -> int:
+    """The exit code of a list that ran to its end: 0 when each issue is merged, else 3."""
     merged = all(queue.states[number]["state"] == IS_MERGED for number in queue.numbers)
     return cc.PASS if merged else PERSON_DECIDES
 
 
-def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None) -> int:
-    """The list of issues: its state in `queue.json`, each issue through its steps, and the summary. Returns the exit
-    code; a refusal of the list raises Refused."""
+def work_list(queue: Queue, place: Place) -> int:
+    """Each issue in order, each step in order, one at a time. Returns the exit code of the list."""
+    for number in queue.numbers:
+        code = work_issue(queue, number, place)
+        if code is not None:
+            return code
+    return list_code(queue)
+
+
+class Lines:
+    """What the lines of a list share: the issues that a line holds, the first exit code that stops the list, the
+    first error of a line, and the events of the end and of the halt."""
+
+    def __init__(self):
+        self.held: set[int] = set()
+        self.code: int | None = None
+        self.error: BaseException | None = None
+        self.ended, self.halt = threading.Event(), threading.Event()
+
+    def stop_with(self, code: int) -> None:
+        if self.code is None:
+            self.code = code
+        self.halt.set()
+
+
+def next_issue(queue: Queue, lines: Lines) -> int | None:
+    """The first issue in the order of the list that is not finished and that no line holds, now held; or None."""
+    with queue.lock:
+        for number in queue.numbers:
+            if queue.states[number]["state"] not in ENDED_STATES and number not in lines.held:
+                lines.held.add(number)
+                return number
+    return None
+
+
+def work_line(queue: Queue, place: Place, lines: Lines) -> None:
+    """One line: the next issue of the list, through its steps, until no issue is left or the list stops."""
+    try:
+        while not (lines.halt.is_set() or lines.ended.is_set()):
+            number = next_issue(queue, lines)
+            if number is None:
+                return
+            code = work_issue(queue, number, place)
+            if code is not None:
+                with queue.lock:
+                    lines.stop_with(code)
+                return
+    except BaseException as e:      # noqa: BLE001 - the program of the list raises it after each line ended
+        with queue.lock:
+            if lines.error is None:
+                lines.error = e
+            lines.stop_with(cc.FAIL)
+
+
+def work_lines(queue: Queue, places: list[Place], lines: Lines) -> int:
+    """The lines of the list, each a thread of its own; this thread only waits, so a Ctrl-C and a SIGTERM reach it,
+    and it ends the step of each line. Returns the exit code of the list."""
+    threads = [threading.Thread(target=work_line, args=(queue, place, lines), daemon=True) for place in places]
+    for thread in threads:
+        thread.start()
+    interrupted = False
+    while any(thread.is_alive() for thread in threads):
+        try:
+            for thread in threads:
+                thread.join(POLL_SECONDS)
+        except KeyboardInterrupt:
+            interrupted = True
+            lines.ended.set()
+            lines.stop_with(cc.FAIL)
+    if lines.error is not None:
+        raise lines.error
+    if interrupted:
+        raise KeyboardInterrupt
+    return lines.code if lines.code is not None else list_code(queue)
+
+
+def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None, count: int | None = None) -> int:
+    """The list of issues: its state in `queue.json`, each issue through its steps, and the summary. With the flag of
+    the lines, the issues go on the number of lines of `count`, of `lines.count`, or 3. Returns the exit code; a refusal
+    of the list raises Refused."""
     if not contract.is_file():
         raise Refused(msg("queue_no_contract", path=contract))
     isolation = isolation_of(contract)
@@ -2921,6 +3122,9 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None)
         raise Refused(str(e))
     tools(isolation)
     on = lines_on(contract)
+    if count is not None and not on:
+        raise Refused(msg("lines_off", path=contract, field=FIELD_LINES_ON))
+    number = lines_number(contract, count) if on else 1
     folder = contract.resolve().parent
     queue = Queue.open(folder, numbers)
     queue.tool = stop_tool(isolation)
@@ -2930,24 +3134,45 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None)
     if threading.current_thread() is threading.main_thread():
         # A SIGTERM of the program ends the step as a Ctrl-C does, so no agent works on after the program.
         previous = signal.signal(signal.SIGTERM, ccont.interrupted)
-    made: Path | None = None
+    made: list[Path] = []
     try:
-        if on:
-            # The flag of the lines: one copy for the whole list, each step of each issue in it, and its removal at
-            # the end of the list, also at a stop, a refused start, a step that cannot run, a Ctrl-C, or a SIGTERM.
+        if on and number == 1:
+            # The flag of the lines with one line: one copy for the whole list, each step of each issue in it, and its
+            # removal at the end of the list, also at a stop, a refused start, a step that cannot run, a Ctrl-C, or a
+            # SIGTERM.
             remove_stale(folder)
-            made, queue.copy_seconds = make_copy(folder, root)
-            queue.copy = str(made)
+            copy, queue.copy_seconds = make_copy(folder, root)
+            made.append(copy)
+            queue.copy = str(copy)
             queue.write()
-        code = work_list(queue, contract, made or root, skill)
+            code = work_list(queue, Place(contract, copy, skill, copy=str(copy)))
+        elif on:
+            # Two lines or more: one copy for each line, no more than the issues that are not finished, and one
+            # common list; the copies go as the one copy of one line goes.
+            remove_stale(folder)
+            open_issues = [n for n in queue.numbers if queue.states[n]["state"] not in ENDED_STATES]
+            lines = Lines()
+            places = []
+            queue.copies = []
+            for line in range(1, min(number, len(open_issues)) + 1):
+                copy, seconds = make_copy(folder, root)
+                made.append(copy)
+                queue.copies.append({"line": line, "path": str(copy), "seconds": seconds})
+                queue.write()
+                places.append(Place(contract, copy, skill, copy=str(copy), line=line, ended=lines.ended,
+                                    halt=lines.halt))
+            code = work_lines(queue, places, lines)
+        else:
+            code = work_list(queue, Place(contract, root, skill))
     except KeyboardInterrupt:
         code = cc.FAIL
     finally:
         if previous is not None:
             signal.signal(signal.SIGTERM, previous)
-        if made is not None:
-            remove_copy(folder, made)
+        for copy in made:
+            remove_copy(folder, copy)
         remove_made()
+        queue.free()
         queue.pid = None
         queue.write()
     queue.summary()
@@ -2976,6 +3201,13 @@ def stop_list(contract: Path) -> int:
     return cc.PASS
 
 
+def lines_option(text: str) -> int:
+    """The value of `--lines`: a whole number of 1 or more, in digits."""
+    if not text.isascii() or not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"expected a whole number of 1 or more, not {text!r}")
+    return int(text)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="charter_local", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -2990,7 +3222,15 @@ def main(argv: list[str] | None = None) -> int:
                                                   "and --stop")
     parser.add_argument("--queue", type=int, nargs="+", metavar="N",
                         help="a list of ready issues, run one at a time in this order through the run, the answers, and "
-                             "the verdict; the state is queue.json of the folder of the person")
+                             "the verdict; the state is queue.json of the folder of the person; with the flag lines.on "
+                             "of the contract, on a number of lines at the same time, see --lines")
+    parser.add_argument("--lines", type=lines_option, metavar="N",
+                        help="with --queue and the flag lines.on of the contract: the number of lines of this start, a "
+                             "whole number of 1 or more; it wins over lines.count of the contract; without both: 3. "
+                             "Each line works in a copy of its own and takes the next issue of the list; with two "
+                             "lines or more, the output of each step goes into a file of outputs/ of the folder of the "
+                             "person, and the screen shows one line for each start and end of a step; the stop ends "
+                             "the step of each line")
     parser.add_argument("--stop", action="store_true",
                         help="stop the list of the folder of the person: write queue.stop and kill the containers of "
                              "the list")
@@ -3024,7 +3264,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     steps_given = [name for name in ("review", "answer", "verdict") if getattr(args, name)]
     if args.stop:
-        given = [f"--{name}" for name in ("issue", "queue", "review", "answer", "verdict", "skill")
+        given = [f"--{name}" for name in ("issue", "queue", "lines", "review", "answer", "verdict", "skill")
                  if getattr(args, name) not in (None, False)]
         if given:
             parser.error(f"--stop is refused with {', '.join(given)}: it stops the list of the folder of the person")
@@ -3041,6 +3281,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         if args.issue is None or args.root is None:
             parser.error("--root and --issue are required, but with --queue or --stop")
+    if args.lines is not None and args.queue is None:
+        parser.error("--lines needs --queue")
     if args.answer and args.review:
         parser.error("--answer and --review are refused together: --answer reviews each head commit itself")
     if args.verdict and (args.review or args.answer):
@@ -3067,7 +3309,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.stop:
             return stop_list(args.contract)
         if args.queue is not None:
-            return run_list(args.contract, args.root, args.queue, args.skill)
+            return run_list(args.contract, args.root, args.queue, args.skill, args.lines)
         if args.verdict:
             return verdict(args.contract, args.root, args.issue)
         if args.answer:

@@ -66,6 +66,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `isolation.hosts` | set | The hosts that the network of an agent of a local run reaches, for both kinds; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. It replaces `container.hosts` (version 0.3.63), which goes from the schema: a command of the local run refuses a contract that still holds it and names the new field. Needs the version 0.4.0 of the core |
 | `isolation.read` | set | More folders that a run with the kind `sandbox-runtime` can read, each an absolute path or a path that starts with `~/`, such as the tools of the repo in the home folder of the person. A command of the local run refuses another path, and the field with the kind `container`. Needs the version 0.4.0 of the core |
 | `lines.on` | flag | The flag of the lines of a local run, in the contract of a person: with `true`, each command of `charter-local` works in a copy of the repo that the program makes under `copies/` of the folder of the person, from the clone of `--root`, and removes at its end; the clone gets no change. Without a value: `false`, and each command works in the clone as before; a contract with no table `[lines]` reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. See "The list of a local run". Needs the version 0.5.10 of the core |
+| `lines.count` | count | The number of lines of a list of a local run, in the contract of a person: a whole number of 1 or more. Only `charter-local --queue` with the flag `lines.on` reads it: the list works on that number of lines at the same time, each line in a copy of its own, from one common list; `--lines N` of the command wins over it for one start. Without a value: 3. A value of 0, a negative number, a number that is not whole, a text, or a flag fails the checks, and the message names the field; a contract with no value reads as before, and `charter-person` writes none. With the flag off, no command reads it. See "The list of a local run". Needs the version 0.5.11 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
@@ -2456,6 +2457,41 @@ the clone. With the flag on:
    clone among them.
 7. A local branch that a command keeps, the branch `run/<N>` of a run that publishes nothing and the branch
    `run/<N>-answer-<stamp>` of a failed answer, is in the copy and goes with it.
+
+The lines (version 0.5.11): with the flag on, the list works on a number of lines at the same time, from one common
+list. The number is `--lines N` of the command, for one start, else `lines.count` of the contract of the person, else 3.
+The parser refuses `--lines` without `--queue`, with `--stop`, and with a value that is not a whole number of 1 or
+more. With the flag off or absent, `--queue ... --lines N` is refused with a line that names `lines.on`, before the
+program writes `queue.json` or starts a step, and no command reads `lines.count`.
+
+1. With the number 1, the list runs as the copies above say: one copy, one issue at a time, and the output of each
+   step on the screen.
+2. With two or more, the program makes one copy for each line, as it makes the one copy above, and no more copies
+   than the list has issues that are not finished (not `merged` and not `waits for a person`); a list with no such
+   issue makes no copy. `queue.json` holds them in `copies`, each with its `line`, its `path`, and its `seconds`.
+   Between two issues of a line, the steps leave its copy clean, as they leave the one copy.
+3. A free line takes the next issue of the list, in the order of the list, that is not finished and that no line
+   holds: an issue `not started`, or an issue that an earlier program left at a step, which goes on from that step as
+   the continue says. The issue goes through the run, the answers, and the verdict on its line, with the rules of a
+   step above: the same command, with `--root` of the copy of its line, the label of the list, and the path of the
+   copy in `CHARTER_LOCAL_COPY`. No issue is at work on two lines, and no line holds two issues. A line whose issue
+   is merged or waits for a person takes the next issue; a line with no next issue ends.
+4. `queue.json` names the line (1 to N) of each issue at work, the field `line` of the issue; an issue that is not at
+   work names no line. One program holds the list, and the program writes `queue.json` from one place at a time, so
+   two lines that end a step at the same moment lose no state.
+5. The output of each step goes into a file of its own, `outputs/<stamp>-issue-<N>-<step>.log` of the folder of the
+   person, by the time of its start, so a step that runs again after a continue writes a new file. The agent reaches
+   no such file: the folder of the person is closed in the settings of the sandbox runtime and `outputs/` is not
+   opened again, and no mount of a container shows it. The screen shows one line for each event and no output of a
+   step: `#N: line L: the step <step> starts: <path>`, `#N: line L: the step <step> ends with the exit code <code>:
+   <path>`, `#N: merged`, and `#N: waits for a person: <reason>`, the reason read from the file as above.
+6. The stop of each line: `--stop`, `queue.stop`, a Ctrl-C, or a SIGTERM of the program ends the step of each line as
+   it ends the one step above (the containers of the label of the list, the process group of each step, the issue
+   stays at its step), starts no new step, and then removes each copy; the exit code is 1. A refused start of an issue
+   and a step that cannot run stop the list as above: no line takes a new step, the step of each other line ends by
+   itself, then the copies go, and the exit code is 1 or 2.
+7. The continue, the summary, and the exit codes keep the rules above for each issue: the same command continues the
+   list, and the summary has one line for each issue in the order of the list.
 
 The label: the program gives each step the label of the list in the environment variable `CHARTER_LOCAL_QUEUE`, and
 each container that the step starts carries `--label charter-local-queue=<label>` after `<tool> run`. A container
