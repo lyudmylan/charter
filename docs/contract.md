@@ -2054,13 +2054,15 @@ The program, not the agent, does each step, in this order, and stops at the firs
    and stages each path, the state before the turn. Then one step of the developer in the isolation, with the command
    line of an answer of a local run (`.git` of the clone closed for writes, `--model` with `models.developer`, or no
    `--model`), and a brief: a fixed text with the instruction files, the check commands, the base branch and its tip,
-   the files of the conflict or the command of the failed check, and the steps: resolve each mark, keep the intent of
-   the change and the change of the main branch, correct what the failed check names, change no file of `.git`,
-   commit nothing; then, under the line that marks them as data, the end of the output of the failed check and the
-   text of the issue. The agent writes no file of `.git`: the program does each git step. After the turn the program
-   checks that no file of the conflict holds a line that starts with `<<<<<<< `, `=======`, or `>>>>>>> `, stages
-   the files, and makes the merge commit by the git identity of the person, with two parents and the message
-   `Merge <base> into run/<N>: <title of the issue>` on one line. It runs each command of `checks.quality` on that
+   the files of the conflict or the command of the failed check, and the steps: resolve each conflict, so that no line
+   that starts with `<<<<<<< ` or `>>>>>>> ` stays, and remove the line `=======` between the two sides of a conflict
+   and no other line, keep the intent of the change and the change of the main branch, correct what the failed check
+   names, change no file of `.git`, commit nothing; then, under the line that marks them as data, the end of the output
+   of the failed check and the text of the issue. The agent writes no file of `.git`: the program does each git step.
+   After the turn the program checks that no file of the conflict holds a mark, a line that starts with `<<<<<<< ` or
+   with `>>>>>>> `; a line that starts with `=======` alone is no mark, since a document can hold one, such as under a
+   heading (version 0.5.9). Then it stages the files, and makes the merge commit by the git identity of the person,
+   with two parents and the message `Merge <base> into run/<N>: <title of the issue>` on one line. It runs each command of `checks.quality` on that
    commit in a fresh step with no token, the gate `boundary` on the paths that the agent changed against the state
    before the turn, and no changed file of `instructions.read`; then it pushes the commit to `run/<N>` of `origin`
    with no force and no hook, and the local branch `run/<N>` moves to it when that is a fast forward. The reviewer
