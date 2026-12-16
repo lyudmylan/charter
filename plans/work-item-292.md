@@ -27,8 +27,9 @@ local branch other than the one of `HEAD` do not reach the copy as a branch: the
      `copy_failed`, `bad_lines`.
    - `lines_on(contract)`: the flag of the raw contract, `True` only for `true`; a value that is not a flag is a
      refusal that names the field.
-   - `copy_name()` (`<stamp>-<pid>`), `pid_of(name)`, `remove_stale(folder)`: each folder of `copies/` whose process
-     id no longer lives is removed, with one line; the own process id and a living one stay.
+   - `COPY_NAME`, the pattern of the name of a copy (`<stamp>-<pid>`), whose group gives the process id;
+     `remove_stale(folder)`: each folder of `copies/` whose process id no longer lives is removed, with one line, or
+     with the line `copy_left` when it stays; the own process id and a living one stay.
    - `make_copy(folder, clone)`: refuses a clone with no `.git` folder; `git clone --local`, the alternates, the URL
      of `origin`, the identity; prints one line with the path and the seconds; returns the path and the seconds.
      `remove_copy(path)`: removes only a folder of `copies/` of the folder of the person, with read-only files too.

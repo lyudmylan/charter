@@ -617,8 +617,8 @@ def remove_stale(folder: Path) -> None:
         pid = int(found.group(1))
         if pid == os.getpid() or alive(pid):
             continue
-        remove_tree(path)
-        print(msg("copy_stale", path=path, pid=pid), flush=True)
+        left = remove_tree(path)
+        print(msg("copy_left", path=path, detail=left) if left else msg("copy_stale", path=path, pid=pid), flush=True)
     with contextlib.suppress(OSError):
         parent.rmdir()
 
@@ -1953,7 +1953,7 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None, by_perso
     skill = check_skill(skill)
     pr = change_request(start)
     head = str(pr["headRefOid"])
-    url =str(pr.get("url") or f"#{pr.get('number')}")
+    url = str(pr.get("url") or f"#{pr.get('number')}")
     effective = cc.Effective(dict(start.values), {}, [], "", dict(start.values))
     original = None
     work = Path(tempfile.mkdtemp())
