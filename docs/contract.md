@@ -47,7 +47,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `limits.refusals` | limit | Refusals in sequence before the agent stops |
 | `review.threshold` | choice | `blocker`, `high`, `medium`, or `low`: the lowest severity of a finding that keeps the review loop open. Without a value: `medium` |
 | `review.code_blocks` | flag | An open finding of the reviewer of the code makes the change request not ready. Without it, or with `false`: the shadow period, the verdict prints the state of the code review and blocks nothing. Needs the version 0.3.10 of the core |
-| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); an answer that a person started with `charter-local --answer --by person` runs on the same model (version 0.5.4); see "The local run" |
+| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); an answer that a person started with `charter-local --answer --by person` runs on the same model (version 0.5.4), and so does the turn on the main branch of a local run (version 0.5.5); see "The local run" |
 | `models.intent_reviewer`, `models.code_reviewer` | text | The model of the reviewer of intents and of the reviewer of the code, read from the contract of the base branch. Without a value: `claude-sonnet-5-5`. See "The reviewer of the code". Needs the version 0.3.58 of the core |
 | `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization source can set the value for its repos, and a repo can move it toward `person`. When the organization sets none, the contract of the repo holds the line |
 | `build.plan_before_code` | flag | Each work item has its plan, `plans/<part>.md`, before the code; the verdict checks that it exists |
@@ -1302,7 +1302,8 @@ the README with each change, so the reviewer reads it when a code path changed. 
 its model, `models.code_reviewer` or its default, when the agent of a local run reads `models.developer` (version
 0.5.3). It reviews the head commit of an answer that a person started with `charter-local --answer --by person` as
 the head commit of each other answer: its brief, its report, and the count of its rounds do not change (version
-0.5.4).
+0.5.4). After a turn on the main branch of a local run, it reviews the merge commit of the turn, with the diff
+against the new tip of the base branch, and its brief does not change (version 0.5.5).
 
 The reviewer of the code gives two judgments, and the file `judgments.md` of the skill `change-review` holds
 their rules. For each test file of the list, the report holds one line before the line `Files not read:`,
@@ -1734,7 +1735,8 @@ builds it again: that image has an entry script that gets the limit from an opti
 file of the recipe changes the hash too, so the version 0.5.1 changes no file of the recipe, and a person with an
 image of the version 0.5.0 builds nothing again. No file of the recipe changes in the version after it either, so an
 image of the version 0.5.0 or 0.5.1 stays as it is (version 0.5.2). The version 0.5.3 changes no file of the recipe
-either, and neither does the version after it (version 0.5.4).
+either, and neither does the version after it (version 0.5.4). The turn on the main branch of a local run runs in
+the step of an agent of today, and no file of the recipe changes (version 0.5.5).
 
 The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
 later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version
@@ -1992,8 +1994,9 @@ for the sandbox runtime, else `null` (version 0.4.0). It also holds `isolation_t
 container tool of the contract, or `srt` (version 0.5.0). The record of a run and of an answer holds `model`, the
 value of `models.developer` that the contract gave the agent, or `null` when it gave none (version 0.5.3); the record of
 a review does not. The record of an answer also holds `started_by` and `word`, who started it and the text of the
-person (version 0.5.4); see "The answers of a local run". Nothing of the record goes into the clone or the change
-request.
+person (version 0.5.4); see "The answers of a local run". The record of a turn on the main branch, of the kind
+`main branch`, holds `model` too (version 0.5.5); see "The review of a local run". Nothing of the record goes into
+the clone or the change request.
 
 ### The review of a local run
 
@@ -2016,6 +2019,50 @@ The program, not the agent, does each step, in this order, and stops at the firs
    refused. The program fetches the base branch and `run/<N>` from `origin`; a fetched commit that is not the head
    commit is refused, with both commits named. The clone goes to the head commit, detached, and back to the branch
    where it was at the end, also after a failure.
+   The test of the main branch (version 0.5.5): the program fetches the base branch of the change request from
+   `origin` again. When its tip is an ancestor of the head commit, the test passes at once with the line
+   `main branch: <base> at <tip> is in <head>: the main branch did not move`. Else the program merges that tip into
+   the head commit in a temporary copy outside the clone and outside the folder of the person, removed at the end:
+   a new git folder that fetches the two commits from the clone, and `git merge --no-ff` with no hook. It reads the
+   files with a conflict; with no conflict it runs each command of `checks.quality` on the merged files, in a fresh
+   step of the isolation with no token of Claude, as the checks of a run do, with the git folder of the copy, so a
+   check that calls git sees the merged commit. The test changes no branch, no ref, no index, and no file of the
+   clone, and pushes nothing. It prints one line: `main branch: <base> at <tip> merges into <head> with no conflict,
+   and each check passes`, `main branch: <base> at <tip> conflicts with <head>: <files>`, or `main branch: <base> at
+   <tip> merges into <head> with no conflict, and a check fails: <command>`. A test that passes changes nothing.
+   On a conflict, or on a failed check after a merge with no conflict, the agent gets one turn to correct it, before
+   the review (version 0.5.5). The program, in the clone detached at the head commit, starts the merge,
+   `git merge --no-commit --no-ff` of the tip with no hook, which leaves the files of the conflict with their marks,
+   and stages each path, the state before the turn. Then one step of the developer in the isolation, with the command
+   line of an answer of a local run (`.git` of the clone closed for writes, `--model` with `models.developer`, or no
+   `--model`), and a brief: a fixed text with the instruction files, the check commands, the base branch and its tip,
+   the files of the conflict or the command of the failed check, and the steps: resolve each mark, keep the intent of
+   the change and the change of the main branch, correct what the failed check names, change no file of `.git`,
+   commit nothing; then, under the line that marks them as data, the end of the output of the failed check and the
+   text of the issue. The agent writes no file of `.git`: the program does each git step. After the turn the program
+   checks that no file of the conflict holds a line that starts with `<<<<<<< `, `=======`, or `>>>>>>> `, stages
+   the files, and makes the merge commit by the git identity of the person, with two parents and the message
+   `Merge <base> into run/<N>: <title of the issue>` on one line. It runs each command of `checks.quality` on that
+   commit in a fresh step with no token, the gate `boundary` on the paths that the agent changed against the state
+   before the turn, and no changed file of `instructions.read`; then it pushes the commit to `run/<N>` of `origin`
+   with no force and no hook, and the local branch `run/<N>` moves to it when that is a fast forward. The reviewer
+   reads the new head commit.
+   A turn that does not resolve (a mark left, a failed agent), a failed check after the turn, a refused gate, or a
+   refused push ends as a conflict of the verdict ends: the program aborts the merge and pushes nothing, `run/<N>`
+   of `origin` and the local branch `run/<N>` stay at the head commit, the clone goes back to the branch where it was
+   with no change, and one line gives the merge to a person, in the form of the verdict:
+   `merge: a person merges: the main branch <base> conflicts with the head commit <head>: <files>`, or
+   `merge: a person merges: a check failed on the merge with the main branch <base>: <command>`. The command then
+   starts no review and ends with the exit code 3. One turn for each test that fails: a later test of the same
+   command, when the main branch moved again, can give one more turn.
+   The record of the turn: one JSON file `records/<stamp>-issue-<N>-main.json` of the folder of the person, also for
+   a turn that failed: `issue`, `branch`, `kind` (`main branch`), `base`, `tip`, `head` (the head commit before the
+   turn), `cause` (`conflict` or `failed check`), `files` (the files of the conflict) or `check` (the command that
+   failed), `commit` (the pushed merge commit, or `null`), `outcome` (`resolved`, `failed agent`, `conflict stays`,
+   `failed check`, `failed gate`, or `failed step`), `reason`, `turns`, `duration_seconds`, `cost_usd`, `model`, the
+   kind of the isolation, and `started`. Its kind keeps it out of the fact `run` of the verdict and out of the
+   records of the answers. The program prints one line `main branch: the turn: <outcome>, <turns> turns, cost <cost>
+   USD`. The verdict keeps its own merge of the main branch (step 5 of "The verdict of a local run").
 3. The review folder, a temporary folder outside the clone and outside the folder of the person: the diff files, with
    `charter-review diffs` against the merge base of the base branch, in `diff/`; the title and the text of the issue,
    in `issue.md`; the part of the issue under the heading of the checks, as the program reads it, in `checks.md`;
@@ -2058,9 +2105,12 @@ The program, not the agent, does each step, in this order, and stops at the firs
    the cost of the reviewer. The fact `run` of the verdict reads only a record with no kind, and the records of the
    answers only the kinds of an answer, so neither reads it. Nothing of it goes into the clone or the change request.
 
-It calls no `gh pr comment` and no other command that writes to the code host, and it writes nothing into the clone.
+It calls no `gh pr comment` and no other command that writes to the code host, and it writes nothing into the clone,
+but the merge commit of a turn and its push to `run/<N>` (version 0.5.5).
 The exit code: 0 a complete report is written; 1 refused, or no complete report, with the cause named and no report
-written (the record of step 8 is written); 2 cannot run (no `gh`, no tool of the isolation), with the tool named. A run of `charter-local` without `--review` does
+written (the record of step 8 is written); 2 cannot run (no `gh`, no tool of the isolation), with the tool named; 3
+a person merges: the turn on the main branch did not resolve, with the line `merge: a person merges: ...` (version
+0.5.5). A run of `charter-local` without `--review` does
 as before. The workflow `review-code` calls the same commands since the version 0.3.70.
 
 When the records of the answers of the issue that ended in a push, in `records/`, hold a line `Dropped finding:`, the review folder holds
@@ -2091,7 +2141,8 @@ The program, not the agent, does each step, and stops at the first step that fai
    login of `gh`, the skill `change-review`, and the change request of `run/<N>` open, with its head commit fetched
    from `origin`.
 2. The report of the head commit: when the newest report of the issue in `reviews/` does not name the head commit in
-   its line `Commit:`, the review of `--review` runs on that commit first.
+   its line `Commit:`, the review of `--review` runs on that commit first, after the test of the main branch of
+   `--review` and its turn (version 0.5.5).
 3. The decision: `answer_of` of `charter_gate.py`, as a start by the factory, with the effective values of the
    contract of the person and with facts from the local state: the change request open, from no fork, its branch
    `run/<N>`, the open issue linked, a run, the head commit, the changed files against the merge base, the severities
@@ -2134,7 +2185,10 @@ The program, not the agent, does each step, and stops at the first step that fai
    nothing: its record has `outcome: answered` and `commit: null`, and the head commit stays.
 6. The review of the new head commit, as in step 2, and the next decision; after an answer with no changed path, the
    review of the same head commit once more, so the reviewer reads the dropped findings of the answer in
-   `answers.md`. The loop ends at the first decision that starts no answer, with one line for the person: the
+   `answers.md`. Before each such review, the test of the main branch of `--review` runs, with its turn on a
+   conflict or a failed check (version 0.5.5). The turn is no round of the review loop: it starts no answer, adds no
+   report and no record of an answer, and the count of the rounds does not change; the reviewer reads the merge
+   commit of the turn, and the changed paths count against the new tip of the base branch. The loop ends at the first decision that starts no answer, with one line for the person: the
    reason, the address of the change request, and the path of the newest report. When that decision is that an
    answer handled the head commit already (`answer_done` of `charter_gate.py`), a person decides: the exit code 3.
    At the limit of rounds with only small points open (`small_points_at_limit` of `charter_gate.py` on the same
@@ -2166,7 +2220,9 @@ cannot run (no `gh`, no tool of the isolation); 3 a person decides: the limit of
 rounds, a contract whose `run.answer_start` is not `factory`, or an open report of a head commit that an answer with
 no changed path handled already. The line for the person names the cause; in each of these cases a person can start
 one more answer with `--by person`, and the answer on the small points at the limit does not start, also not for a
-person (version 0.5.4). The template
+person (version 0.5.4). The exit code 3 also ends a turn on the main branch that did not resolve, with its line
+`merge: a person merges: ...` and no line `reason:` after it, so `--queue` stops the issue for a person with that
+line, by its prefix `merge: `; a person then merges the main branch by hand (version 0.5.5). The template
 of the contract of a person writes `[run] answer_start = "factory"`, `[limits] review_loop = 3`, and
 `[review] threshold = "medium"`.
 

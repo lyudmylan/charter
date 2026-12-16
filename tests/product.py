@@ -264,6 +264,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not list_of_a_local_run(work):
         return False
+    if not main_branch_of_a_local_run(work):
+        return False
     if not headings_of_a_local_run(work):
         return False
     if not private_before_publish(work):
@@ -1461,6 +1463,69 @@ def list_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("a list of issues of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "queue", "HEAD (no branch)"))
+
+
+def main_branch_of_a_local_run(work: Path) -> bool:
+    """The scenario "the main branch of a local run" (work-item-281): with the clone, the bare origin, and the folder of
+    the scenario "a local run", a fake `gh` and a fake `docker` on the path, a commit on the main branch of the origin
+    that conflicts with `run/7`: `charter-local --review` prints the line of the conflict, the agent of the fake
+    `docker` writes the file again with no mark, one merge commit is pushed to `run/7` of the origin, the report names
+    it, and a record of the kind `main branch` is written. A second commit that conflicts, with an agent that fails:
+    the exit code 3 and the line `merge: a person merges:`. The clone is on `main` with no change."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    other = work / "main-other"
+
+    def move_main(text: str) -> str:
+        if not other.exists():
+            subprocess.run(["git", "clone", "-q", "-b", "main", str(origin), str(other)], capture_output=True, check=True)
+        subprocess.run(["git", "-C", str(other), "pull", "-q", "origin", "main"], capture_output=True, check=True)
+        (other / APP).write_text(text)
+        for args in (["-c", "user.name=ann", "-c", "user.email=ann@example.invalid", "commit", "-q", "-am",
+                      "The main branch moves"], ["push", "-q", "origin", "main"]):
+            subprocess.run(["git", "-C", str(other), *args], capture_output=True, check=True)
+        return subprocess.run(["git", "-C", str(other), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def tip_of_run() -> str:
+        return subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True,
+                              text=True).stdout.strip()
+
+    head = tip_of_run()
+    tip = move_main('print("the main branch greets")\n')
+    log = work / "main.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_HEAD": head}
+    review = [str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone), "--issue", "7",
+              "--review"]
+    run = subprocess.run(review, cwd=work, capture_output=True, text=True, check=False, env=env)
+    new = tip_of_run()
+    parents = subprocess.run(["git", "-C", str(origin), "rev-list", "--parents", "-n", "1", new], capture_output=True,
+                             text=True).stdout.split()[1:]
+    reports = sorted((folder / "reviews").glob(f"*-issue-7-{new}.md"))
+    records = sorted((folder / "records").glob("*-issue-7-main.json"))
+    good = run.returncode == 0 and parents == [head, tip] and len(reports) == 1 and len(records) == 1
+    shown = subprocess.CompletedProcess([], 0 if good else 1, run.stdout + "".join(p.read_text() for p in reports)
+                                        + "".join(p.read_text() for p in records), run.stderr)
+    if not step("the main branch of a local run, the conflict", shown, 0,
+                f"main branch: main at {tip} conflicts with {head}: {APP}",
+                f"main branch: the merge commit {new} is pushed to run/7 of origin", f"Commit: {new}\n",
+                '"kind": "main branch"', '"outcome": "resolved"', absent=("refused", "not written")):
+        return False
+    tip = move_main('print("the main branch greets again")\n')
+    run = subprocess.run(review, cwd=work, capture_output=True, text=True, check=False,
+                         env={**env, "FAKE_HEAD": new, "FAKE_SUBTYPE": "error_max_turns"})
+    if not step("the main branch of a local run, a turn that does not resolve", run, 3,
+                f"merge: a person merges: the main branch main conflicts with the head commit {new}: {APP}",
+                "main branch: the turn failed: failed agent", absent=("refused", "is pushed")):
+        return False
+    if tip_of_run() != new:
+        return step("the main branch of a local run, a turn that does not resolve pushes nothing",
+                    subprocess.CompletedProcess([], 1, tip_of_run(), ""), 0)
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("the main branch of a local run, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "records", "HEAD (no branch)"))
 
 
 # The fake gh of the scenario "the headings of a ready issue of a local run": the issue has the text of FAKE_BODY.
