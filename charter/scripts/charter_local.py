@@ -197,7 +197,27 @@ above; an issue at work names its line in `queue.json`. The output of each step 
 one line for each start and each end of a step, with the issue, the line, the exit code, and the path of the file,
 and `#N: merged` or `#N: waits for a person: <reason>`. The stop, a Ctrl-C, and a SIGTERM end the step of each line;
 a refused start and a step that cannot run let the step of each other line end by itself; then no step starts, and
-the copies go. The continue, the summary, and the exit codes are the ones above.
+the copies go. The continue, the summary, and the exit codes are the ones above. A line with no next issue waits while
+another line is at work, so it takes an issue that an add gives later.
+
+  charter-local --contract FILE --add N [N ...]
+
+The add to a list, with the flag on (with the flag off or absent it is refused with a line that names `lines.on`): the
+numbers go at the end of the list of the folder of the person that is not finished, in their order, as `not started`,
+and from then on they are a part of the list, in `queue.json`, the summary, the exit code, and the continue. The add and
+the program of the list take one lock, the `flock` of the folder of the person. With a living program of the list, the
+add writes one file `adds/<stamp>-<pid>.json` of the folder of the person, and the program, the one writer of
+`queue.json` while it lives, takes it at each poll of the stop, also while each line is at work; the add waits until
+then and prints `add: #N ...: taken by the list of the program <pid>`. A list that started with fewer copies than its
+lines makes the copy of a further line when an added issue finds no free line, up to the number of lines of its start.
+The list ends only when no issue is open, no line is at work, and a last take under the lock finds no add, so an add at
+the end is either taken and run or refused. When the program ends before it took the add, or no program lives (a stop,
+a Ctrl-C, a refused start, a kill), the add writes the numbers into `queue.json` itself and prints the command that
+continues the list, `charter-local --contract <FILE> --root <CLONE> --queue <each number of the list in its order>`. A
+stop, a refused start, and a step that cannot run start no step of an added issue. Refused, with exit code 1 and no
+change: a number that the list holds or that an add that waits holds, a folder with no `queue.json` or a list whose
+issues are each `merged` or `waits for a person` (the line names `--queue`), and a `queue.json` that holds no state of
+a list. Exit codes: 0 each number is in `queue.json`, 1 refused, and none is.
 """
 
 from __future__ import annotations
@@ -206,6 +226,7 @@ import argparse
 import contextlib
 import copy
 import datetime
+import fcntl
 import json
 import os
 import posixpath
@@ -2648,6 +2669,13 @@ PR_STATE_FIELDS = "state"
 # the person. The folder of the person is closed to the agent, and `outputs/` is not opened again.
 OUTPUTS_DIR = "outputs"
 OUTPUT_NAME = "{stamp}-issue-{number}-{step}.log"
+# With the flag of the lines, an add to a list: one file for each add under `adds/` of the folder of the person, by the
+# time of its start and the process id of the add, and one lock of the file system, the `flock` of the folder of the
+# person, that the add and the program of the list take. The program takes the adds at each poll of the stop.
+ADDS_DIR = "adds"
+ADD_NAME = "{stamp}-{pid}.json"
+ADD_WAIT_SECONDS = 0.1      # how often an add looks whether the program of the list took its numbers
+CLONE_WORD = "<CLONE>"      # the list does not record the clone: the person gives it in the command of the continue
 
 MSG.update({
     "queue_step": "queue: {text}",
@@ -2674,6 +2702,14 @@ MSG.update({
     "stop_written": "stop: written: {path}",
     "stop_killed": "stop: {tool} kill: {ids}",
     "stop_none": "stop: no container of a list is running; the program of the list ends the process group of its step",
+    "queue_added": "queue: {numbers}: added to the list",
+    "add_off": ("refused: --add needs the flag of the lines of the contract, {field}: {path} has no [lines] on = "
+                "true"),
+    "add_no_list": ("refused: no list is open in {folder}: --add adds to a list that is not finished; start a list "
+                    "with --queue"),
+    "add_held": "refused: the list of {path} holds {numbers} already",
+    "add_taken": "add: {numbers}: taken by the list of the program {pid}",
+    "add_written": "add: {numbers}: written into {path}; no program of the list lives; continue the list with:",
 })
 
 
@@ -2737,6 +2773,75 @@ def alive(pid: object) -> bool:
     return True
 
 
+@contextlib.contextmanager
+def folder_lock(folder: Path):
+    """The lock of the list that an add and the program of the list take: the `flock` of the folder of the person. It
+    makes no file. Each holder opens the folder anew, so two threads of one program wait for each other too; no
+    holder takes it twice."""
+    handle = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)
+
+
+def add_files(folder: Path) -> list[Path]:
+    """The files of the adds that wait, in their order: the time of the add first."""
+    adds = folder / ADDS_DIR
+    return sorted(path for path in adds.iterdir() if path.suffix == ".json") if adds.is_dir() else []
+
+
+def add_numbers(path: Path) -> list[int]:
+    """The numbers of one add file; a file that holds no such list gives none."""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return []
+    numbers = data.get("numbers") if isinstance(data, dict) else None
+    return [n for n in numbers if type(n) is int] if isinstance(numbers, list) else []
+
+
+def remove_add(path: Path) -> None:
+    path.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        path.parent.rmdir()
+
+
+def fold_adds(folder: Path, data: dict, numbers: list[int] | None = None) -> list[int]:
+    """With the lock and no living program of the list: the numbers of each add file that waits, then these numbers,
+    at the end of the list as `not started`, each number once; `queue.json` written atomic, and the add files
+    removed. Returns the numbers that it added."""
+    held = [each["number"] for each in data["issues"]]
+    files = add_files(folder)
+    added = []
+    for number in [n for path in files for n in add_numbers(path)] + list(numbers or []):
+        if number not in held:
+            held.append(number)
+            added.append(number)
+            data["issues"].append({"number": number, "state": NOT_STARTED, "reason": None})
+    data["numbers"] = held
+    if added:
+        write_atomic(folder / QUEUE_FILE, json.dumps(data, indent=2) + "\n")
+    for path in files:
+        remove_add(path)
+    return added
+
+
+def fold_stale(folder: Path) -> None:
+    """With the lock: the add files that a program of the list left when it ended with no last take, as after a kill,
+    go into `queue.json`, so no add is lost."""
+    if not add_files(folder):
+        return
+    data = read_state(folder / QUEUE_FILE)
+    if data is not None and not alive(data.get("pid")):
+        fold_adds(folder, data)
+
+
+def numbers_text(numbers: list[int]) -> str:
+    return " ".join(f"#{n}" for n in numbers)
+
+
 def stop_tool(isolation: ccont.Isolation | None) -> str | None:
     """The container tool that ends the containers of a list: the tool of the kind `container`. None for the kind
     `sandbox-runtime`, which has no container: the SIGTERM to the process group of the step makes `charter-local` end
@@ -2774,6 +2879,66 @@ class Queue:
         # With two lines or more, the copy of each line, `{line, path, seconds}`; else None, and no such field.
         self.copies: list[dict] | None = None
         self.lock = threading.RLock()
+        # With the flag of the lines, the program takes the adds under the lock of the folder; `closed` says that the
+        # list ended and takes no add more. With the flag off, no lock and no add.
+        self.adds = False
+        self.closed = False
+
+    def locked(self):
+        """The lock of the folder of the person with the flag of the lines; else nothing, as before the adds."""
+        return folder_lock(self.folder) if self.adds else contextlib.nullcontext()
+
+    def take(self) -> list[int]:
+        """Each add file that waits, in its order: each number that the list does not hold goes at its end as `not
+        started`, then `queue.json` is written and the file removed. The caller holds the lock of the folder. A list
+        that is closed takes nothing."""
+        if not self.adds or self.closed:
+            return []
+        added = []
+        files = add_files(self.folder)
+        if not files:
+            return []
+        with self.lock:
+            for path in files:
+                for number in add_numbers(path):
+                    if number not in self.states:
+                        self.numbers.append(number)
+                        self.states[number] = {"state": NOT_STARTED, "reason": None}
+                        added.append(number)
+            if added:
+                self.write()
+        for path in files:
+            remove_add(path)
+        if added:
+            shown(msg("queue_added", numbers=numbers_text(added)))
+        return added
+
+    def take_now(self) -> None:
+        """A take of the adds with the lock of the folder: the poll of the program of the list."""
+        if self.adds and not self.closed:
+            with self.locked():
+                self.take()
+
+    def open_issue(self, held: set[int] | frozenset = frozenset()) -> int | None:
+        """The first issue in the order of the list that is not finished and that no line holds, or None."""
+        with self.lock:
+            for number in self.numbers:
+                if self.states[number]["state"] not in ENDED_STATES and number not in held:
+                    return number
+        return None
+
+    def close(self, busy=lambda: False) -> bool:
+        """The end of the list: under the lock of the folder, the adds once more; when no issue is open and no line is
+        at work (`busy`), the list is closed and takes no add more: True. Else False, and a line takes the issue."""
+        with self.locked():
+            if self.closed:
+                return True
+            self.take()
+            with self.lock:
+                if busy() or any(self.states[n]["state"] not in ENDED_STATES for n in self.numbers):
+                    return False
+                self.closed = True
+                return True
 
     @classmethod
     def open(cls, folder: Path, numbers: list[int]) -> "Queue":
@@ -3035,48 +3200,68 @@ def list_code(queue: Queue) -> int:
 
 
 def work_list(queue: Queue, place: Place) -> int:
-    """Each issue in order, each step in order, one at a time. Returns the exit code of the list."""
-    for number in queue.numbers:
+    """Each issue in order, each step in order, one at a time; an added issue in its place at the end of the list. At
+    the end, the adds once more, and the list ends when none came. Returns the exit code of the list."""
+    while True:
+        number = queue.open_issue()
+        if number is None:
+            if queue.close():
+                return list_code(queue)
+            continue
         code = work_issue(queue, number, place)
         if code is not None:
             return code
-    return list_code(queue)
 
 
 class Lines:
-    """What the lines of a list share: the issues that a line holds, the first exit code that stops the list, the
-    first error of a line, and the events of the end and of the halt."""
+    """What the lines of a list share: the issues that a line holds, the number of lines at work, the first exit code
+    that stops the list, the first error of a line, and the events of the end, of the halt, and of the close."""
 
     def __init__(self):
         self.held: set[int] = set()
+        self.working = 0
         self.code: int | None = None
         self.error: BaseException | None = None
-        self.ended, self.halt = threading.Event(), threading.Event()
+        self.ended, self.halt, self.closed = threading.Event(), threading.Event(), threading.Event()
 
     def stop_with(self, code: int) -> None:
         if self.code is None:
             self.code = code
         self.halt.set()
 
+    def done(self) -> bool:
+        return self.halt.is_set() or self.ended.is_set() or self.closed.is_set()
+
 
 def next_issue(queue: Queue, lines: Lines) -> int | None:
-    """The first issue in the order of the list that is not finished and that no line holds, now held; or None."""
+    """The first issue in the order of the list that is not finished and that no line holds, now held by a line at
+    work; or None."""
     with queue.lock:
-        for number in queue.numbers:
-            if queue.states[number]["state"] not in ENDED_STATES and number not in lines.held:
-                lines.held.add(number)
-                return number
-    return None
+        number = queue.open_issue(lines.held)
+        if number is not None:
+            lines.held.add(number)
+            lines.working += 1
+        return number
 
 
 def work_line(queue: Queue, place: Place, lines: Lines) -> None:
-    """One line: the next issue of the list, through its steps, until no issue is left or the list stops."""
+    """One line: the next issue of the list, through its steps. A line with no next issue waits while another line is
+    at work, so it takes an issue that an add gives later; when no line is at work and the adds give no issue, the
+    list is closed and the line ends. A stop of the list ends it too."""
     try:
-        while not (lines.halt.is_set() or lines.ended.is_set()):
+        while not lines.done():
             number = next_issue(queue, lines)
             if number is None:
-                return
-            code = work_issue(queue, number, place)
+                if queue.close(lambda: lines.working > 0):
+                    lines.closed.set()
+                    return
+                lines.closed.wait(POLL_SECONDS)
+                continue
+            try:
+                code = work_issue(queue, number, place)
+            finally:
+                with queue.lock:
+                    lines.working -= 1
             if code is not None:
                 with queue.lock:
                     lines.stop_with(code)
@@ -3088,17 +3273,48 @@ def work_line(queue: Queue, place: Place, lines: Lines) -> None:
             lines.stop_with(cc.FAIL)
 
 
-def work_lines(queue: Queue, places: list[Place], lines: Lines) -> int:
+def needs_line(queue: Queue, lines: Lines, threads: list[threading.Thread], number: int) -> bool:
+    """Whether the list makes a further line: fewer lines than the number of its start, each living line at work, an
+    issue that no line holds, and no stop."""
+    if len(threads) >= number or lines.done() or queue.stop.exists():
+        return False
+    with queue.lock:
+        living = sum(1 for thread in threads if thread.is_alive())
+        return lines.working >= living and queue.open_issue(lines.held) is not None
+
+
+def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | None = None, grow=None) -> int:
     """The lines of the list, each a thread of its own; this thread only waits, so a Ctrl-C and a SIGTERM reach it,
-    and it ends the step of each line. Returns the exit code of the list."""
-    threads = [threading.Thread(target=work_line, args=(queue, place, lines), daemon=True) for place in places]
-    for thread in threads:
+    and it ends the step of each line. A list that started with fewer lines than `number` gets the line of `grow(line)`
+    when an added issue finds no free line. Returns the exit code of the list."""
+    threads: list[threading.Thread] = []
+
+    def start(place: Place) -> None:
+        thread = threading.Thread(target=work_line, args=(queue, place, lines), daemon=True)
+        threads.append(thread)
         thread.start()
+
+    for place in places:
+        start(place)
     interrupted = False
-    while any(thread.is_alive() for thread in threads):
+    while True:
         try:
-            for thread in threads:
-                thread.join(POLL_SECONDS)
+            if grow is not None and number is not None and needs_line(queue, lines, threads, number):
+                try:
+                    start(grow(len(threads) + 1))
+                except (cc.CannotRun, Refused) as e:
+                    with queue.lock:
+                        if lines.error is None:
+                            lines.error = e
+                        lines.stop_with(cc.CANNOT_RUN)
+            living = [thread for thread in threads if thread.is_alive()]
+            if not living:
+                # Each line ended: by the close, a stop, or a halt; a list with no line closes here.
+                if lines.done() or queue.close(lambda: lines.working > 0):
+                    break
+                time.sleep(POLL_SECONDS)
+                continue
+            living[0].join(POLL_SECONDS)
         except KeyboardInterrupt:
             interrupted = True
             lines.ended.set()
@@ -3110,10 +3326,19 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines) -> int:
     return lines.code if lines.code is not None else list_code(queue)
 
 
+def take_adds(queue: Queue, done: threading.Event) -> None:
+    """The thread that takes the adds of the list at each poll of the stop, while the lines work."""
+    while not done.wait(POLL_SECONDS):
+        try:
+            queue.take_now()
+        except (OSError, Refused) as e:
+            shown(msg("queue_step", text=f"the adds could not be taken now: {e}"))
+
+
 def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None, count: int | None = None) -> int:
     """The list of issues: its state in `queue.json`, each issue through its steps, and the summary. With the flag of
-    the lines, the issues go on the number of lines of `count`, of `lines.count`, or 3. Returns the exit code; a refusal
-    of the list raises Refused."""
+    the lines, the issues go on the number of lines of `count`, of `lines.count`, or 3, and the program takes the adds
+    of `--add`. Returns the exit code; a refusal of the list raises Refused."""
     if not contract.is_file():
         raise Refused(msg("queue_no_contract", path=contract))
     isolation = isolation_of(contract)
@@ -3127,16 +3352,24 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
         raise Refused(msg("lines_off", path=contract, field=FIELD_LINES_ON))
     number = lines_number(contract, count) if on else 1
     folder = contract.resolve().parent
-    queue = Queue.open(folder, numbers)
-    queue.tool = stop_tool(isolation)
-    queue.pid = os.getpid()
-    queue.write()
+    with folder_lock(folder) if on else contextlib.nullcontext():
+        if on:
+            fold_stale(folder)
+        queue = Queue.open(folder, numbers)
+        queue.adds = on
+        queue.tool = stop_tool(isolation)
+        queue.pid = os.getpid()
+        queue.write()
     previous = None
     if threading.current_thread() is threading.main_thread():
         # A SIGTERM of the program ends the step as a Ctrl-C does, so no agent works on after the program.
         previous = signal.signal(signal.SIGTERM, ccont.interrupted)
     made: list[Path] = []
+    taken = threading.Event()
+    taker = threading.Thread(target=take_adds, args=(queue, taken), daemon=True) if on else None
     try:
+        if taker is not None:
+            taker.start()
         if on and number == 1:
             # The flag of the lines with one line: one copy for the whole list, each step of each issue in it, and its
             # removal at the end of the list, also at a stop, a refused start, a step that cannot run, a Ctrl-C, or a
@@ -3149,20 +3382,23 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
             code = work_list(queue, Place(contract, copy, skill, copy=str(copy)))
         elif on:
             # Two lines or more: one copy for each line, no more than the issues that are not finished, and one
-            # common list; the copies go as the one copy of one line goes.
+            # common list; the copies go as the one copy of one line goes. An added issue that finds no free line gets
+            # a further line, up to the number of lines of the start.
             remove_stale(folder)
             open_issues = [n for n in queue.numbers if queue.states[n]["state"] not in ENDED_STATES]
             lines = Lines()
-            places = []
             queue.copies = []
-            for line in range(1, min(number, len(open_issues)) + 1):
+
+            def grow(line: int) -> Place:
                 copy, seconds = make_copy(folder, root)
                 made.append(copy)
-                queue.copies.append({"line": line, "path": str(copy), "seconds": seconds})
-                queue.write()
-                places.append(Place(contract, copy, skill, copy=str(copy), line=line, ended=lines.ended,
-                                    halt=lines.halt))
-            code = work_lines(queue, places, lines)
+                with queue.lock:
+                    queue.copies.append({"line": line, "path": str(copy), "seconds": seconds})
+                    queue.write()
+                return Place(contract, copy, skill, copy=str(copy), line=line, ended=lines.ended, halt=lines.halt)
+
+            places = [grow(line) for line in range(1, min(number, len(open_issues)) + 1)]
+            code = work_lines(queue, places, lines, number, grow)
         else:
             code = work_list(queue, Place(contract, root, skill))
     except KeyboardInterrupt:
@@ -3170,14 +3406,90 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
     finally:
         if previous is not None:
             signal.signal(signal.SIGTERM, previous)
+        taken.set()
+        if taker is not None and taker.is_alive():
+            taker.join()
         for copy in made:
             remove_copy(folder, copy)
         remove_made()
-        queue.free()
-        queue.pid = None
-        queue.write()
+        # The end under the lock of the folder: the adds once more, as `not started` for the continue, then no
+        # program holds the list, so a later add writes `queue.json` itself.
+        with queue.locked():
+            queue.take()
+            queue.closed = True
+            queue.free()
+            queue.pid = None
+            queue.write()
     queue.summary()
     return code
+
+
+def add_list(contract: Path, numbers: list[int]) -> int:
+    """The add of `--add`: these numbers at the end of the open list of the folder of the person, `not started`. With
+    a living program of the list, one add file, and a wait until the program took it; with none, a write of
+    `queue.json`, and the command of the continue. Exit code 0: each number is in `queue.json`; a refusal raises
+    Refused, and no number is."""
+    if not contract.is_file():
+        raise Refused(msg("queue_no_contract", path=contract))
+    if not lines_on(contract):
+        raise Refused(msg("add_off", path=contract, field=FIELD_LINES_ON))
+    folder = contract.resolve().parent
+    path = folder / QUEUE_FILE
+    if not path.exists():
+        raise Refused(msg("add_no_list", folder=folder))
+    with folder_lock(folder):
+        fold_stale(folder)
+        data = read_state(path)
+        if data is None or all(each["state"] in ENDED_STATES for each in data["issues"]):
+            raise Refused(msg("add_no_list", folder=folder))
+        held = {each["number"] for each in data["issues"]} | {n for add in add_files(folder) for n in add_numbers(add)}
+        found = [n for n in numbers if n in held]
+        if found:
+            raise Refused(msg("add_held", path=path, numbers=numbers_text(found)))
+        pid = data.get("pid")
+        if not alive(pid):
+            fold_adds(folder, data, numbers)
+            return written(contract, path, numbers)
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)
+        add = folder / ADDS_DIR / ADD_NAME.format(stamp=stamp, pid=os.getpid())
+        add.parent.mkdir(exist_ok=True)
+        write_atomic(add, json.dumps({"numbers": numbers}) + "\n")
+
+    def holds() -> bool:
+        try:
+            now = read_state(path)
+        except Refused:
+            return False
+        return now is not None and now.get("pid") == pid and alive(pid)
+
+    while add.exists() and holds():
+        time.sleep(ADD_WAIT_SECONDS)
+    with folder_lock(folder):
+        data = read_state(path)
+        if data is None:
+            raise Refused(msg("add_no_list", folder=folder))
+        if add.exists():
+            # The program ended before it took the add: the add writes the numbers itself.
+            fold_adds(folder, data)
+        living = data.get("pid") == pid and alive(pid)
+        if living or all(each["state"] in ENDED_STATES for each in data["issues"]):
+            print(msg("add_taken", numbers=numbers_text(numbers), pid=pid), flush=True)
+            return cc.PASS
+    return written(contract, path, numbers)
+
+
+def continue_command(contract: Path, numbers: list[int]) -> str:
+    """The command that continues the list: the clone is the word `<CLONE>`, since the list does not record it."""
+    return (f"charter-local --contract {contract.resolve()} --root {CLONE_WORD} --queue "
+            + " ".join(str(n) for n in numbers))
+
+
+def written(contract: Path, path: Path, numbers: list[int]) -> int:
+    """The lines of an add that wrote `queue.json` itself: the numbers, then the command of the continue."""
+    data = read_state(path) or {"issues": []}
+    print(msg("add_written", numbers=numbers_text(numbers), path=path))
+    print(f"  {continue_command(contract, [each['number'] for each in data['issues']])}", flush=True)
+    return cc.PASS
 
 
 def stop_list(contract: Path) -> int:
@@ -3235,6 +3547,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stop", action="store_true",
                         help="stop the list of the folder of the person: write queue.stop and kill the containers of "
                              "the list")
+    parser.add_argument("--add", type=int, nargs="+", metavar="N",
+                        help="with the flag lines.on of the contract: add issues at the end of the list of the folder "
+                             "of the person that is not finished, as not started; a free line of a living program of "
+                             "the list takes them in their order within some seconds; with no living program, the "
+                             "command writes them into queue.json and prints the command that continues the list; "
+                             "it goes with --contract only")
     parser.add_argument("--review", action="store_true",
                         help="review the open change request of the branch run/<N> in the isolation of the contract; "
                              "the report goes into reviews/ of the folder of the person; before the review, the test "
@@ -3264,7 +3582,15 @@ def main(argv: list[str] | None = None) -> int:
                              "beside the plugin")
     args = parser.parse_args(argv)
     steps_given = [name for name in ("review", "answer", "verdict") if getattr(args, name)]
-    if args.stop:
+    if args.add is not None:
+        given = [f"--{name}" for name in ("issue", "queue", "stop", "lines", "root", "skill", "review", "answer",
+                                          "verdict", "by", "word") if getattr(args, name) not in (None, False)]
+        if given:
+            parser.error(f"--add is refused with {', '.join(given)}: it adds to the list of the folder of the person")
+        twice = sorted({n for n in args.add if args.add.count(n) > 1})
+        if twice:
+            parser.error(f"--add holds a number twice: {', '.join(str(n) for n in twice)}")
+    elif args.stop:
         given = [f"--{name}" for name in ("issue", "queue", "lines", "review", "answer", "verdict", "skill")
                  if getattr(args, name) not in (None, False)]
         if given:
@@ -3307,6 +3633,8 @@ def main(argv: list[str] | None = None) -> int:
         # step runs first, and with the sandbox runtime it ends each process of the step.
         previous = signal.signal(signal.SIGTERM, ccont.interrupted)
     try:
+        if args.add is not None:
+            return add_list(args.contract, args.add)
         if args.stop:
             return stop_list(args.contract)
         if args.queue is not None:
