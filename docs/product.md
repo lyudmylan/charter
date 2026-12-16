@@ -137,6 +137,11 @@ then. It keeps the state of the list in a file of the folder of the person, so t
 after a stop or a restart of the computer. One command, or one file in the folder of the person, stops it: the agent
 that works ends, and no new step starts. At the end, one line for each issue says merged, waits for a person and why,
 or not started.
+With the flag of the lines on in the contract of the person, a local run works in a copy of the repo that the program
+makes and removes: the clone of the person gets no change, a list works in one copy for all its issues, a command
+alone in a copy of its own, and the program that made a copy removes it at its end, also at a stop or a Ctrl-C. A copy
+whose program no longer lives, after a kill or a restart of the computer, goes at the next command. Without the flag,
+each command works in the clone as before.
 
 ## Who does the work
 

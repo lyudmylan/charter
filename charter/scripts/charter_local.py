@@ -170,6 +170,21 @@ of the list by the container tool of the contract. The program of the list looks
 step and each second while a step runs; it ends the containers and the process group of the step, and starts no new
 step. The sandbox runtime has no container: `srt` runs in a process group of its own, and the SIGTERM
 to the step makes `charter-local` end that group before it ends.
+
+The flag of the lines, `[lines] on = true` in the contract of the person (without a value: false, and each command
+works in the clone as above). With the flag on, `--root CLONE` names the source of each copy, and no command changes a
+file of the work tree, a local branch, `HEAD`, or the index of the clone. A copy is a folder of `copies/` of the folder
+of the person, named `<stamp>-<pid>` by the time of its start and the process id of the program that made it: `git
+clone --local` of the clone, with no network, its own `.git` folder and no alternates, the URL of `origin` of the
+clone, and the git identity of the clone; one line `copy: <path>: made in <seconds> seconds`. A command alone (`--issue
+N`, `--review`, `--answer`, `--verdict`) makes its copy after the checks of the contract, the tools, and the token, runs
+the checks of git on the copy, and removes the copy at its end, also after a refusal, a failure, a Ctrl-C, or a
+SIGTERM; a later step takes `run/<N>` from `origin`. `--queue` makes one copy at its start, writes its path and its
+seconds into `queue.json`, gives each step `--root <copy>` and the path in `CHARTER_LOCAL_COPY`, so a step makes no copy
+of its own, and removes the copy at the end of the list, a stop, a refused start, a step that cannot run, a Ctrl-C, or a
+SIGTERM. Each command with the flag on removes first each copy of `copies/` whose program no longer lives, with one line
+that names its path; a copy of a living program stays. A local branch that a command keeps, such as the branch of a
+failed answer, is in the copy and goes with it.
 """
 
 from __future__ import annotations
@@ -511,6 +526,158 @@ def say(text: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# The copies of a local run: with the flag `lines.on` of the contract of the person, each command works in a copy of
+# the repo that the program makes under `copies/` of the folder of the person, and removes at its end
+# ---------------------------------------------------------------------------
+
+FIELD_LINES_ON = "lines.on"
+COPIES_DIR = "copies"
+# The name of a copy: the time of its start and the process id of the program that made it, `<stamp>-<pid>`.
+COPY_STAMP = "%Y%m%dT%H%M%S%fZ"
+COPY_NAME = re.compile(r"^\d{8}T\d{12}Z-(\d+)$")
+# The program of a list gives each step the path of the copy of the list: the step works in it and makes no copy.
+COPY_VARIABLE = "CHARTER_LOCAL_COPY"
+ALTERNATES = Path("objects") / "info" / "alternates"
+IDENTITY_KEYS = ("user.name", "user.email")
+# A remote that is a path, not a URL such as `https://host/x` or `git@host:x`: a relative path is read from the clone.
+URL_FORM = re.compile(r"^[A-Za-z][\w+.-]*://|^[^/:]+:")
+
+MSG.update({
+    "bad_lines": "refused: {path}: field {field}: expected true or false",
+    "no_origin": "refused: the clone has no remote origin: {path}",
+    "copy_made": "copy: {path}: made in {seconds} seconds",
+    "copy_failed": "the copy of the clone {clone} failed: {detail}",
+    "copy_removed": "copy: {path}: removed",
+    "copy_left": "copy: {path}: could not be removed: {detail}",
+    "copy_stale": "copy: {path}: its program {pid} no longer lives: removed",
+})
+
+# The copies that this program made: `main` removes each one at its end, also after a refusal, a failure, a Ctrl-C,
+# or a SIGTERM.
+MADE: list[Path] = []
+
+
+def lines_on(contract: Path) -> bool:
+    """The flag `lines.on` of the contract of a person: True only for `true`. A value that is not a flag is refused,
+    and the line names the field; with no table `[lines]`, False."""
+    table = cc.load_toml(contract).get(FIELD_LINES_ON.split(".")[0])
+    value = table.get(FIELD_LINES_ON.split(".")[1], False) if isinstance(table, dict) else False
+    if not isinstance(value, bool):
+        raise Refused(msg("bad_lines", path=contract, field=FIELD_LINES_ON))
+    return value
+
+
+def copies_of(folder: Path) -> Path:
+    return folder.resolve() / COPIES_DIR
+
+
+def remove_tree(path: Path) -> str | None:
+    """The folder and each file in it, a read-only one too. Returns the cause when something stays, else None."""
+    def again(function, name, _info):
+        with contextlib.suppress(OSError):
+            os.chmod(os.path.dirname(name), 0o700)
+            os.chmod(name, 0o700)
+            function(name)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=again)
+    else:
+        shutil.rmtree(path, onerror=again)
+    return f"{path} still exists" if path.exists() else None
+
+
+def remove_copy(folder: Path, path: Path) -> None:
+    """The removal of a copy that this program made: only a folder of `copies/` of the folder of the person, never a
+    folder that the caller gave. `copies/` goes when no other copy is in it."""
+    if path in MADE:
+        MADE.remove(path)
+    if path.parent != copies_of(folder) or not path.exists():
+        return
+    left = remove_tree(path)
+    print(msg("copy_left", path=path, detail=left) if left else msg("copy_removed", path=path), flush=True)
+    with contextlib.suppress(OSError):
+        path.parent.rmdir()
+
+
+def remove_made() -> None:
+    """Each copy that this program made and still holds, at the end of the program."""
+    for path in list(MADE):
+        remove_copy(path.parent.parent, path)
+
+
+def remove_stale(folder: Path) -> None:
+    """Each copy of `copies/` whose program no longer lives, as after a kill or a restart of the computer, with one
+    line that names its path. A copy of a program that lives, and a folder of another name, stay."""
+    parent = copies_of(folder)
+    if not parent.is_dir():
+        return
+    for path in sorted(parent.iterdir()):
+        found = COPY_NAME.match(path.name)
+        if not found or not path.is_dir() or path.is_symlink():
+            continue
+        pid = int(found.group(1))
+        if pid == os.getpid() or alive(pid):
+            continue
+        remove_tree(path)
+        print(msg("copy_stale", path=path, pid=pid), flush=True)
+    with contextlib.suppress(OSError):
+        parent.rmdir()
+
+
+def origin_url(clone: Path) -> str:
+    """The URL of the remote origin of the clone; a relative path is read from the clone."""
+    found = git(clone, "remote", "get-url", REMOTE, check=False)
+    url = found.stdout.strip()
+    if found.returncode != 0 or not url:
+        raise Refused(msg("no_origin", path=clone))
+    if not URL_FORM.match(url) and not os.path.isabs(url):
+        url = str((clone.resolve() / url).resolve())
+    return url
+
+
+def make_copy(folder: Path, clone: Path) -> tuple[Path, float]:
+    """A new copy of the repo under `copies/` of the folder of the person, from the local clone, with no network:
+    `git clone --local` (hard links of the object files on the same file system, else copies), its own `.git` folder
+    and no alternates, the URL of `origin` of the clone, and the git identity of the clone. The work tree of the clone
+    and its index do not reach the copy. Prints one line with its path and its time in seconds; returns both."""
+    if (clone / cc.GIT_DIR).is_symlink() or not (clone / cc.GIT_DIR).is_dir():
+        raise Refused(msg("no_git", path=clone / cc.GIT_DIR))
+    url = origin_url(clone)
+    identity = {key: git(clone, "config", key, check=False).stdout.strip() for key in IDENTITY_KEYS}
+    began = time.monotonic()
+    parent = copies_of(folder)
+    parent.mkdir(parents=True, exist_ok=True)
+    path = parent / f"{datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)}-{os.getpid()}"
+    MADE.append(path)
+    made = subprocess.run([GIT, *GIT_SAFE, "clone", "--quiet", "--local", "--", str(clone.resolve()), str(path)],
+                          capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    if made.returncode != 0:
+        raise cc.CannotRun(msg("copy_failed", clone=clone, detail=detail_of(made)))
+    try:
+        if (path / cc.GIT_DIR / ALTERNATES).exists():
+            git(path, "repack", "-a", "-d", "-q")
+            (path / cc.GIT_DIR / ALTERNATES).unlink()
+        git(path, "remote", "set-url", REMOTE, url)
+        for key, value in identity.items():
+            if value:
+                git(path, "config", key, value)
+    except Ended as e:
+        raise cc.CannotRun(msg("copy_failed", clone=clone, detail=e.reason))
+    seconds = round(time.monotonic() - began, 3)
+    print(msg("copy_made", path=path, seconds=seconds), flush=True)
+    return path, seconds
+
+
+def working_root(folder: Path, clone: Path) -> Path:
+    """The root of a command with the flag on: in a step of a list, the copy of the list that the program of the list
+    named, as it is; else the stale copies go, and a new copy is made."""
+    given = os.environ.get(COPY_VARIABLE)
+    if given and Path(given).resolve() == clone.resolve() and clone.resolve().parent == copies_of(folder):
+        return clone.resolve()
+    remove_stale(folder)
+    return make_copy(folder, clone)[0]
+
+
+# ---------------------------------------------------------------------------
 # The start
 # ---------------------------------------------------------------------------
 
@@ -553,6 +720,10 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     tokens = [name for name in ccont.CLAUDE_TOKENS if os.environ.get(name)] if token else []
     if token and not tokens:
         raise Refused(msg("no_token"))
+    if effective.values.get(FIELD_LINES_ON) is True:
+        # The flag of the lines: the command works in a copy, and each check of git below reads the copy.
+        root = working_root(start.folder, root)
+        start.root = root
     if (root / cc.GIT_DIR).is_symlink() or not (root / cc.GIT_DIR).is_dir():
         raise Refused(msg("no_git", path=root / cc.GIT_DIR))
     status = git(root, "status", "--porcelain", check=False)
@@ -1429,6 +1600,7 @@ def go_back(root: Path, original: str | None) -> None:
 def review(contract: Path, root: Path, number: int, skill: Path | None) -> int:
     """The review of the change request of a local run. Returns the exit code; a refusal raises Refused."""
     start = check_start(contract, root, number, review=True)
+    root = start.root          # the clone, or with the flag of the lines the copy
     skill = check_skill(skill)
     pr = change_request(start)
     head = str(pr["headRefOid"])
@@ -1777,10 +1949,11 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None, by_perso
     start by a person, as in the workflow `run` started by a person; each later decision is a start by the factory.
     Returns the exit code; a refusal raises Refused."""
     start = check_start(contract, root, number, review=True)
+    root = start.root          # the clone, or with the flag of the lines the copy
     skill = check_skill(skill)
     pr = change_request(start)
     head = str(pr["headRefOid"])
-    url = str(pr.get("url") or f"#{pr.get('number')}")
+    url =str(pr.get("url") or f"#{pr.get('number')}")
     effective = cc.Effective(dict(start.values), {}, [], "", dict(start.values))
     original = None
     work = Path(tempfile.mkdtemp())
@@ -2363,6 +2536,7 @@ def verdict(contract: Path, root: Path, number: int) -> int:
     under the login of the person when the record says that the verdict merges. Returns the exit code; a refusal
     raises Refused."""
     start = check_start(contract, root, number, review=True, token=False)
+    root = start.root          # the clone, or with the flag of the lines the copy
     pr = change_request(start)
     head = str(pr["headRefOid"])
     url = str(pr.get("url") or f"#{pr.get('number')}")
@@ -2547,6 +2721,10 @@ class Queue:
         self.pid: int | None = None
         self.label: str | None = None
         self.tool: str | None = None      # the container tool of the contract, None for the sandbox runtime
+        # With the flag of the lines, the path of the copy of the list and the seconds that it took; else None, and
+        # `queue.json` holds no such field.
+        self.copy: str | None = None
+        self.copy_seconds: float | None = None
 
     @classmethod
     def open(cls, folder: Path, numbers: list[int]) -> "Queue":
@@ -2583,6 +2761,8 @@ class Queue:
         data = {"numbers": self.numbers,
                 "issues": [{"number": n, **self.states[n]} for n in self.numbers],
                 "pid": self.pid, "label": self.label}
+        if self.copy is not None:
+            data.update({"copy": self.copy, "copy_seconds": self.copy_seconds})
         write_atomic(self.path, json.dumps(data, indent=2) + "\n")
 
     def summary(self) -> None:
@@ -2639,7 +2819,9 @@ def run_step(queue: Queue, number: int, step: str, contract: Path, root: Path, s
     queue_say(f"#{number}: the step {step} starts")
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, errors="replace", env={**os.environ, QUEUE_VARIABLE: queue.label},
+                                   text=True, errors="replace",
+                                   env={**os.environ, QUEUE_VARIABLE: queue.label,
+                                        **({COPY_VARIABLE: queue.copy} if queue.copy else {})},
                                    start_new_session=True)
     except OSError as e:
         raise cc.CannotRun(msg("no_tool", tool=f"{command[0]}: {e}"))
@@ -2738,7 +2920,9 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None)
     except ccont.Refused as e:
         raise Refused(str(e))
     tools(isolation)
-    queue = Queue.open(contract.resolve().parent, numbers)
+    on = lines_on(contract)
+    folder = contract.resolve().parent
+    queue = Queue.open(folder, numbers)
     queue.tool = stop_tool(isolation)
     queue.pid = os.getpid()
     queue.write()
@@ -2746,13 +2930,24 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None)
     if threading.current_thread() is threading.main_thread():
         # A SIGTERM of the program ends the step as a Ctrl-C does, so no agent works on after the program.
         previous = signal.signal(signal.SIGTERM, ccont.interrupted)
+    made: Path | None = None
     try:
-        code = work_list(queue, contract, root, skill)
+        if on:
+            # The flag of the lines: one copy for the whole list, each step of each issue in it, and its removal at
+            # the end of the list, also at a stop, a refused start, a step that cannot run, a Ctrl-C, or a SIGTERM.
+            remove_stale(folder)
+            made, queue.copy_seconds = make_copy(folder, root)
+            queue.copy = str(made)
+            queue.write()
+        code = work_list(queue, contract, made or root, skill)
     except KeyboardInterrupt:
         code = cc.FAIL
     finally:
         if previous is not None:
             signal.signal(signal.SIGTERM, previous)
+        if made is not None:
+            remove_copy(folder, made)
+        remove_made()
         queue.pid = None
         queue.write()
     queue.summary()
@@ -2786,7 +2981,11 @@ def main(argv: list[str] | None = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--contract", type=Path, default=Path(CONTRACT_FILE),
                         help="the contract of the person; default: charter.toml")
-    parser.add_argument("--root", type=Path, help="the local clone of the repo; required but with --stop")
+    parser.add_argument("--root", type=Path,
+                        help="the local clone of the repo; required but with --stop; with the flag lines.on of the "
+                             "contract, the source of each copy: the command works in a copy of the repo under copies/ "
+                             "of the folder of the person, a list in one copy for all its issues, and the program "
+                             "removes the copy at its end; the clone gets no change")
     parser.add_argument("--issue", type=int, help="the number of a ready issue of the repo; required but with --queue "
                                                   "and --stop")
     parser.add_argument("--queue", type=int, nargs="+", metavar="N",
@@ -2887,6 +3086,9 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if previous is not None:
             signal.signal(signal.SIGTERM, previous)
+        # The copy of a command with the flag of the lines goes at its end: a result, a refusal, a failure, a Ctrl-C,
+        # or a SIGTERM. A copy of a step of a list is the copy of the list, and the list removes it.
+        remove_made()
 
 
 if __name__ == "__main__":

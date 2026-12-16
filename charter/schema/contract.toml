@@ -135,6 +135,10 @@ note = "The hosts that the network of an agent of a local run reaches, in the co
 kind = "set"
 note = "More folders that a run with the kind sandbox-runtime can read, such as the tools of the repo in the home folder of the person: each an absolute path or a path that starts with ~/. A command of the local run refuses it with the kind container."
 
+[fields."lines.on"]
+kind = "flag"
+note = "The flag of the lines of a local run, in the contract of a person. With true, each command of charter-local works in a copy of the repo that the program makes under copies/ of the folder of the person, from the clone of --root, and removes at its end; the clone gets no change. Without a value: false, and each command works in the clone as before."
+
 [fields."request.title"]
 kind = "text"
 note = "The title of the change request of a local run, in the contract of a person. The places: {number}, the number of the issue; {title}, its title; {summary}, the summary of the agent. No other place in braces. Without a value: {title}."
