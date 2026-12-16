@@ -2222,7 +2222,8 @@ no changed path handled already. The line for the person names the cause; in eac
 one more answer with `--by person`, and the answer on the small points at the limit does not start, also not for a
 person (version 0.5.4). The exit code 3 also ends a turn on the main branch that did not resolve, with its line
 `merge: a person merges: ...` and no line `reason:` after it, so `--queue` stops the issue for a person with that
-line, by its prefix `merge: `; a person then merges the main branch by hand (version 0.5.5). The template
+line, by its prefix `merge: `, after the name of its step: `#N: waits for a person: answer: merge: a person merges:
+...`; a person then merges the main branch by hand (version 0.5.5). The template
 of the contract of a person writes `[run] answer_start = "factory"`, `[limits] review_loop = 3`, and
 `[review] threshold = "medium"`.
 

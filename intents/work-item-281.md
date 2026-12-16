@@ -119,17 +119,18 @@ Each check proves one sentence of the goal or of the scope. Each is automatic; t
    says to change no file of `.git` and to commit nothing, and the text of the issue after the line that marks it as
    data; the step of the agent has `.git` of the clone closed for writes.
    test: `tests/test_local_main_branch.py::Turn.test_the_brief_of_the_turn`
-5. A turn whose agent leaves a mark of a conflict, a turn after which a check fails, and a turn whose agent changes a
-   closed path each push nothing, leave `run/7` of the origin and the local `run/7` at the head commit, leave the
-   clone on its branch with no change, print the line `merge: a person merges: ...` that names the file or the check,
-   start no review, and end with the exit code 3, for `--review` and for `--answer`.
+5. A turn whose agent leaves a mark of a conflict, a turn after which a check fails, a turn whose agent changes a
+   closed path, and a turn whose agent changes an instruction file of `instructions.read` each push nothing, leave
+   `run/7` of the origin and the local `run/7` at the head commit, leave the clone on its branch with no change, print
+   the line `merge: a person merges: ...` that names the file or the check, start no review, and end with the exit
+   code 3, for `--review` and for `--answer`.
    test: `tests/test_local_main_branch.py::Turn.test_a_turn_that_does_not_resolve_goes_to_a_person`
 6. The record of a turn holds `"kind": "main branch"`, the cause, the files or the check, the commit, the outcome,
    the turns, and the cost, also for a failed turn; the verdict reads no record of a turn as the run, and the answer
    reads none as an answer.
    test: `tests/test_local_main_branch.py::Record.test_the_record_names_the_turn_and_its_cost`
-7. `--queue` with a turn that does not resolve stops the issue with `#7: waits for a person: merge: a person merges:
-   ...` and starts the next issue.
+7. `--queue` with a turn that does not resolve stops the issue with `#7: waits for a person: answer: merge: a person
+   merges: ...` and starts the next issue.
    test: `tests/test_local_main_branch.py::Queue.test_a_list_stops_the_issue_for_a_person`
 8. `docs/contract.md` in "The review of a local run" and "The answers of a local run" names the test, the turn, the
    record `-main.json`, the exit code 3 of `--review`, and the version of both manifests; `docs/product.md` and

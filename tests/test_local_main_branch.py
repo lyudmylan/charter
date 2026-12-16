@@ -200,6 +200,8 @@ class Turn(Temp):
             ("a failed check after the turn", {"app.py": "print('both')\n", "lib.py": "BROKEN = 1\n"}, CHECK_LINE,
              "failed check"),
             ("a closed path", {"app.py": "print('both')\n", "secret/key.txt": "x\n"}, CONFLICT_LINE, "failed gate"),
+            ("an instruction file changed", {"app.py": "print('both')\n", "README.md": "Other rules.\n"},
+             CONFLICT_LINE, "failed gate"),
         )
         for command in ("review", "answer"):
             for name, changes, line, outcome in cases:
