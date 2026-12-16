@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1485,13 +1486,19 @@ def one_rule_on_both_sides(work: Path) -> bool:
 # The fake gh of a list: each issue by its number, the change request of `run/<N>` with the tip of that branch in the
 # origin, and a merge that, for the number of FAKE_STOP_AT, writes the stop file of the list.
 QUEUE_GH = r'''#!/usr/bin/env python3
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(["gh", *args]) + "\n")
 if args[:2] == ["api", "user"]:
     print("bob")
 elif args[:2] == ["issue", "view"]:
+    if args[2] == os.environ.get("FAKE_HOLD_AT"):
+        # The first step of this issue holds here until the scenario releases it.
+        hold = os.environ["FAKE_HOLD_DIR"]
+        open(os.path.join(hold, "started"), "w").write("")
+        while not os.path.exists(os.path.join(hold, "release")):
+            time.sleep(0.05)
     print(json.dumps({"number": int(args[2]), "title": "The app greets " + args[2], "state": "OPEN",
                       "body": "## Goal\n\nA greeting.\n\n## Acceptance checks\n\n1. It greets.\n\n## Out of scope\n\nNone.\n"}))
 elif args[:2] == ["pr", "create"]:
@@ -1666,6 +1673,64 @@ def lines_of_a_local_run(work: Path) -> bool:
                     absent=("?", " M", "HEAD (no branch)")):
             return False
     finally:
+        contract.write_text(written)
+        shutil.rmtree(outputs, ignore_errors=True)
+    return add_to_a_local_run(work)
+
+
+def add_to_a_local_run(work: Path) -> bool:
+    """The scenario "an add to a local run" (work-item-294): with the clone, the bare origin, and the folder of the
+    scenario "a local run", a contract of the person with `[lines] on = true` and the tier of the scenario "a list of
+    issues of a local run", and its fake `gh` and fake `docker`, `charter-local --queue` with one issue and `--lines 2`
+    runs; while its first step runs, `charter-local --add` with two issues exits with 0; the list merges the three
+    issues, its summary names them in the order of the list, no folder under `copies/` stays, and the clone stays on
+    `main` with no change."""
+    clone, folder, origin = work / "local-app", work / "local-person", work / "local-origin.git"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true") + "\n[lines]\non = true\n")
+    hold = work / "add-hold"
+    hold.mkdir()
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{work / 'queue-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(work / "add.log"), "FAKE_ORIGIN": str(origin), "FAKE_HOLD_AT": "15",
+           "FAKE_HOLD_DIR": str(hold)}
+    copies, outputs = folder / "copies", folder / "outputs"
+    local = [str(BIN / "charter-local"), "--contract", str(contract)]
+    listed = subprocess.Popen([*local, "--root", str(clone), "--queue", "15", "--lines", "2"], cwd=work,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    try:
+        for _ in range(2400):
+            if (hold / "started").exists() or listed.poll() is not None:
+                break
+            time.sleep(0.05)
+        add = subprocess.run([*local, "--add", "16", "17"], cwd=work, capture_output=True, text=True, check=False,
+                             env=env, timeout=300)
+        (hold / "release").write_text("")
+        out, _ = listed.communicate(timeout=600)
+        if not step("an add to a local run, the add while the first step runs", add, 0,
+                    "add: #16 #17: taken by the list of the program"):
+            return False
+        run = subprocess.CompletedProcess(listed.args, listed.returncode, out, "")
+        if not step("an add to a local run, the list merges the three issues in the order of the list", run, 0,
+                    "queue: #16 #17: added to the list\n", "#15: merged\n#16: merged\n#17: merged\n",
+                    f"queue: {folder / 'queue.json'}\n", ": removed\n"):
+            return False
+        left = subprocess.CompletedProcess([], 0 if not copies.exists() or not list(copies.iterdir()) else 1,
+                                           str(sorted(copies.iterdir()) if copies.exists() else []), "")
+        if not step("an add to a local run, no folder under copies/ after the list", left, 0):
+            return False
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
+                                capture_output=True, text=True)
+        if not step("an add to a local run, the clone has no change", status, 0, "## main",
+                    absent=("?", " M", "HEAD (no branch)")):
+            return False
+    finally:
+        (hold / "release").write_text("")
+        if listed.poll() is None:
+            listed.kill()
+            listed.wait()
         contract.write_text(written)
         shutil.rmtree(outputs, ignore_errors=True)
     return True

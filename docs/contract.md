@@ -2369,11 +2369,14 @@ true.
 the verdict of a local run; `charter-local --stop` stops it (version 0.3.68). `--queue` goes with `--contract`,
 `--root`, the optional `--skill` of `--answer`, and the optional `--lines` of the lines. The parser refuses `--queue` with `--issue`, `--review`, `--answer`,
 `--verdict`, or `--stop`, and a number that the list holds twice; it refuses `--stop` with `--issue`, `--queue`, and
-each step. Each other form needs `--issue` and `--root`.
+each step. `--add` goes with `--contract` only: the parser refuses it with `--issue`, `--queue`, `--stop`, `--lines`,
+`--root`, `--skill`, `--review`, `--answer`, and `--verdict`, and a number that the command holds twice; each such
+message names `--add`. Each other form needs `--issue` and `--root`.
 
 ```
 charter-local --contract FILE --root CLONE --queue N [N ...] [--skill DIR] [--lines N]
 charter-local --contract FILE --stop
+charter-local --contract FILE --add N [N ...]
 ```
 
 The program, not an agent, runs each step of an issue as a child process of `charter-local`, in a process group of
@@ -2475,7 +2478,8 @@ program writes `queue.json` or starts a step, and no command reads `lines.count`
    the continue says. The issue goes through the run, the answers, and the verdict on its line, with the rules of a
    step above: the same command, with `--root` of the copy of its line, the label of the list, and the path of the
    copy in `CHARTER_LOCAL_COPY`. No issue is at work on two lines, and no line holds two issues. A line whose issue
-   is merged or waits for a person takes the next issue; a line with no next issue ends.
+   is merged or waits for a person takes the next issue; a line with no next issue waits while another line is at
+   work, so it takes an issue that an add gives later (version 0.5.12), and ends with the list.
 4. `queue.json` names the line (1 to N) of each issue at work, the field `line` of the issue; an issue that is not at
    work names no line. One program holds the list, and the program writes `queue.json` from one place at a time, so
    two lines that end a step at the same moment lose no state.
@@ -2492,6 +2496,53 @@ program writes `queue.json` or starts a step, and no command reads `lines.count`
    itself, then the copies go, and the exit code is 1 or 2.
 7. The continue, the summary, and the exit codes keep the rules above for each issue: the same command continues the
    list, and the summary has one line for each issue in the order of the list.
+
+The add (version 0.5.12): `charter-local --contract FILE --add N [N ...]` puts issues at the end of the list of the
+folder of the person that is not finished, while it runs or after it stopped. The folder of the person is the folder
+of the contract, as for `--stop`. It needs the flag `lines.on`: with the flag off or absent it is refused with exit
+code 1 and a line that names `lines.on`, and it writes nothing into the folder of the person; with the flag off, each
+other command does what it does above.
+
+1. The refusals, each with exit code 1, one line, and no change of state: a number that the list holds already, in
+   any state, or that an earlier add gave and the program did not take yet, and the line names the number; a folder of
+   the person with no `queue.json`, or a list whose issues are each `merged` or `waits for a person`, and the line says
+   that no list is open and names `--queue`, the command that starts a list; a `queue.json` that holds no state of a
+   list, with the line of the list for it.
+2. The numbers go at the end of the list, in the order of the command, as `not started`. From then on a number is a
+   part of the list as a number of the start is: in `queue.json` in the order of the list, in the summary, in the exit
+   code of the list, and in the continue.
+3. One lock of the file system: the add and the program of the list (with the flag on) take the `flock` of the folder
+   of the person; the lock makes no file. With a living program of the list (the `pid` of `queue.json` lives), the add
+   writes one file `adds/<stamp>-<pid>.json` of the folder of the person, `{"numbers": [...]}`, written atomic, and
+   does not write `queue.json`: the program stays its one writer. The program takes the adds at each poll of the stop
+   (each second), also while each line is at work on a step: under the lock, each add file in the order of its name,
+   each number that the list does not hold at the end of the list, then `queue.json` written and the file removed,
+   and one line `queue: #N ...: added to the list`. The add waits until its file is taken, then prints `add: #N ...:
+   taken by the list of the program <pid>` and exits with 0. When another program took the list before its file was
+   taken, the add waits for that program in the same way.
+4. With no living program of the list (after a stop, a Ctrl-C, a refused start, a kill), or when the program ends
+   before it took the add, the add writes the numbers into `queue.json` itself, under the lock and atomic as each write
+   of the state, prints `add: #N ...: written into <path>; no program of the list lives; continue the list with:` and
+   the command that continues the list, `charter-local --contract <FILE> --root <CLONE> --queue <each number of the
+   list in its order>`, with the word `<CLONE>` where the person gives the clone, since the list does not record it,
+   and exits with 0. That command continues the list, with the added numbers, by the rules above. An exit code 0 means
+   that each number is in `queue.json`; an exit code 1 means that none is. An add file that a program left at a kill
+   goes into `queue.json` at the next add or the next start of the list, under the lock.
+5. A free line takes an added issue in the order of the list, as a number of the start. With one line, the list runs
+   each added issue after the issues before it. With two lines or more, a line with no next issue waits while another
+   line is at work; a list that started with fewer copies than its number of lines, since it had fewer open issues,
+   makes the copy of a further line when an added issue finds no free line, up to the number of lines of its start,
+   and removes it as each copy; the number of lines does not change while the list runs.
+6. The end of a list with adds: the list ends only when no issue is `not started` or at a step, no line is at work,
+   and no add waits for the program. Before it ends, the program takes the adds once more under the same lock as the
+   add; with none, the list is closed and takes no add more. So an add at the moment of the end is either taken and
+   run, or refused because the list is finished (exit 1, nothing changed). At the end of the program, also at a stop,
+   a Ctrl-C, or a refused start, the program takes the adds once more under the lock, then writes `pid` null.
+7. A stop, a refused start of an issue, and a step that cannot run start no step of an added issue; the added issue
+   stays `not started` in `queue.json`, and the continue runs it. No number is twice in `queue.json`, no issue is at
+   work on two lines, and the program ignores a number of an add that the list already holds.
+8. The agent of a run reaches no file of an add: the folder of the person is closed in the settings of the sandbox
+   runtime and `adds/` is not opened again, and no mount of a container shows it.
 
 The label: the program gives each step the label of the list in the environment variable `CHARTER_LOCAL_QUEUE`, and
 each container that the step starts carries `--label charter-local-queue=<label>` after `<tool> run`. A container
