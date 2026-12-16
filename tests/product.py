@@ -1017,6 +1017,9 @@ if any(a.endswith(",target=/review,readonly") for a in args):
                       "num_turns": 5, "duration_ms": 20000, "total_cost_usd": 0.08}))
 elif "--check" not in args:
     with open(os.path.join(source, "src", "app.py"), "w") as app:
+        if os.environ.get("FAKE_HEADING"):
+            # A line of equal signs alone, as under a heading of a document: it is no mark of a conflict.
+            app.write('"""The sample product\n=======\n"""\n')
         app.write('print("hello from the sample product")\n')
         if os.environ.get("FAKE_ANSWERS"):
             # Each answer changes a path: an answer with no change makes no commit.
@@ -1568,7 +1571,8 @@ def main_branch_of_a_local_run(work: Path) -> bool:
     the scenario "a local run", a fake `gh` and a fake `docker` on the path, a commit on the main branch of the origin
     that conflicts with `run/7`: `charter-local --review` prints the line of the conflict, the agent of the fake
     `docker` writes the file again with no mark, one merge commit is pushed to `run/7` of the origin, the report names
-    it, and a record of the kind `main branch` is written. A second commit that conflicts, with an agent that fails:
+    it, and a record of the kind `main branch` is written. The file that the agent writes holds a line `=======`
+    alone, as under a heading: it is no mark of a conflict (small-points-of-iteration-7). A second commit that conflicts, with an agent that fails:
     the exit code 3 and the line `merge: a person merges:`. The clone is on `main` with no change."""
     clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
     other = work / "main-other"
@@ -1596,19 +1600,23 @@ def main_branch_of_a_local_run(work: Path) -> bool:
            "FAKE_LOG": str(log), "FAKE_HEAD": head}
     review = [str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone), "--issue", "7",
               "--review"]
-    run = subprocess.run(review, cwd=work, capture_output=True, text=True, check=False, env=env)
+    run = subprocess.run(review, cwd=work, capture_output=True, text=True, check=False,
+                         env={**env, "FAKE_HEADING": "1"})
     new = tip_of_run()
+    merged = subprocess.run(["git", "-C", str(origin), "show", f"{new}:{APP}"], capture_output=True, text=True).stdout
     parents = subprocess.run(["git", "-C", str(origin), "rev-list", "--parents", "-n", "1", new], capture_output=True,
                              text=True).stdout.split()[1:]
     reports = sorted((folder / "reviews").glob(f"*-issue-7-{new}.md"))
     records = sorted((folder / "records").glob("*-issue-7-main.json"))
     good = run.returncode == 0 and parents == [head, tip] and len(reports) == 1 and len(records) == 1
     shown = subprocess.CompletedProcess([], 0 if good else 1, run.stdout + "".join(p.read_text() for p in reports)
-                                        + "".join(p.read_text() for p in records), run.stderr)
+                                        + "".join(p.read_text() for p in records) + "the merged file:\n" + merged,
+                                        run.stderr)
     if not step("the main branch of a local run, the conflict", shown, 0,
                 f"main branch: main at {tip} conflicts with {head}: {APP}",
                 f"main branch: the merge commit {new} is pushed to run/7 of origin", f"Commit: {new}\n",
-                '"kind": "main branch"', '"outcome": "resolved"', absent=("refused", "not written")):
+                '"kind": "main branch"', '"outcome": "resolved"', "the merged file:\n\"\"\"The sample product\n=======\n",
+                absent=("refused", "not written", "a mark of a conflict stays")):
         return False
     tip = move_main('print("the main branch greets again")\n')
     run = subprocess.run(review, cwd=work, capture_output=True, text=True, check=False,

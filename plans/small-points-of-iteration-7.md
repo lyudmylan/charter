@@ -1,6 +1,6 @@
 # Plan: the small points of Iteration 7: a version note names the version that brought a behaviour, and a line `=======` alone is no mark of a conflict (#289)
 
-Intent: `intents/small-points-of-iteration-7.md`, checks 1 to 5.
+Intent: `intents/small-points-of-iteration-7.md`, checks 1 to 6.
 
 ## Steps
 
@@ -39,7 +39,8 @@ Intent: `intents/small-points-of-iteration-7.md`, checks 1 to 5.
 `tests/test_output_and_model_of_a_local_run.py`, `tests/test_local_answer_by_a_person.py`,
 `tests/test_local_main_branch.py`, `tests/test_numbers_of_the_checks_of_a_local_run.py`,
 `tests/test_second_try_of_the_local_reviewer.py`, `tests/test_reviewer_of_a_local_run_reads_the_change_request.py`,
-`tests/test_version_notes.py` (new), `docs/contract.md`, `docs/decisions.md`, `charter/scripts/charter_local.py`,
+`tests/test_version_notes.py` (new), `tests/product.py`, `docs/contract.md`, `docs/decisions.md`,
+`charter/scripts/charter_local.py`,
 `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`,
 `intents/small-points-of-iteration-7.md`, `plans/small-points-of-iteration-7.md`.
 
@@ -52,7 +53,8 @@ Intent: `intents/small-points-of-iteration-7.md`, checks 1 to 5.
   `Document.test_the_contract_document_names_one_version_for_one_behaviour` (check 3) cuts the contract document
   into clauses, at each end of a sentence and at each semicolon; a clause that names the test or the turn on the main
   branch, the numbers of the checks, the second try, or `change-request.md` names no version of 0.5 but 0.5.5, 0.5.6,
-  0.5.7, or 0.5.8, and each of them has its note. The part on the recipe names no version after 0.5.0 and names the
+  0.5.7, or 0.5.8, and each of them has its note; the rule of the marks, a behaviour of its own, has 0.5.9. The
+  part on the recipe names no version after 0.5.0 and names the
   test of the hash. `Document.test_the_decisions_hold_the_row_on_the_version_notes` (check 3) reads the row of group
   G.
 - The eight tests of step 1 (check 2).
@@ -62,4 +64,8 @@ Intent: `intents/small-points-of-iteration-7.md`, checks 1 to 5.
   `notes.md`, whose heading has a line `=======` under it outside the conflict, ends with a pushed merge commit), and
   `test_the_brief_and_the_documents_name_the_rule` (the brief, the contract document with its one note 0.5.9, the row
   B24, and the manifests at 0.5.9 or later).
-- Check 5: the gate, the contract checks, and `python3 tests/product.py`.
+- `tests/product.py`, the scenario "the main branch of a local run" (check 5): in its first step the agent of the
+  fake `docker` writes the file of the conflict with a line `=======` alone, in the head text of the file, and the
+  step asks for that line in the merged file of the pushed merge commit and for no line that a mark stays. With the
+  rule of before the step fails; this was tried one time by hand.
+- Check 6: the gate and the contract checks.

@@ -26,6 +26,8 @@ BEHAVIOURS = (
     ("0.5.6", ("numbers of the checks", "each check with its number", "each check with the number")),
     ("0.5.7", ("second try",)),
     ("0.5.8", ("change-request.md",)),
+    # The rule of the marks of a conflict is a behaviour of its own, inside the text on the turn on the main branch.
+    ("0.5.9", ("alone is no mark",)),
 )
 NOTE = re.compile(r"\bversion (0\.5\.\d+)")
 RECIPE_START = "The record of the build (version 0.5.0)."
