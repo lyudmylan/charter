@@ -47,7 +47,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `limits.refusals` | limit | Refusals in sequence before the agent stops |
 | `review.threshold` | choice | `blocker`, `high`, `medium`, or `low`: the lowest severity of a finding that keeps the review loop open. Without a value: `medium` |
 | `review.code_blocks` | flag | An open finding of the reviewer of the code makes the change request not ready. Without it, or with `false`: the shadow period, the verdict prints the state of the code review and blocks nothing. Needs the version 0.3.10 of the core |
-| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); see "The local run" |
+| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); an answer that a person started with `charter-local --answer --by person` runs on the same model (version 0.5.4); see "The local run" |
 | `models.intent_reviewer`, `models.code_reviewer` | text | The model of the reviewer of intents and of the reviewer of the code, read from the contract of the base branch. Without a value: `claude-sonnet-5-5`. See "The reviewer of the code". Needs the version 0.3.58 of the core |
 | `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization source can set the value for its repos, and a repo can move it toward `person`. When the organization sets none, the contract of the repo holds the line |
 | `build.plan_before_code` | flag | Each work item has its plan, `plans/<part>.md`, before the code; the verdict checks that it exists |
@@ -1300,7 +1300,9 @@ command, a file, a path, a part), or adds a part of the factory that it lacks, i
 the severity `medium`. The gate of the documents asks for a change of `docs/product.md`; nothing asks for a change of
 the README with each change, so the reviewer reads it when a code path changed. The reviewer of the code of a local run keeps
 its model, `models.code_reviewer` or its default, when the agent of a local run reads `models.developer` (version
-0.5.3).
+0.5.3). It reviews the head commit of an answer that a person started with `charter-local --answer --by person` as
+the head commit of each other answer: its brief, its report, and the count of its rounds do not change (version
+0.5.4).
 
 The reviewer of the code gives two judgments, and the file `judgments.md` of the skill `change-review` holds
 their rules. For each test file of the list, the report holds one line before the line `Files not read:`,
@@ -1732,7 +1734,7 @@ builds it again: that image has an entry script that gets the limit from an opti
 file of the recipe changes the hash too, so the version 0.5.1 changes no file of the recipe, and a person with an
 image of the version 0.5.0 builds nothing again. No file of the recipe changes in the version after it either, so an
 image of the version 0.5.0 or 0.5.1 stays as it is (version 0.5.2). The version 0.5.3 changes no file of the recipe
-either.
+either, and neither does the version after it (version 0.5.4).
 
 The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
 later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version
@@ -1989,7 +1991,9 @@ an answer, holds `isolation`, the kind of the contract, and `isolation_version`,
 for the sandbox runtime, else `null` (version 0.4.0). It also holds `isolation_tool`, the command of the tool: the
 container tool of the contract, or `srt` (version 0.5.0). The record of a run and of an answer holds `model`, the
 value of `models.developer` that the contract gave the agent, or `null` when it gave none (version 0.5.3); the record of
-a review does not. Nothing of the record goes into the clone or the change request.
+a review does not. The record of an answer also holds `started_by` and `word`, who started it and the text of the
+person (version 0.5.4); see "The answers of a local run". Nothing of the record goes into the clone or the change
+request.
 
 ### The review of a local run
 
@@ -2069,12 +2073,17 @@ change request, so the reviewer judges each reason with `judgments.md` and write
 ### The answers of a local run
 
 `charter-local --answer` answers the findings of the reviewer of the code on the change request of a local run, up
-to the limit of rounds of the contract of the person, and at the limit a person decides (version 0.3.66).
-`--answer` and `--review` together are refused by the parser.
+to the limit of rounds of the contract of the person, and at the limit a person decides (version 0.3.66); a person
+can start one more answer with `--by person`, also at the limit of rounds and after a finding for a person (version
+0.5.4). `--answer` and `--review` together are refused by the parser.
 
 ```
-charter-local --contract FILE --root CLONE --issue N --answer [--skill DIR]
+charter-local --contract FILE --root CLONE --issue N --answer [--skill DIR] [--by {factory,person}] [--word TEXT]
 ```
+
+`--by` takes the words of `--by` of `charter_gate.py answer`, with the default `factory`; the parser refuses it
+without `--answer`. `--word` is a short text of the person, allowed only with `--by person`: the parser refuses it
+without `--by person`, empty, with a line break, or longer than 500 characters (version 0.5.4).
 
 The program, not the agent, does each step, and stops at the first step that fails:
 
@@ -2089,7 +2098,12 @@ The program, not the agent, does each step, and stops at the first step that fai
    of the reports of the issue in `reviews/`, oldest first, the commit and the files not read of the newest report,
    the commits that the answered records of the issue answered, the count of the lines `For a person:` of the newest
    answered record, and whether an answer on the small points ran. The program prints the reason of each decision.
-   The decision of the code host does not change.
+   The decision of the code host does not change. With `--by person`, the first decision of the command is a start
+   by a person, `answer_of` with `by_person` true on the same facts, the decision of the workflow `run` that a person
+   starts with the number of a change request, so both ways give the same result; each later decision is a start by
+   the factory, so the start by a person covers one answer (version 0.5.4). For an answer that a person started, the
+   line `decision: <reason>` ends with ` (started by a person)`, and so does the line `answer: the answer of round
+   <round> starts on <commit>`; the messages of `charter_gate.py` do not change.
 4. A start: one answer of the developer in a fresh step of the isolation, with the command line of the developer of
    a local run (in a container, the clone at `/workspace`, its `.git` read only over `/workspace/.git`; with the
    sandbox runtime, the settings of an agent, the token of Claude by its name only,
@@ -2105,6 +2119,11 @@ The program, not the agent, does each step, and stops at the first step that fai
    of the code host with the function `answer_lines_in` of `charter_run.py` (version 0.3.78): a line `Moved:`,
    `Left on the intent:`, or `No document change:` goes into the record too, and no count reads it. A dropped line of
    an earlier answer reaches the reviewer in the form of the function `dropped_by_agent`, as on the code host.
+   The brief of an answer that a person started holds, in its fixed part before the line that marks the data, a part
+   that says that a person started this answer, and that the words of that person follow as the decision of the
+   person on the findings, then the text of `--word`; with no `--word`, it says that the person gave no words. Its
+   steps do not change. The text goes to the agent and to the record of the answer only, not into the message of the
+   commit, the change request, or any write to the code host (version 0.5.4).
 5. Each command of `checks.quality` in a fresh step with no token of Claude, the gate `boundary` on the changed
    paths of the answer, and no changed file of `instructions.read`. Then one commit of the program by the git identity
    of the person, with a message of its own (version 0.3.75): `Answer round <round> of the review: <title of the
@@ -2118,6 +2137,12 @@ The program, not the agent, does each step, and stops at the first step that fai
    `answers.md`. The loop ends at the first decision that starts no answer, with one line for the person: the
    reason, the address of the change request, and the path of the newest report. When that decision is that an
    answer handled the head commit already (`answer_done` of `charter_gate.py`), a person decides: the exit code 3.
+   At the limit of rounds with only small points open (`small_points_at_limit` of `charter_gate.py` on the same
+   facts), no answer starts, also not for a person, and the program prints in its lines `decision:` and
+   `for the person:` its own reason in the place of the reason of the gate: `no answer: <reviewer> is at round
+   <rounds> of <limit> with only small points open, and the answer on the small points does not start at the limit:
+   the next step is the verdict, charter-local --verdict`, with the exit code 0, since the verdict has no condition
+   on the limit (version 0.5.4).
 
 A failed answer (failed agent, failed check, failed gate) pushes nothing: the changes of the agent stay as one commit
 on a new local branch `run/<N>-answer-<stamp>`, and `run/<N>` does not change. The clone goes back to the branch
@@ -2130,13 +2155,18 @@ The record of each answer is one JSON file in `records/` of the folder of the pe
 path), `outcome` (`answered`, `failed agent`,
 `failed check`, `failed gate`, or `failed step`), `reason`, `answers` (the lines of the answers of the final text of
 the agent), for the small points `corrected` and `dropped` (the counts), `turns`, `duration_seconds`, `cost_usd`,
-`url`, and `started`. Nothing of the record goes into the clone or the change request.
+`url`, and `started`; `started_by`, `person` or `factory`, and `word`, the text of `--word` for an answer that a
+person started with one, else `null` (version 0.5.4). Nothing of the record goes into the clone or the change request.
 
 The exit code: 0 the loops closed (no open finding at the threshold or above, and no answer on the small points left
-to run); 1 refused or a failed step; 2 cannot run (no `gh`, no tool of the isolation); 3 a person decides: the limit of rounds, a
-line `For a person:` of the newest answer, changed files that the report did not read, a contract with no limit of
+to run, and, since the version 0.5.4, the limit of rounds with only small points open, whose line names the next
+step, the verdict, `charter-local --verdict`; so `--queue` goes on to the verdict); 1 refused or a failed step; 2
+cannot run (no `gh`, no tool of the isolation); 3 a person decides: the limit of rounds with an open finding, a line
+`For a person:` of the newest answer, changed files that the report did not read, a contract with no limit of
 rounds, a contract whose `run.answer_start` is not `factory`, or an open report of a head commit that an answer with
-no changed path handled already. The line for the person names the cause. The template
+no changed path handled already. The line for the person names the cause; in each of these cases a person can start
+one more answer with `--by person`, and the answer on the small points at the limit does not start, also not for a
+person (version 0.5.4). The template
 of the contract of a person writes `[run] answer_start = "factory"`, `[limits] review_loop = 3`, and
 `[review] threshold = "medium"`.
 

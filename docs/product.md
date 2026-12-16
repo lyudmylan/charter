@@ -108,7 +108,9 @@ answer has a message of its own, with its round and the title of the issue. An a
 commit: the reviewer reads the same head commit again, with the reasons of the dropped findings. A dropped finding
 has its reason in the record of the answer in the folder of the person, and the reviewer judges that reason. The
 small points get one answer after the loop closes: corrected, or dropped with a reason. At the limit, and when an
-answer gives a finding to a person, the program stops and prints one line for the person. The program writes
+answer gives a finding to a person, the program stops and prints one line for the person. A person then starts one
+more answer with `--by person`, also at the limit of rounds and after a finding for a person, with a short text for
+the agent, `--word`; at the limit with only small points open, the next step is the verdict. The program writes
 nothing to the code host but the push.
 The verdict of a local run reads the results of the checks and the reports, with the decision of the code host, and
 writes the evidence record as a file in the folder of the person, also when the change request is not ready. The
