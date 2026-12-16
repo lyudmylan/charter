@@ -1733,6 +1733,53 @@ def add_to_a_local_run(work: Path) -> bool:
             listed.wait()
         contract.write_text(written)
         shutil.rmtree(outputs, ignore_errors=True)
+    return needs_of_a_local_run(work)
+
+
+def needs_of_a_local_run(work: Path) -> bool:
+    """The scenario "the needs of a local run" (work-item-295): with the clone, the bare origin, and the folder of the
+    scenario "a local run", a contract of the person with `[lines] on = true` and the tier of the scenario "a list of
+    issues of a local run", and its fake `gh` and fake `docker`, `charter-local --queue 18 19:18 --lines 2`, where issue
+    19 needs issue 18 of the list, runs 18 first and 19 after its merge, merges both, prints a summary in the order of
+    the list, leaves no folder under `copies/`, and leaves the clone on `main` with no change."""
+    clone, folder, origin = work / "local-app", work / "local-person", work / "local-origin.git"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true") + "\n[lines]\non = true\n")
+    log = work / "needs.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{work / 'queue-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_ORIGIN": str(origin)}
+    copies, outputs = folder / "copies", folder / "outputs"
+    try:
+        run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--queue",
+                              "18", "19:18", "--lines", "2"], cwd=work, capture_output=True, text=True, check=False,
+                             env=env)
+        if not step("the needs of a local run, the needed issue first and the other after its merge", run, 0,
+                    "#18: merged\n#19: merged\n", f"queue: {folder / 'queue.json'}\n", ": removed\n",
+                    absent=("waits for #",)):
+            return False
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        merges = [i for i, c in enumerate(calls) if c[:3] == ["gh", "pr", "merge"] and c[3:4] == ["18"]]
+        views = [i for i, c in enumerate(calls) if c[:4] == ["gh", "issue", "view", "19"]]
+        asked = [c for c in calls if c[:4] == ["gh", "issue", "view", "18"] and "state" == c[-1]]
+        shown = subprocess.CompletedProcess([], 0 if merges and views and merges[0] < views[0] and not asked else 1,
+                                            json.dumps(calls), "")
+        if not step("the needs of a local run, issue 19 starts after the merge of 18, with no question on 18", shown, 0):
+            return False
+        left = subprocess.CompletedProcess([], 0 if not copies.exists() or not list(copies.iterdir()) else 1,
+                                           str(sorted(copies.iterdir()) if copies.exists() else []), "")
+        if not step("the needs of a local run, no folder under copies/ after the list", left, 0):
+            return False
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
+                                capture_output=True, text=True)
+        if not step("the needs of a local run, the clone has no change", status, 0, "## main",
+                    absent=("?", " M", "HEAD (no branch)")):
+            return False
+    finally:
+        contract.write_text(written)
+        shutil.rmtree(outputs, ignore_errors=True)
     return True
 
 

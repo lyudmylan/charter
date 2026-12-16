@@ -218,6 +218,16 @@ stop, a refused start, and a step that cannot run start no step of an added issu
 change: a number that the list holds or that an add that waits holds, a folder with no `queue.json` or a list whose
 issues are each `merged` or `waits for a person` (the line names `--queue`), and a `queue.json` that holds no state of
 a list. Exit codes: 0 each number is in `queue.json`, 1 refused, and none is.
+
+The needs of an issue of a list, with the flag on: a number of `--queue` and of `--add` in the form `N:D1,D2` says
+that issue N needs the issues D1 and D2 (with the flag off or absent the form is refused with a line that names
+`lines.on`). A free line takes the next issue in the order of the list that is not finished, that no line holds, and
+whose needs are each closed: a need of the list when it is `merged` in the list, with no question to the code host; a
+need outside the list when `gh issue view D --json state` gives `CLOSED`, asked again no sooner than each few seconds
+and once more before the end. An issue whose need is not closed stays `not started`, and the summary says `#N: waits
+for #D`. The list ends when each issue is finished, or when no issue can start and no line is at work, with exit code
+3. Refused at the start: an issue that needs itself and a circle of issues that need each other. `queue.json` holds
+the needs of an issue in its field `needs`, and the continue keeps them.
 """
 
 from __future__ import annotations
@@ -545,9 +555,9 @@ def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     return result
 
 
-def gh(root: Path, *args: str) -> subprocess.CompletedProcess:
+def gh(root: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([GH, *args], cwd=root, capture_output=True, text=True, check=False,
-                          stdin=subprocess.DEVNULL)
+                          stdin=subprocess.DEVNULL, timeout=timeout)
 
 
 def detail_of(result: subprocess.CompletedProcess) -> str:
@@ -2676,6 +2686,14 @@ ADDS_DIR = "adds"
 ADD_NAME = "{stamp}-{pid}.json"
 ADD_WAIT_SECONDS = 0.1      # how often an add looks whether the program of the list took its numbers
 CLONE_WORD = "<CLONE>"      # the list does not record the clone: the person gives it in the command of the continue
+# With the flag of the lines, the needs of an issue of a list, `N:D1,D2`: a need of the list is closed when it is
+# `merged` in the list; a need outside the list when `gh issue view D --json state` gives `CLOSED`. The program keeps
+# an answer `CLOSED`, and asks again for a need that is not closed no sooner than `NEED_SECONDS`.
+NEED_SECONDS = 10.0         # more than the poll of the stop, at most one minute
+NEED_FIELDS = "state"
+NEED_TIMEOUT = 5.0          # the seconds of one question; a question that takes longer is not closed
+STATE_CLOSED = "closed"
+NEED_FORM = re.compile(r"^([^:]*):(.*)$")
 
 MSG.update({
     "queue_step": "queue: {text}",
@@ -2710,6 +2728,13 @@ MSG.update({
     "add_held": "refused: the list of {path} holds {numbers} already",
     "add_taken": "add: {numbers}: taken by the list of the program {pid}",
     "add_written": "add: {numbers}: written into {path}; no program of the list lives; continue the list with:",
+    "needs_off": ("refused: the form N:D1,D2 of {option} needs the flag of the lines of the contract, {field}: {path} "
+                  "has no [lines] on = true: {forms}"),
+    "needs_self": "refused: #{number} needs itself",
+    "needs_circle": "refused: a circle of issues that need each other: {numbers}",
+    "needs_other": ("refused: the list of {path} holds #{number} with the needs {needs}: continue it with the number "
+                    "alone or with these needs"),
+    "queue_line_needs": "#{number}: waits for {needs}",
 })
 
 
@@ -2755,7 +2780,90 @@ def read_state(path: Path) -> dict | None:
             isinstance(each, dict) and type(each.get("number")) is int and each.get("state") in STATES
             for each in issues):
         raise Refused(msg("queue_bad", path=path, detail="no list of issues with a number and a state"))
+    if not all("needs" not in each or whole_numbers(each["needs"]) for each in issues):
+        raise Refused(msg("queue_bad", path=path, detail="the needs of an issue are no list of whole numbers"))
     return data
+
+
+def whole_numbers(value: object) -> bool:
+    return isinstance(value, list) and all(type(n) is int for n in value)
+
+
+def need_form(text: str) -> tuple[int, tuple[int, ...]]:
+    """A value of `--queue` and of `--add`: `N` as before, or `N:D1,D2`, issue N needs the issues D1 and D2, each a
+    whole number in digits, at least one, each once."""
+    found = NEED_FORM.match(text)
+    if found is None:
+        try:
+            return int(text), ()
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"expected N or N:D1,D2 with whole numbers, not {text!r}")
+    try:
+        number = int(found.group(1))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected N or N:D1,D2 with whole numbers, not {text!r}")
+    parts = found.group(2).split(",")
+    if not all(part.isascii() and part.isdigit() for part in parts):
+        raise argparse.ArgumentTypeError(f"expected N:D1,D2 with each need a whole number in digits, not {text!r}")
+    needs = tuple(int(part) for part in parts)
+    if len(set(needs)) != len(needs):
+        raise argparse.ArgumentTypeError(f"the form {text!r} holds a need twice")
+    return number, needs
+
+
+def needs_text(needs: list[int]) -> str:
+    return " ".join(f"#{n}" for n in needs) if needs else "none"
+
+
+def form_text(number: int, needs: list[int] | None) -> str:
+    """A number of the list in the form of the command: `N`, or `N:D1,D2` with its needs."""
+    return f"{number}:{','.join(str(n) for n in needs)}" if needs else str(number)
+
+
+def state_needs(data: dict) -> dict[int, list[int]]:
+    """The needs of each issue of a state of a list that has needs."""
+    return {each["number"]: list(each["needs"]) for each in data["issues"] if each.get("needs")}
+
+
+def need_circle(needs: dict[int, list[int]]) -> list[int] | None:
+    """An issue that needs itself, `[N]`, or the numbers of a circle of issues that need each other, in their order;
+    else None."""
+    for number in sorted(needs):
+        if number in needs[number]:
+            return [number]
+    done: set[int] = set()
+    for first in sorted(needs):
+        if first in done:
+            continue
+        path: list[int] = []
+        on_path: set[int] = set()
+        stack = [(first, iter(needs.get(first, [])))]
+        path.append(first)
+        on_path.add(first)
+        while stack:
+            number, rest = stack[-1]
+            following = next(rest, None)
+            if following is None:
+                stack.pop()
+                path.pop()
+                on_path.discard(number)
+                done.add(number)
+            elif following in on_path:
+                return path[path.index(following):]
+            elif following not in done and following in needs:
+                stack.append((following, iter(needs[following])))
+                path.append(following)
+                on_path.add(following)
+    return None
+
+
+def check_needs(needs: dict[int, list[int]]) -> None:
+    """A refusal for an issue that needs itself and for a circle of issues that need each other."""
+    found = need_circle(needs)
+    if found is not None and len(found) == 1:
+        raise Refused(msg("needs_self", number=found[0]))
+    if found is not None:
+        raise Refused(msg("needs_circle", numbers=numbers_text(found)))
 
 
 def alive(pid: object) -> bool:
@@ -2802,24 +2910,44 @@ def add_numbers(path: Path) -> list[int]:
     return [n for n in numbers if type(n) is int] if isinstance(numbers, list) else []
 
 
+def add_needs(path: Path) -> dict[int, list[int]]:
+    """The needs of the forms of one add file, `{"needs": {"N": [D, ...]}}`; a file with no such field gives none."""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    needs = data.get("needs") if isinstance(data, dict) else None
+    if not isinstance(needs, dict):
+        return {}
+    return {int(key): list(value) for key, value in needs.items()
+            if key.isascii() and key.isdigit() and whole_numbers(value) and value}
+
+
 def remove_add(path: Path) -> None:
     path.unlink(missing_ok=True)
     with contextlib.suppress(OSError):
         path.parent.rmdir()
 
 
-def fold_adds(folder: Path, data: dict, numbers: list[int] | None = None) -> list[int]:
+def fold_adds(folder: Path, data: dict, numbers: list[int] | None = None,
+              needs: dict[int, list[int]] | None = None) -> list[int]:
     """With the lock and no living program of the list: the numbers of each add file that waits, then these numbers,
-    at the end of the list as `not started`, each number once; `queue.json` written atomic, and the add files
-    removed. Returns the numbers that it added."""
+    at the end of the list as `not started`, each number once and with the needs of its form; `queue.json` written
+    atomic, and the add files removed. Returns the numbers that it added."""
     held = [each["number"] for each in data["issues"]]
     files = add_files(folder)
     added = []
-    for number in [n for path in files for n in add_numbers(path)] + list(numbers or []):
+    given: list[tuple[int, list[int]]] = []
+    for path in files:
+        found = add_needs(path)
+        given += [(n, found.get(n, [])) for n in add_numbers(path)]
+    given += [(n, list((needs or {}).get(n, []))) for n in numbers or []]
+    for number, wanted in given:
         if number not in held:
             held.append(number)
             added.append(number)
-            data["issues"].append({"number": number, "state": NOT_STARTED, "reason": None})
+            data["issues"].append({"number": number, "state": NOT_STARTED, "reason": None,
+                                   **({"needs": wanted} if wanted else {})})
     data["numbers"] = held
     if added:
         write_atomic(folder / QUEUE_FILE, json.dumps(data, indent=2) + "\n")
@@ -2883,6 +3011,60 @@ class Queue:
         # list ended and takes no add more. With the flag off, no lock and no add.
         self.adds = False
         self.closed = False
+        # The needs of each issue with needs, `N:D1,D2`, in the order of the form; the root where `gh` asks for a need
+        # outside the list; the needs outside the list that the code host gave as closed, for the life of the program;
+        # the time of the last question on each such need; and the lock of the questions.
+        self.needs: dict[int, list[int]] = {}
+        self.root: Path | None = None
+        self.outside: set[int] = set()
+        self.asked: dict[int, float] = {}
+        self.asking = threading.Lock()
+
+    def waits_for(self, number: int) -> list[int]:
+        """The needs of an issue `not started` that are not closed, in the order of its form: a need of the list is
+        closed when it is `merged` in the list, a need outside the list when the code host gave `CLOSED` for it. An
+        issue at a step went past its needs at its start."""
+        with self.lock:
+            if self.states[number]["state"] != NOT_STARTED:
+                return []
+            return [need for need in self.needs.get(number, [])
+                    if (self.states[need]["state"] != IS_MERGED if need in self.states else need not in self.outside)]
+
+    def ask(self, need: int) -> None:
+        """`gh issue view D --json state`, a read only: `CLOSED` is kept; each other answer, a failed question, and a
+        question that takes more than `NEED_TIMEOUT` seconds is not closed."""
+        try:
+            result = gh(self.root or self.folder, "issue", "view", str(need), "--json", NEED_FIELDS,
+                        timeout=NEED_TIMEOUT)
+            data = json.loads(result.stdout) if result.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+            data = None
+        self.asked[need] = time.monotonic()
+        if isinstance(data, dict) and str(data.get("state") or "").lower() == STATE_CLOSED:
+            self.outside.add(need)
+
+    def ask_due(self, force: bool = False) -> None:
+        """A question to the code host on each need outside the list of an issue `not started` that is not closed, when
+        it was never asked or its last question is `NEED_SECONDS` old; with `force`, with no wait. The questions run
+        without the lock of the list. A list with no need outside it asks nothing."""
+        with self.asking:
+            with self.lock:
+                due = []
+                for number in self.numbers:
+                    for need in self.waits_for(number):
+                        if need not in self.states and need not in due:
+                            due.append(need)
+            now = time.monotonic()
+            for need in due:
+                if force or need not in self.asked or now - self.asked[need] >= NEED_SECONDS:
+                    self.ask(need)
+
+    def startable(self, held: set[int] | frozenset = frozenset()) -> list[int]:
+        """The issues in the order of the list that are not finished, that no line holds, and whose needs are each
+        closed, by the answers that the program has."""
+        with self.lock:
+            return [number for number in self.numbers if self.states[number]["state"] not in ENDED_STATES
+                    and number not in held and not self.waits_for(number)]
 
     def locked(self):
         """The lock of the folder of the person with the flag of the lines; else nothing, as before the adds."""
@@ -2900,10 +3082,13 @@ class Queue:
             return []
         with self.lock:
             for path in files:
+                needs = add_needs(path)
                 for number in add_numbers(path):
                     if number not in self.states:
                         self.numbers.append(number)
                         self.states[number] = {"state": NOT_STARTED, "reason": None}
+                        if needs.get(number):
+                            self.needs[number] = list(needs[number])
                         added.append(number)
             if added:
                 self.write()
@@ -2920,45 +3105,60 @@ class Queue:
                 self.take()
 
     def open_issue(self, held: set[int] | frozenset = frozenset()) -> int | None:
-        """The first issue in the order of the list that is not finished and that no line holds, or None."""
-        with self.lock:
-            for number in self.numbers:
-                if self.states[number]["state"] not in ENDED_STATES and number not in held:
-                    return number
-        return None
+        """The first issue in the order of the list that is not finished, that no line holds, and whose needs are each
+        closed, or None."""
+        found = self.startable(held)
+        return found[0] if found else None
 
     def close(self, busy=lambda: False) -> bool:
-        """The end of the list: under the lock of the folder, the adds once more; when no issue is open and no line is
-        at work (`busy`), the list is closed and takes no add more: True. Else False, and a line takes the issue."""
+        """The end of the list: under the lock of the folder, the adds once more; when no issue can start and no line
+        is at work (`busy`), the needs outside the list once more with no wait, and when still no issue can start, the
+        list is closed and takes no add more: True. Else False, and a line takes the issue."""
         with self.locked():
             if self.closed:
                 return True
             self.take()
             with self.lock:
-                if busy() or any(self.states[n]["state"] not in ENDED_STATES for n in self.numbers):
+                if busy() or self.open_issue() is not None:
+                    return False
+            # The last question before the end, so a need closed in the meantime is not skipped.
+            self.ask_due(force=True)
+            with self.lock:
+                if busy() or self.open_issue() is not None:
                     return False
                 self.closed = True
                 return True
 
     @classmethod
-    def open(cls, folder: Path, numbers: list[int]) -> "Queue":
+    def open(cls, folder: Path, numbers: list[int], needs: dict[int, list[int]] | None = None) -> "Queue":
         """The list of these numbers: a new one, or the one of `queue.json` with the same numbers in the same order. A
         list that another living program holds, and a list with other numbers that is not finished, are refused; a
-        finished one is replaced by other numbers, and continued, with nothing to run, by the same. A stop file of an
-        earlier list is removed."""
+        finished one is replaced by other numbers, and continued, with nothing to run, by the same. The continue keeps
+        the needs of the state; a form with other needs for a number is refused, and so are an issue that needs itself
+        and a circle. A stop file of an earlier list is removed."""
         queue = cls(folder, numbers)
+        given = {n: list(found) for n, found in (needs or {}).items() if found}
+        queue.needs = dict(given)
         data = read_state(queue.path)
         if data is not None:
             if alive(data.get("pid")):
                 raise Refused(msg("queue_busy", pid=data.get("pid"), path=queue.path))
             old = [each["number"] for each in data["issues"]]
             if old == queue.numbers:
+                kept = state_needs(data)
+                for number, found in given.items():
+                    if kept.get(number, []) != found:
+                        raise Refused(msg("needs_other", path=queue.path, number=number,
+                                          needs=needs_text(kept.get(number, []))))
+                check_needs({**kept, **given})
+                queue.needs = kept
                 for each in data["issues"]:
                     queue.states[each["number"]] = {"state": each["state"], "reason": each.get("reason")}
                 label = data.get("label")
                 queue.label = label if isinstance(label, str) and label else None
             elif not all(each["state"] in ENDED_STATES for each in data["issues"]):
                 raise Refused(msg("queue_other", path=queue.path, numbers=" ".join(str(n) for n in old)))
+        check_needs(queue.needs)
         if queue.stop.exists():
             queue.stop.unlink()
             print(msg("queue_old_stop", path=queue.stop), flush=True)
@@ -2982,7 +3182,8 @@ class Queue:
     def write(self) -> None:
         with self.lock:
             data = {"numbers": self.numbers,
-                    "issues": [{"number": n, **self.states[n]} for n in self.numbers],
+                    "issues": [{"number": n, **self.states[n], **({"needs": self.needs[n]} if self.needs.get(n) else {})}
+                               for n in self.numbers],
                     "pid": self.pid, "label": self.label}
             if self.copy is not None:
                 data.update({"copy": self.copy, "copy_seconds": self.copy_seconds})
@@ -2993,7 +3194,10 @@ class Queue:
     def summary(self) -> None:
         for number in self.numbers:
             state, reason = self.states[number]["state"], self.states[number]["reason"]
-            if state == IS_MERGED:
+            waits = self.waits_for(number)
+            if waits:
+                print(msg("queue_line_needs", number=number, needs=numbers_text(waits)))
+            elif state == IS_MERGED:
                 print(msg("queue_line_merged", number=number))
             elif state == WAITS:
                 print(msg("queue_line_waits", number=number, reason=reason))
@@ -3203,6 +3407,7 @@ def work_list(queue: Queue, place: Place) -> int:
     """Each issue in order, each step in order, one at a time; an added issue in its place at the end of the list. At
     the end, the adds once more, and the list ends when none came. Returns the exit code of the list."""
     while True:
+        queue.ask_due()
         number = queue.open_issue()
         if number is None:
             if queue.close():
@@ -3235,7 +3440,8 @@ class Lines:
 
 def next_issue(queue: Queue, lines: Lines) -> int | None:
     """The first issue in the order of the list that is not finished and that no line holds, now held by a line at
-    work; or None."""
+    work; or None. The questions on the needs outside the list come first, without the lock of the list."""
+    queue.ask_due()
     with queue.lock:
         number = queue.open_issue(lines.held)
         if number is not None:
@@ -3275,9 +3481,13 @@ def work_line(queue: Queue, place: Place, lines: Lines) -> None:
 
 def needs_line(queue: Queue, lines: Lines, threads: list[threading.Thread], number: int) -> bool:
     """Whether the list makes a further line: fewer lines than the number of its start, each living line at work, an
-    issue that no line holds, and no stop."""
+    issue that no line holds and that can start, and no stop."""
     if len(threads) >= number or lines.done() or queue.stop.exists():
         return False
+    with queue.lock:
+        if lines.working < sum(1 for thread in threads if thread.is_alive()):
+            return False
+    queue.ask_due()
     with queue.lock:
         living = sum(1 for thread in threads if thread.is_alive())
         return lines.working >= living and queue.open_issue(lines.held) is not None
@@ -3335,12 +3545,19 @@ def take_adds(queue: Queue, done: threading.Event) -> None:
             shown(msg("queue_step", text=f"the adds could not be taken now: {e}"))
 
 
-def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None, count: int | None = None) -> int:
+def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None, count: int | None = None,
+             needs: dict[int, list[int]] | None = None) -> int:
     """The list of issues: its state in `queue.json`, each issue through its steps, and the summary. With the flag of
-    the lines, the issues go on the number of lines of `count`, of `lines.count`, or 3, and the program takes the adds
-    of `--add`. Returns the exit code; a refusal of the list raises Refused."""
+    the lines, the issues go on the number of lines of `count`, of `lines.count`, or 3, the program takes the adds of
+    `--add`, and an issue with `needs` starts only when they are closed. Returns the exit code; a refusal of the list
+    raises Refused."""
     if not contract.is_file():
         raise Refused(msg("queue_no_contract", path=contract))
+    needs = {n: list(found) for n, found in (needs or {}).items() if found}
+    if needs and not lines_on(contract):
+        raise Refused(msg("needs_off", option="--queue", path=contract, field=FIELD_LINES_ON,
+                          forms=" ".join(form_text(n, needs[n]) for n in numbers if n in needs)))
+    check_needs(needs)
     isolation = isolation_of(contract)
     try:
         ccont.check_built(contract.resolve().parent, isolation)
@@ -3355,9 +3572,10 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
     with folder_lock(folder) if on else contextlib.nullcontext():
         if on:
             fold_stale(folder)
-        queue = Queue.open(folder, numbers)
+        queue = Queue.open(folder, numbers, needs)
         queue.adds = on
         queue.tool = stop_tool(isolation)
+        queue.root = root
         queue.pid = os.getpid()
         queue.write()
     previous = None
@@ -3370,7 +3588,12 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
     try:
         if taker is not None:
             taker.start()
-        if on and number == 1:
+        # With needs, the copies are for the issues that can start: a list with no such issue makes no copy and goes to
+        # its end. A list with no needs makes its copies as before.
+        queue.ask_due()
+        if on and queue.needs and queue.open_issue() is None and queue.close():
+            code = list_code(queue)
+        elif on and number == 1:
             # The flag of the lines with one line: one copy for the whole list, each step of each issue in it, and its
             # removal at the end of the list, also at a stop, a refused start, a step that cannot run, a Ctrl-C, or a
             # SIGTERM.
@@ -3385,7 +3608,7 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
             # common list; the copies go as the one copy of one line goes. An added issue that finds no free line gets
             # a further line, up to the number of lines of the start.
             remove_stale(folder)
-            open_issues = [n for n in queue.numbers if queue.states[n]["state"] not in ENDED_STATES]
+            open_issues = queue.startable()
             lines = Lines()
             queue.copies = []
 
@@ -3424,15 +3647,20 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
     return code
 
 
-def add_list(contract: Path, numbers: list[int]) -> int:
-    """The add of `--add`: these numbers at the end of the open list of the folder of the person, `not started`. With
-    a living program of the list, one add file, and a wait until the program took it; with none, a write of
-    `queue.json`, and the command of the continue. Exit code 0: each number is in `queue.json`; a refusal raises
-    Refused, and no number is."""
+def add_list(contract: Path, numbers: list[int], needs: dict[int, list[int]] | None = None) -> int:
+    """The add of `--add`: these numbers at the end of the open list of the folder of the person, `not started`, each
+    with the needs of its form. With a living program of the list, one add file, and a wait until the program took it;
+    with none, a write of `queue.json`, and the command of the continue. Exit code 0: each number is in `queue.json`;
+    a refusal raises Refused, and no number is."""
     if not contract.is_file():
         raise Refused(msg("queue_no_contract", path=contract))
+    needs = {n: list(found) for n, found in (needs or {}).items() if found}
     if not lines_on(contract):
+        if needs:
+            raise Refused(msg("needs_off", option="--add", path=contract, field=FIELD_LINES_ON,
+                              forms=" ".join(form_text(n, needs[n]) for n in numbers if n in needs)))
         raise Refused(msg("add_off", path=contract, field=FIELD_LINES_ON))
+    check_needs(needs)
     folder = contract.resolve().parent
     path = folder / QUEUE_FILE
     if not path.exists():
@@ -3446,14 +3674,19 @@ def add_list(contract: Path, numbers: list[int]) -> int:
         found = [n for n in numbers if n in held]
         if found:
             raise Refused(msg("add_held", path=path, numbers=numbers_text(found)))
+        if needs:
+            # A circle reads the needs of the list, of each add that waits, and of this add together.
+            waiting = {n: found for add in add_files(folder) for n, found in add_needs(add).items()}
+            check_needs({**state_needs(data), **waiting, **needs})
         pid = data.get("pid")
         if not alive(pid):
-            fold_adds(folder, data, numbers)
+            fold_adds(folder, data, numbers, needs)
             return written(contract, path, numbers)
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)
         add = folder / ADDS_DIR / ADD_NAME.format(stamp=stamp, pid=os.getpid())
         add.parent.mkdir(exist_ok=True)
-        write_atomic(add, json.dumps({"numbers": numbers}) + "\n")
+        written_needs = {"needs": {str(n): found for n, found in needs.items()}} if needs else {}
+        write_atomic(add, json.dumps({"numbers": numbers, **written_needs}) + "\n")
 
     def holds() -> bool:
         try:
@@ -3483,17 +3716,18 @@ def add_list(contract: Path, numbers: list[int]) -> int:
         return written(contract, path, numbers)
 
 
-def continue_command(contract: Path, numbers: list[int]) -> str:
-    """The command that continues the list: the clone is the word `<CLONE>`, since the list does not record it."""
+def continue_command(contract: Path, issues: list[dict]) -> str:
+    """The command that continues the list, each number in its form with its needs: the clone is the word `<CLONE>`,
+    since the list does not record it."""
     return (f"charter-local --contract {contract.resolve()} --root {CLONE_WORD} --queue "
-            + " ".join(str(n) for n in numbers))
+            + " ".join(form_text(each["number"], each.get("needs")) for each in issues))
 
 
 def written(contract: Path, path: Path, numbers: list[int]) -> int:
     """The lines of an add that wrote `queue.json` itself: the numbers, then the command of the continue."""
     data = read_state(path) or {"issues": []}
     print(msg("add_written", numbers=numbers_text(numbers), path=path))
-    print(f"  {continue_command(contract, [each['number'] for each in data['issues']])}", flush=True)
+    print(f"  {continue_command(contract, data['issues'])}", flush=True)
     return cc.PASS
 
 
@@ -3538,10 +3772,15 @@ def main(argv: list[str] | None = None) -> int:
                              "removes the copy at its end; the clone gets no change")
     parser.add_argument("--issue", type=int, help="the number of a ready issue of the repo; required but with --queue "
                                                   "and --stop")
-    parser.add_argument("--queue", type=int, nargs="+", metavar="N",
+    parser.add_argument("--queue", type=need_form, nargs="+", metavar="N",
                         help="a list of ready issues, run one at a time in this order through the run, the answers, and "
                              "the verdict; the state is queue.json of the folder of the person; with the flag lines.on "
-                             "of the contract, on a number of lines at the same time, see --lines")
+                             "of the contract, on a number of lines at the same time, see --lines; with the flag, a "
+                             "number in the form N:D1,D2 says that issue N needs the issues D1 and D2: a free line "
+                             "starts it only when each is closed, merged in the list or, outside the list, closed on "
+                             "the code host (gh issue view, asked again each few seconds), and the summary says "
+                             "#N: waits for #D for an issue that never could start; without the flag the form is "
+                             "refused")
     parser.add_argument("--lines", type=lines_option, metavar="N",
                         help="with --queue and the flag lines.on of the contract: the number of lines of this start, a "
                              "whole number of 1 or more; it wins over lines.count of the contract; without both: 3. "
@@ -3552,12 +3791,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stop", action="store_true",
                         help="stop the list of the folder of the person: write queue.stop and kill the containers of "
                              "the list")
-    parser.add_argument("--add", type=int, nargs="+", metavar="N",
+    parser.add_argument("--add", type=need_form, nargs="+", metavar="N",
                         help="with the flag lines.on of the contract: add issues at the end of the list of the folder "
                              "of the person that is not finished, as not started; a free line of a living program of "
                              "the list takes them in their order within some seconds; with no living program, the "
                              "command writes them into queue.json and prints the command that continues the list; "
-                             "it goes with --contract only")
+                             "a number in the form N:D1,D2 adds issue N with its needs, as --queue; it goes with "
+                             "--contract only")
     parser.add_argument("--review", action="store_true",
                         help="review the open change request of the branch run/<N> in the isolation of the contract; "
                              "the report goes into reviews/ of the folder of the person; before the review, the test "
@@ -3586,6 +3826,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="with --review or --answer: the folder of the skill change-review; default: the one "
                              "beside the plugin")
     args = parser.parse_args(argv)
+    # The forms of `--queue` and of `--add`: the numbers, and the needs of each form `N:D1,D2`.
+    needs: dict[int, list[int]] = {}
+    for option in ("queue", "add"):
+        forms = getattr(args, option)
+        if forms is not None:
+            needs.update({number: list(found) for number, found in forms if found})
+            setattr(args, option, [number for number, _ in forms])
     steps_given = [name for name in ("review", "answer", "verdict") if getattr(args, name)]
     if args.add is not None:
         given = [f"--{name}" for name in ("issue", "queue", "stop", "lines", "root", "skill", "review", "answer",
@@ -3639,11 +3886,11 @@ def main(argv: list[str] | None = None) -> int:
         previous = signal.signal(signal.SIGTERM, ccont.interrupted)
     try:
         if args.add is not None:
-            return add_list(args.contract, args.add)
+            return add_list(args.contract, args.add, needs)
         if args.stop:
             return stop_list(args.contract)
         if args.queue is not None:
-            return run_list(args.contract, args.root, args.queue, args.skill, args.lines)
+            return run_list(args.contract, args.root, args.queue, args.skill, args.lines, needs)
         if args.verdict:
             return verdict(args.contract, args.root, args.issue)
         if args.answer:

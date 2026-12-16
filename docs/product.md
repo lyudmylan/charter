@@ -146,7 +146,9 @@ from one common list: three lines without a value, or the number of the contract
 line works in a copy of its own and takes the next issue of the list when it is free; the output of each step goes into
 a file of its own, the screen shows one line for each event, and the stop ends the agent of each line. With the flag
 on, a session adds issues to a list while it runs, with one command: a free line takes them in their order within
-some seconds, and after a stop the command prints the command that continues the list with them.
+some seconds, and after a stop the command prints the command that continues the list with them. With the flag on,
+a session names the issues that an issue of a list needs: a free line starts that issue only when each of them is
+closed, merged in the list or closed on the code host, and the summary says which issue still waits for which.
 
 ## Who does the work
 
