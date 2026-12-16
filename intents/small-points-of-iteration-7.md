@@ -51,7 +51,14 @@ Checks 1 to 5 are automatic. Check 5 is commands. This intent has no manual chec
    work item 255, 0.5.2 for 272, 0.5.3 for 273, 0.5.4 for 280, 0.5.5 for 281, 0.5.6 for 282, 0.5.7 for 283, and
    0.5.8 for 284; for an older test, the version of the commit that added the test. Each still fails when the two
    manifests name different versions or a version before its fixed version, and when the document lacks its note.
-   test: each changed test, by its own name; the plan lists them.
+   test: `tests/test_setup_of_a_sandbox_run.py::Texts.test_the_documents_and_the_version`
+   test: `tests/test_readme_names_the_factory.py::Texts.test_the_version_and_the_documents`
+   test: `tests/test_output_and_model_of_a_local_run.py::Texts.test_the_documents_and_the_version`
+   test: `tests/test_local_answer_by_a_person.py::Texts.test_the_documents_and_the_version`
+   test: `tests/test_local_main_branch.py::Texts.test_the_documents_and_the_version`
+   test: `tests/test_numbers_of_the_checks_of_a_local_run.py::Texts.test_the_version_and_the_documents`
+   test: `tests/test_second_try_of_the_local_reviewer.py::Texts.test_the_version_and_the_documents`
+   test: `tests/test_reviewer_of_a_local_run_reads_the_change_request.py::Texts.test_the_version_and_the_documents`
 3. `docs/contract.md` names one version for one behaviour: the numbers of the checks only with 0.5.6, the test of
    the main branch only with 0.5.5, the second try of the reviewer only with 0.5.7, the file `change-request.md`
    only with 0.5.8, and the part on the recipe names no version after 0.5.0. `docs/decisions.md` holds the row on
@@ -71,3 +78,7 @@ Checks 1 to 5 are automatic. Check 5 is commands. This intent has no manual chec
    command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`
    command: `python3 charter/scripts/charter_check.py all charter.toml`
    command: `python3 tests/product.py`
+
+## Manual checks
+
+None.
