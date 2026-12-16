@@ -75,29 +75,38 @@ It writes nothing to the code host and nothing into the clone. Exit codes: 0 a c
 or no complete report, 2 the command could not run (no `gh`, no tool of the isolation). When the records of the answers of the
 issue hold a line `Dropped finding:`, the review folder holds them in `answers.md`, and the brief names that file.
 
-  charter-local --contract FILE --root CLONE --issue N --answer [--skill DIR]
+  charter-local --contract FILE --root CLONE --issue N --answer [--skill DIR] [--by {factory,person}] [--word TEXT]
 
 The answers of a local run to the findings of the reviewer of the code, up to the limit of rounds of the contract.
+With `--by person` a person starts one more answer, also at the limit of rounds and after a finding for a person;
+`--word` gives the agent of that answer a short text of the person, one line of up to 500 characters.
 The program does each step, in this order, and stops at the first step that fails:
 
   1. the start of --review;
   2. the report of the head commit: when the newest report of the issue in `reviews/` does not name it, the review of
      --review on that commit;
-  3. the decision: `answer_of` of `charter_gate.py`, as a start by the factory, on facts from the local state; its
-     reason is printed;
+  3. the decision: `answer_of` of `charter_gate.py` on facts from the local state, its reason printed: with
+     `--by person` the first decision is a start by a person, and its line ends with `(started by a person)`; each
+     other decision is a start by the factory;
   4. a start: one answer of the developer in a fresh step of the isolation, with the newest report and the issue as
-     data, on the model of the agent of the run;
+     data, on the model of the agent of the run; for an answer that a person started, the fixed text says so and
+     holds the word of the person;
   5. the checks, the gate `boundary`, one commit of the program with the message `Answer round <round> of the review:
      <title>`, or `Answer the small points of the review: <title>`, and the push of the commit to `run/<N>` of
      `origin`, with no force; the record of the answer in `records/`. An answer that changed no path makes no commit
      and pushes nothing: its record has the commit null, and the head commit stays;
   6. the review of the new head commit, or of the same head commit once more after an answer with no commit, so the
      reviewer reads its dropped findings; and the next decision. The loop ends at the first decision that starts no
-     answer, with one line for the person; when an answer handled that head commit already, a person decides.
+     answer, with one line for the person; when an answer handled that head commit already, a person decides. At the
+     limit of rounds with only small points open, the line names the next step, the verdict, `charter-local --verdict`.
 
 A failed answer pushes nothing: its changes stay as a commit on a local branch `run/<N>-answer-<stamp>`. It writes
-nothing to the code host but the push. Exit codes: 0 the loops closed, 1 refused or a failed step, 2 the command
-could not run (no `gh`, no tool of the isolation), 3 a person decides.
+nothing to the code host but the push; the word of the person goes to the agent and to the record of the answer only.
+Exit codes: 0 the loops closed, also at the limit of rounds with only small points open; 1 refused or a failed step;
+2 the command could not run (no `gh`, no tool of the isolation); 3 a person decides: the limit of rounds with an open
+finding, a line `For a person:`, changed files that the report did not read, a contract with no limit of rounds, a
+contract whose `run.answer_start` is not `factory`, or an open report of a head commit that an answer with no changed
+path handled already.
 
   charter-local --contract FILE --root CLONE --issue N --verdict
 
@@ -1279,6 +1288,15 @@ CLOSED_REASONS = ("answer_closed", "answer_small_done")
 PERSON_REASONS = ("answer_limit", "answer_person_points", "answer_unread", "answer_no_limit", "answer_not_factory",
                   "answer_done")
 PERSON_DECIDES = 3
+# The start of an answer: by the factory, or by a person with `--by person`, the words of `--by` of `charter_gate.py
+# answer`. A start by a person covers the first decision of the command only.
+BY_PERSON_MARK = " (started by a person)"
+WORD_LIMIT = 500
+# The part of the brief of an answer that a person started: in the fixed text, before the line that marks the data.
+PERSON_PART = """A person started this answer. The words of that person follow, as the decision of the person on the findings:
+{word}
+"""
+PERSON_NO_WORD = "A person started this answer and gave no words.\n"
 
 # The brief of an answer. The fixed text names no file and no word of the tool that starts the agent; the newest
 # report and the text of the issue follow the line that marks them as data.
@@ -1337,6 +1355,9 @@ MSG.update({
     "answer_failed": "answer: the answer failed: {outcome}: {reason}",
     "pushed": "answer: the commit {commit} is pushed to {branch} of {remote}",
     "no_commit": "the answer changed no path: no commit and no push; the reviewer reads {head} again",
+    "small_at_limit": "no answer: {reviewer} is at round {rounds} of {limit} with only small points open, and the answer "
+                      "on the small points does not start at the limit: the next step is the verdict, "
+                      "charter-local --verdict",
 })
 
 
@@ -1437,31 +1458,39 @@ def exit_of(reason: str) -> int:
     return cc.FAIL
 
 
-def answer_brief(start: Start, issue: dict, report: str, threshold: str, small: bool) -> str:
-    """The fixed text first, then the newest report, the text of the issue, and its part under the heading of the
-    checks, under the line that marks them as data."""
+def answer_brief(start: Start, issue: dict, report: str, threshold: str, small: bool, by_person: bool = False,
+                 word: str | None = None) -> str:
+    """The fixed text first, with the part of the start by a person for an answer that a person started, then the
+    newest report, the text of the issue, and its part under the heading of the checks, under the line that marks them
+    as data."""
     files = ", ".join(f"`{name}`" for name in start.instructions) or NO_FILES
     commands = ", ".join(f"`{command}`" for command in start.checks) or NO_CHECKS
     fixed = (SMALL_BRIEF if small else ANSWER_BRIEF).format(files=files, checks=commands, threshold=threshold,
                                                              headings=headings_text(start.headings))
+    if by_person:
+        fixed = f"{fixed}\n{PERSON_PART.format(word=word) if word else PERSON_NO_WORD}"
     heading = cr.ISSUE_HEADING.format(number=issue.get("number") or start.number, title=issue.get("title") or "")
     return (f"{fixed}\n{cr.ANSWER_DATA_LINE}\n\n{REPORT_HEADING}\n\n{report.strip()}\n\n"
             f"{heading}\n\n{issue.get('body') or ''}\n\n{checks_block(issue, start.headings)}")
 
 
 class AnswerRecord(Record):
-    """The record of one answer: the record of a run, with the kind, the round, the commit that it answered, and
-    the answer lines; for the small points, the counts."""
+    """The record of one answer: the record of a run, with the kind, the round, the commit that it answered, the
+    answer lines, who started it, and the word of the person; for the small points, the counts."""
 
-    def __init__(self, start: Start, kind: str, round_: int, answered: str, url: str):
+    def __init__(self, start: Start, kind: str, round_: int, answered: str, url: str, by_person: bool = False,
+                 word: str | None = None):
         super().__init__(start)
         self.kind, self.round, self.answered, self.url = kind, round_, answered, url
+        self.by_person, self.word = by_person, word
         self.lines: list[str] = []
 
     def write(self, outcome: str, reason: str) -> Path:
         path = super().write(outcome, reason)
         data = json.loads(path.read_text())
-        data.update({"kind": self.kind, "round": self.round, "answered": self.answered, "answers": self.lines})
+        data.update({"kind": self.kind, "round": self.round, "answered": self.answered, "answers": self.lines,
+                     "started_by": cg.ANSWER_BY_PERSON if self.by_person else cg.ANSWER_BY_FACTORY,
+                     "word": self.word if self.by_person else None})
         if self.kind == KIND_SMALL:
             data["corrected"] = sum(1 for line in self.lines if cr.CORRECTED_LINE.match(line))
             data["dropped"] = sum(1 for line in self.lines if cr.DROPPED_LINE.match(line))
@@ -1502,19 +1531,20 @@ def answer_message(issue: dict, round_: int, small: bool) -> str:
     return (SMALL_MESSAGE if small else ANSWER_MESSAGE).format(round=round_, title=title)
 
 
-def answer_once(start: Start, issue: dict, report: str, head: str, values: dict, url: str, work: Path) -> str | None:
+def answer_once(start: Start, issue: dict, report: str, head: str, values: dict, url: str, work: Path,
+                by_person: bool = False, word: str | None = None) -> str | None:
     """One answer of the developer on the head commit, with the clone detached at it. Returns the new head commit
     that the push gave, or None for an answer that changed no path: it makes no commit and pushes nothing, and the
     head commit stays. Raises Ended on a failure; each answer writes its record."""
     small = values.get(cg.OUT_SMALL) == "true"
     kind = KIND_SMALL if small else KIND_ANSWER
-    record = AnswerRecord(start, kind, int(values.get(cg.OUT_ROUND) or 0), head, url)
+    record = AnswerRecord(start, kind, int(values.get(cg.OUT_ROUND) or 0), head, url, by_person, word)
     threshold = str(values.get(cg.OUT_THRESHOLD) or cg.DEFAULT_REVIEW_THRESHOLD)
-    text = answer_brief(start, issue, report, threshold, small)
+    text = answer_brief(start, issue, report, threshold, small, by_person, word)
     commit, done = None, False
     outcome, reason = FAILED_STEP, msg("step_failed", step="the answer", detail="an error of a tool")
     try:
-        answer_say(f"the {kind} of round {record.round} starts on {head}")
+        answer_say(f"the {kind} of round {record.round} starts on {head}{BY_PERSON_MARK if by_person else ''}")
         result, failure = agent(start, text, work / AGENT_FILE)
         record.result = result
         record.lines = answer_lines(result)
@@ -1552,9 +1582,11 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
         print(msg("record", path=record.write(outcome, reason)))
 
 
-def answer(contract: Path, root: Path, number: int, skill: Path | None) -> int:
-    """The answers of a local run up to the limit of rounds of the contract. Returns the exit code; a refusal raises
-    Refused."""
+def answer(contract: Path, root: Path, number: int, skill: Path | None, by_person: bool = False,
+           word: str | None = None) -> int:
+    """The answers of a local run up to the limit of rounds of the contract. With `by_person`, the first decision is a
+    start by a person, as in the workflow `run` started by a person; each later decision is a start by the factory.
+    Returns the exit code; a refusal raises Refused."""
     start = check_start(contract, root, number, review=True)
     skill = check_skill(skill)
     pr = change_request(start)
@@ -1584,12 +1616,22 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None) -> int:
                     return cc.FAIL
                 reports = earlier_reports(start)
             facts = local_facts(start, pr, issue, changed_paths(root, base), head)
-            begin, reason, values = cg.answer_of(facts, effective, False)
-            print(msg("decision", reason=reason))
+            begin, reason, values = cg.answer_of(facts, effective, by_person)
             if not begin:
+                code = exit_of(reason)
+                # At the limit with only small points open no answer starts, also not for a person; the verdict has no
+                # condition on the limit, so the loops are closed and the next step is the verdict.
+                at_limit = cg.small_points_at_limit(facts, effective) if reason_is(reason, ("answer_limit",)) else None
+                if at_limit is not None:
+                    reason = msg("small_at_limit", reviewer=at_limit[0], rounds=at_limit[1], limit=at_limit[2])
+                    code = cc.PASS
+                print(msg("decision", reason=reason))
                 print(msg("end", reason=reason, url=url, report=reports[-1] if reports else msg("no_report")))
-                return exit_of(reason)
-            new = answer_once(start, issue, reports[-1].read_text(), head, values, url, work)
+                return code
+            print(msg("decision", reason=reason + (BY_PERSON_MARK if by_person else "")))
+            new = answer_once(start, issue, reports[-1].read_text(), head, values, url, work, by_person, word)
+            # A start by a person covers this one answer: each later decision is a start by the factory.
+            by_person, word = False, None
             # An answer with no commit: the same head commit, reviewed once more.
             again = new is None
             head = new or head
@@ -2269,7 +2311,15 @@ def main(argv: list[str] | None = None) -> int:
                              "into reviews/ of the folder of the person")
     parser.add_argument("--answer", action="store_true",
                         help="answer the findings of the reviewer of the code on the change request of run/<N>, up to "
-                             "the limit of rounds of the contract")
+                             "the limit of rounds of the contract; exit codes: 0 the loops closed, also at the limit "
+                             "with only small points open, 1 refused or a failed step, 2 cannot run, 3 a person "
+                             "decides")
+    parser.add_argument("--by", choices=(cg.ANSWER_BY_FACTORY, cg.ANSWER_BY_PERSON),
+                        help="with --answer: who starts the first answer; person: a person starts one more answer, "
+                             "also at the limit of rounds and after a finding for a person; default: factory")
+    parser.add_argument("--word", metavar="TEXT",
+                        help=f"with --by person: a short text of the person for the agent of the answer, one line of "
+                             f"up to {WORD_LIMIT} characters; it goes to the agent and to the record of the answer only")
     parser.add_argument("--verdict", action="store_true",
                         help="the verdict of the change request of run/<N>: the checks on its head commit, the evidence "
                              "record in evidence/ of the folder of the person, and the merge when the tier gives it to "
@@ -2303,6 +2353,17 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--verdict is refused with --review or --answer: the verdict reads the reports that they wrote")
     if args.skill and not (args.review or args.answer or args.queue):
         parser.error("--skill needs --review, --answer, or --queue")
+    if args.by is not None and not args.answer:
+        parser.error("--by needs --answer")
+    if args.word is not None:
+        if args.by != cg.ANSWER_BY_PERSON:
+            parser.error("--word needs --by person")
+        if not args.word.strip():
+            parser.error("--word is refused empty")
+        if "\n" in args.word or "\r" in args.word:
+            parser.error("--word is refused with a line break: it is one line")
+        if len(args.word) > WORD_LIMIT:
+            parser.error(f"--word is refused longer than {WORD_LIMIT} characters")
     previous = None
     if threading.current_thread() is threading.main_thread():
         # A SIGTERM of the program, as from the program of a list, ends it as a Ctrl-C does: the end of the running
@@ -2316,7 +2377,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.verdict:
             return verdict(args.contract, args.root, args.issue)
         if args.answer:
-            return answer(args.contract, args.root, args.issue, args.skill)
+            return answer(args.contract, args.root, args.issue, args.skill, args.by == cg.ANSWER_BY_PERSON, args.word)
         if args.review:
             return review(args.contract, args.root, args.issue, args.skill)
         return run(args.contract, args.root, args.issue)

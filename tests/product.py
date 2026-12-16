@@ -1161,7 +1161,9 @@ def answers_of_a_local_run(work: Path) -> bool:
     `charter-local --answer --issue` pushes the commits of the answers, each with a message of its own and not the
     message of the first commit, to the origin up to the limit of rounds of the
     contract of the person, 3, writes a report in `reviews/` for each head commit and a record for each answer, prints
-    the line for the person, exits with code 3, and leaves the clone with no change."""
+    the line for the person, exits with code 3, and leaves the clone with no change. Then `--answer --by person --word`
+    starts one more answer at the limit, pushes one more commit, and ends with code 3 at round 4 of 3; with the reviewer
+    at `low` at the limit, `--answer` names the verdict as the next step and ends with code 0."""
     clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
     shutil.rmtree(folder / "reviews", ignore_errors=True)
     head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True, text=True).stdout.strip()
@@ -1206,6 +1208,33 @@ def answers_of_a_local_run(work: Path) -> bool:
                or (c[:2] == ["gh", "api"] and c[2:3] != ["user"])]
     shown = subprocess.CompletedProcess([], 0 if not written else 1, json.dumps(written), "")
     if not step("the answers of a local run, no write to the code host but the push", shown, 0):
+        return False
+    # A person starts one more answer at the limit, with a short text for the agent (work-item-280).
+    before = pushed[0] if pushed else head
+    answer = [str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone), "--issue", "7",
+              "--answer"]
+    run = subprocess.run([*answer, "--by", "person", "--word", "Correct the finding of the test, not the code"],
+                         cwd=work, capture_output=True, text=True, check=False, env={**env, "FAKE_HEAD": before})
+    after = subprocess.run(["git", "-C", str(origin), "rev-list", f"{before}..run/7"], capture_output=True,
+                           text=True).stdout.split()
+    records = sorted((folder / "records").glob("*-issue-7-answer.json"))
+    newest = records[-1].read_text() if records else ""
+    shown = subprocess.CompletedProcess([], run.returncode if len(after) == 1 and len(records) == 3 else 1,
+                                        run.stdout + newest, run.stderr)
+    if not step("the answers of a local run, a person starts one more answer", shown, 3,
+                "at the limit, by the start of a person", "(started by a person)",
+                "for the person: no answer: the reviewer of the code is at round 4 of 3: a person decides",
+                '"started_by": "person"', '"word": "Correct the finding of the test, not the code"',
+                absent=("refused", "not written")):
+        return False
+    # The small points at the limit: the newest report of the head set aside, the reviewer reads it again at `low`.
+    reports = sorted((folder / "reviews").glob("*-issue-7-*.md"))
+    reports[-1].unlink()
+    run = subprocess.run(answer, cwd=work, capture_output=True, text=True, check=False,
+                         env={**env, "FAKE_HEAD": after[0] if after else before, "FAKE_SEVERITY": "low"})
+    if not step("the answers of a local run, the small points at the limit", run, 0,
+                "with only small points open, and the answer on the small points does not start at the limit: the "
+                "next step is the verdict, charter-local --verdict", absent=("a person decides", "refused")):
         return False
     status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
                             text=True)
