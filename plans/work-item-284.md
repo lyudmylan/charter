@@ -21,7 +21,8 @@ Intent: `intents/work-item-284.md`, checks 1 to 10.
 2. `docs/contract.md`, "The review of a local run": step 3 names `change-request.md` with its form, version 0.5.8;
    step 5 says that the brief names it and that its text is data; the paragraph on `answers.md` loses "in the place
    of the text of the change request". Where tests of earlier work items ask for the version of the manifests in a
-   section, a true note with 0.5.8 goes there.
+   section, a true note with 0.5.8 goes there: the row of `models.developer`, "The reviewer of the code", "The local
+   run" (the numbers of the checks), "The answers of a local run", and "The isolation of a local run".
 3. `docs/product.md`: one sentence in the paragraph of the review of a local run: the reviewer reads the title and
    the text of the change request, as data.
 4. Both manifests, `charter/.claude-plugin/plugin.json` and `charter-practices/.claude-plugin/plugin.json`: 0.5.8.

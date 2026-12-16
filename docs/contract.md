@@ -1938,8 +1938,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
    the brief of a correction of private material, the file `checks.md` of the review, and the brief of an answer hold
    the same block, so each reads the same numbers. The numbers of the checks (version 0.5.7) are also the ones of the
    second try of the reviewer of the code, which reads the same `checks.md`; see "The review of a local run". The
-numbers of the checks (version 0.5.8) stay as they are next to the file `change-request.md` of the review folder. The
-   split never refuses an issue: the ready check asks for the three headings only. The text of the issue serves as the intent; the brief names no file of
+   split never refuses an issue: the ready check asks for the three headings only. The numbers of the checks (version
+   0.5.8) stay as they are next to the file `change-request.md` of the review folder. The text of the issue serves as the intent; the brief names no file of
    Charter, holds no word `Charter`, and asks for no intent file and no plan file.
 4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
    `run/<N>` from it, and one fresh step in the isolation of the contract. With the kind `container`: one fresh
@@ -2023,7 +2023,6 @@ a review does not. The record of an answer also holds `started_by` and `word`, w
 person (version 0.5.4); see "The answers of a local run". The record of a turn on the main branch, of the kind
 `main branch`, holds `model` too (version 0.5.5); see "The review of a local run". The record of a review holds
 `tries` and `first_try`, the tries of the reviewer of the code (version 0.5.7); see "The review of a local run".
-The record of a review keeps its fields when the review folder holds `change-request.md` (version 0.5.8).
 Nothing of the record goes into the clone or the change request.
 
 ### The review of a local run
@@ -2100,7 +2099,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
    `# Change request #<number>: <title>`, an empty line, and the text as `gh pr view` gives it in its field `body`, with
    no change; a change request with an empty text gives the heading line only. The program reads the fields `title`
    and `body` with the same `gh pr view` of step 2, so no other command of `gh`; each review of the command writes
-   the file, also the reviews of steps 2 and 6 of `--answer`;
+   the file, also the reviews of steps 2 and 6 of `--answer`; `--answer` reads the change request once, at its
+   start, so each of its reviews gets the text of that read, and a change of the text during the answers reaches the
+   next start;
    a copy of `SKILL.md` and `judgments.md` of the skill; the earlier reports of the same issue from
    `reviews/`, newest last, in `earlier-reports.md`; and, when the newest one names a commit that the clone holds,
    the diff from that commit to the head commit in `since.diff`.
