@@ -286,6 +286,38 @@ class Living(Temp):
         self.assertEqual(self.calls(), all_steps(10, 30))
         self.assertEqual(self.states(), {10: "merged", 30: "merged"})
 
+    def test_an_add_file_with_a_held_number_is_ignored(self):
+        """work-item-294, check 11."""
+        self.set_plan({"10:run": {"hold": True}})
+        seen: dict = {}
+
+        def watch():
+            if not self.wait_for(lambda: self.mark("started-10-run").exists()):
+                return
+            # The add command refuses a held number, so the test writes the add file itself, atomic.
+            adds = self.folder / cl.ADDS_DIR
+            adds.mkdir(exist_ok=True)
+            part = adds / "20261216T000000000000Z-1.part"
+            part.write_text(json.dumps({"numbers": [10, 11, 20, 11]}))
+            part.rename(adds / "20261216T000000000000Z-1.json")
+            seen["taken"] = self.wait_for(lambda: not list(adds.glob("*.json")))
+            seen["state"] = self.data()
+            self.mark("release-10").write_text("")
+
+        watcher = self.in_thread(watch)
+        code, out = self.queue(10, 11, more=("--lines", "1"))
+        watcher.join()
+        self.assertEqual(code, 0, out)
+        self.assertTrue(seen.get("taken"), out)
+        self.assertEqual(seen["state"]["numbers"], [10, 11, 20])
+        self.assertEqual(self.data()["numbers"], [10, 11, 20])
+        self.assertEqual([each["number"] for each in self.data()["issues"]], [10, 11, 20])
+        self.assertIn("queue: #20: added to the list", out)
+        calls = self.calls()
+        self.assertEqual(len(calls), len(set(calls)), "no step of an issue runs twice")
+        self.assertEqual(calls, all_steps(10, 11, 20))
+        self.assertEqual(self.states(), {10: "merged", 11: "merged", 20: "merged"})
+
 
 class Stopped(Temp):
     def test_an_add_with_no_program_prints_the_continue(self):
@@ -325,6 +357,34 @@ class Stopped(Temp):
         self.assertEqual(self.states(), {10: "merged", 11: "merged", 20: "merged"})
         self.assertEqual(self.summary_of(out, [10, 11, 20]),
                          ["#10: merged", "#11: merged", "#20: merged", f"queue: {self.state}"])
+
+
+    def test_a_refused_start_starts_no_step_of_an_added_issue(self):
+        """work-item-294, check 10."""
+        refused = {"lines": ["refused: the work tree of the clone has changes"], "code": 1}
+        cannot = {"lines": ["cannot run: the tool is not on the path: docker"], "code": 2}
+        for name, case, expected, state in (("refused", refused, 1, "not started"), ("cannot run", cannot, 2, "at run")):
+            with self.subTest(case=name):
+                self.reset()
+                self.set_plan({"10:run": {"hold": True}, "11:run": case})
+                seen: dict = {}
+
+                def watch():
+                    if not self.wait_for(lambda: self.mark("started-10-run").exists()):
+                        return
+                    seen["add"] = self.add(20)
+                    self.mark("release-10").write_text("")
+
+                watcher = self.in_thread(watch)
+                code, out = self.queue(10, 11, more=("--lines", "1"))
+                watcher.join()
+                self.assertEqual(code, expected, out)
+                self.assertEqual(seen["add"].returncode, 0, seen["add"].stdout + seen["add"].stderr)
+                self.assertEqual(self.calls(), [*all_steps(10), (11, "run")])
+                self.assertNotIn(20, [issue for issue, _ in self.calls()])
+                self.assertEqual(self.data()["numbers"], [10, 11, 20])
+                self.assertEqual(self.states(), {10: "merged", 11: state, 20: "not started"})
+                self.assertIsNone(self.data()["pid"])
 
 
 class Race(Temp):
@@ -415,7 +475,7 @@ class Race(Temp):
 
 class Isolation(Temp):
     def test_the_agent_reaches_no_file_of_an_add(self):
-        """work-item-294, check 10."""
+        """work-item-294, check 12."""
         folder = self.folder.resolve()
         adds = folder / cl.ADDS_DIR
         copy = folder / cl.COPIES_DIR / "20261216T000000000000Z-1"
@@ -459,7 +519,7 @@ class Isolation(Temp):
 
 class Texts(unittest.TestCase):
     def test_the_version_and_the_documents(self):
-        """work-item-294, check 11."""
+        """work-item-294, check 13."""
         versions = {json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for plugin in ("charter", "charter-practices")}
         self.assertEqual(len(versions), 1)

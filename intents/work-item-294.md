@@ -31,7 +31,7 @@ A session adds issues to a list of a local run while it runs, and a free line ta
 - The way of an add to a living program of the list: the plan names it, such as one file for each add in the folder of
   the person and one lock of the file system that both the add and the program of the list take. It holds these rules:
   - The program of the list stays the one writer of `queue.json` while it lives; an add does not write `queue.json`
-    while that program lives.
+    while that program lives, and it checks under the lock that the program still lives before it writes.
   - The program of the list takes each add within some seconds (the plan names the number; at most the time of a few
     polls of the stop), also while each line is at work on a step, and writes the new numbers into `queue.json`.
   - The add command waits until the program took its numbers, then prints one line that names the numbers and the
@@ -74,6 +74,8 @@ A session adds issues to a list of a local run while it runs, and a free line ta
 - The removal of an issue from a list, and a change of the order.
 - One more line, or one line less, than the number of lines of the start of a list, while it runs.
 - An add with the flag off.
+- A take of an add by a program of a list that started with the flag off: such a program takes no add while it lives;
+  an add to its list waits until it ends, then writes the numbers as with no living program and prints the continue.
 - A check of an added number on the code host by the add command; the start of the issue checks it as today.
 - The run on the code host, and the workflows.
 - A change of the template of the contract of a person, `charter/templates/person.toml`.
@@ -112,7 +114,7 @@ that the stand-in steps write, not for a time, so that they do not fail under lo
    started`, prints the command of the continue with each number of the list in its order, and exits with 0; that
    command, with the clone, runs the list to its end and merges 20.
    test: `tests/test_add_to_a_local_run.py::Stopped.test_an_add_with_no_program_prints_the_continue`
-8. An add at the moment at which the list ends, repeated many times with a step that ends as the add starts: each time
+8. An add at the moment at which the list ends, repeated a few times with a step that ends as the add starts: each time
    either the add exits with 0 and the issue runs once and is merged, or the add exits with 1 and the issue is not in
    `queue.json`; no issue is lost, and the log of the stand-in step shows no step of an issue twice.
    test: `tests/test_add_to_a_local_run.py::Race.test_an_add_at_the_end_of_the_list_is_run_once_or_refused`
@@ -120,22 +122,28 @@ that the stand-in steps write, not for a time, so that they do not fail under lo
    with 0, the issue is `not started` in `queue.json` after the program ended and starts no step before the continue,
    and the continue runs it once.
    test: `tests/test_add_to_a_local_run.py::Race.test_an_add_while_a_stop_is_at_work_is_kept_for_the_continue`
-10. With the kind `sandbox-runtime`, the settings of a step keep the file of an add closed to the agent; with the kind
+10. A refused start of an issue while an added issue is `not started`: the program ends, the step log holds no step
+    of the added issue, and it stays `not started` in `queue.json`.
+    test: `tests/test_add_to_a_local_run.py::Stopped.test_a_refused_start_starts_no_step_of_an_added_issue`
+11. An add file under `adds/` with a number that the list holds already (the add command refuses such a number, so the
+    test writes the file): the number is once in `queue.json`, and the step log shows no step of it twice.
+    test: `tests/test_add_to_a_local_run.py::Living.test_an_add_file_with_a_held_number_is_ignored`
+12. With the kind `sandbox-runtime`, the settings of a step keep the file of an add closed to the agent; with the kind
     `container`, no mount shows it.
     test: `tests/test_add_to_a_local_run.py::Isolation.test_the_agent_reaches_no_file_of_an_add`
-11. Both manifests name the same version after 0.5.11; "The list of a local run" of `docs/contract.md` names `--add`,
+13. Both manifests name the same version after 0.5.11; "The list of a local run" of `docs/contract.md` names `--add`,
     `lines.on`, and that version; `docs/decisions.md` holds a row on the add; the help of `charter-local` names
     `--add`; `docs/product.md` names the add to a list.
     test: `tests/test_add_to_a_local_run.py::Texts.test_the_version_and_the_documents`
-12. The existing tests still pass with no change of their expected results, among them the tests of the list, the
-    copies, and the lines of a local run; a check of a version that names 0.5.11 alone may take that version or a
+14. The existing tests still pass, among them the tests of the list, the copies, and the lines of a local run; no
+    expected result changes, except that a check of a version that names 0.5.11 alone may take that version or a
     later one.
     command: `python3 -m unittest discover -s tests`
-13. The quality checks and the contract checks of this repo pass; `docs/product.md` holds no text of the
+15. The quality checks and the contract checks of this repo pass; `docs/product.md` holds no text of the
     text-checked patterns.
     command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`
     command: `python3 charter/scripts/charter_check.py all charter.toml`
-14. The product test passes. Its new scenario "an add to a local run" shows the change: with the clone, the bare
+16. The product test passes. Its new scenario "an add to a local run" shows the change: with the clone, the bare
     origin, and the folder of the scenario "a local run", a contract of the person with `[lines] on = true`, and the
     fake `gh` and fake `docker` of the scenario "a list of issues of a local run", `charter-local --queue` with one
     issue and `--lines 2` runs; while its first step runs, `charter-local --add` with two issues exits with 0; the list
@@ -146,7 +154,7 @@ that the stand-in steps write, not for a time, so that they do not fail under lo
 
 ## Manual checks
 
-15. On a real repo of a person, with `[lines] on = true` and no `lines.count`, a list of two issues runs on three lines
+17. On a real repo of a person, with `[lines] on = true` and no `lines.count`, a list of two issues runs on three lines
     with the isolation of the contract; while it runs, the person writes two new issues on the code host and adds them
     with `charter-local --add`; a free line takes each within some seconds, each is merged or waits for a person, and
     `copies/` is empty at the end. Then, after `--stop` of a second list, an add prints the command of the continue,

@@ -3459,7 +3459,7 @@ def add_list(contract: Path, numbers: list[int]) -> int:
         try:
             now = read_state(path)
         except Refused:
-            return False
+            return alive(pid)
         return now is not None and now.get("pid") == pid and alive(pid)
 
     while add.exists() and holds():
@@ -3468,7 +3468,7 @@ def add_list(contract: Path, numbers: list[int]) -> int:
         data = read_state(path)
         if data is None:
             raise Refused(msg("add_no_list", folder=folder))
-        if add.exists():
+        if add.exists() and not alive(data.get("pid")):
             # The program ended before it took the add: the add writes the numbers itself.
             fold_adds(folder, data)
         living = data.get("pid") == pid and alive(pid)

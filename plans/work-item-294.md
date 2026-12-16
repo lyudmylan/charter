@@ -1,6 +1,6 @@
 # Plan: a session adds issues to a list of a local run while it runs, and a free line takes them (#294)
 
-Intent: `intents/work-item-294.md`, checks 1 to 15.
+Intent: `intents/work-item-294.md`, checks 1 to 17.
 
 ## The design
 
@@ -19,8 +19,9 @@ The way of an add:
   issue `merged` or `waits for a person`: refused, "no list is open", names `--queue`; a number that the list holds, or
   that a waiting add file holds: refused, names the number. Then:
   - a living program of the list (the `pid` of `queue.json` lives): the add file, then, without the lock, a wait (a
-    poll of 0.1 seconds) until the file is gone or the program no longer holds the list. Then, under the lock: a file
-    that is still there is folded into `queue.json` by the add itself; when the program lives or the list is
+    poll of 0.1 seconds) until the file is gone or the program no longer holds the list; a `queue.json` that cannot
+    be read then counts as held while the program lives. Then, under the lock: a file that is still there is folded
+    into `queue.json` by the add itself, only when the program of `queue.json` no longer lives; when the program lives or the list is
     finished, one line that names the numbers and the program, else the command of the continue;
   - no living program: the add writes the numbers into `queue.json` itself, `not started`, atomic, and prints the
     command of the continue, `charter-local --contract <FILE> --root <CLONE> --queue <each number in order>`.
@@ -35,6 +36,10 @@ The way of an add:
     new issue it closes the list (`closed`), and no add is taken after that; an add then finds each issue finished and
     is refused. At the end of the program (also a stop, a Ctrl-C, a refused start), under the lock: a last take of
     the adds when the list was not closed, then `pid` null. So an add at the end is either taken and run, or refused.
+- A program of a list that started with the flag off takes no add while it lives (`Queue.adds` is false, so it
+  takes no lock and no add file). An add to its list, with the flag on now, finds its `pid` alive, writes the add file,
+  and waits until that program ends; then, under the lock, it folds the file into `queue.json` itself and prints the
+  command of the continue.
 - The lines: one line goes through the issues in the order of the list and, at the end, takes the adds as above.
   With two lines or more, a line with no next issue waits while another line is at work (`Lines.working`), and the
   program waits for the threads and makes the copy of a further line when an issue that no line holds finds no free
@@ -63,7 +68,7 @@ The way of an add:
 3. `docs/decisions.md`: row B27 in the group B.
 4. `docs/product.md`: one sentence on the add.
 5. Both manifests: 0.5.12.
-6. `tests/test_add_to_a_local_run.py` (new): checks 1 to 11, with the stand-in tools of
+6. `tests/test_add_to_a_local_run.py` (new): checks 1 to 13, with the stand-in tools of
    `tests/test_lines_of_a_local_run.py`; the add runs as a process of its own (`charter/bin/charter-local`), so the
    program of the list in the test process is a living program for it.
 7. `tests/product.py`: the scenario "an add to a local run" after "the lines of a local run"; the fake `gh` of a list
@@ -72,7 +77,8 @@ The way of an add:
 
 ## Tests
 
-- `tests/test_add_to_a_local_run.py`: `Parser`, `Off`, `Refusals`, `Living` (three tests), `Stopped`, `Race` (two
-  tests), `Isolation`, `Texts`; the tests of a list that runs wait for files of the stand-in steps, not for a time.
+- `tests/test_add_to_a_local_run.py`: `Parser`, `Off`, `Refusals`, `Living` (four tests, among them an add file with
+  a held number), `Stopped` (two tests, among them a refused start and a step that cannot run), `Race` (two tests),
+  `Isolation`, `Texts`; the tests of a list that runs wait for files of the stand-in steps, not for a time.
 - `tests/product.py`: the scenario "an add to a local run".
 - The suite: `python3 tests/suite.py`, `python3 -m unittest discover -s tests`, and `python3 tests/product.py`.
