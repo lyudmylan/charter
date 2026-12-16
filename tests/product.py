@@ -258,6 +258,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not second_try_of_a_local_review(work):
         return False
+    if not local_review_reads_the_change_request(work):
+        return False
     if not answers_of_a_local_run(work):
         return False
     if not verdict_of_a_local_run(work):
@@ -978,12 +980,14 @@ elif args[:2] == ["issue", "view"]:
 elif args[:2] == ["pr", "create"]:
     print("https://github.com/bob/sample-app/pull/1")
 elif args[:2] == ["pr", "view"]:
-    print(json.dumps({"number": 1, "state": "OPEN", "headRefOid": os.environ.get("FAKE_HEAD", ""), "baseRefName": "main"}))
+    print(json.dumps({"number": 1, "state": "OPEN", "headRefOid": os.environ.get("FAKE_HEAD", ""), "baseRefName": "main",
+                      "title": os.environ.get("FAKE_PR_TITLE", "The app greets"), "body": os.environ.get("FAKE_PR_BODY", "")}))
 '''
 # The fake docker: an agent changes the app; a check passes; the reviewer of a review, with the /review mount, prints
 # a report of the head commit of the clone as its final answer, at the severity FAKE_SEVERITY, `low` by default. An
 # agent of an answer, with FAKE_ANSWERS, ends with those lines. With FAKE_NO_SEVERITY the report has no line of the
-# highest open severity, and FAKE_SUBTYPE is the subtype of the result of an agent, `success` by default.
+# highest open severity, and FAKE_SUBTYPE is the subtype of the result of an agent, `success` by default. With
+# FAKE_CHANGE_REQUEST, the reviewer copies the file `change-request.md` of its review folder to that path.
 LOCAL_DOCKER = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
 args = sys.argv[1:]
@@ -994,6 +998,11 @@ source = mount.split(",")[1].split("=", 1)[1]
 if any(a.endswith(",target=/review,readonly") for a in args):
     head = subprocess.run(["git", "-C", source, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     severity = os.environ.get("FAKE_SEVERITY", "low")
+    if os.environ.get("FAKE_CHANGE_REQUEST"):
+        review = next(args[i + 1] for i, a in enumerate(args) if a == "--mount" and ",target=/review," in args[i + 1] + ",")
+        folder = review.split(",")[1].split("=", 1)[1]
+        with open(os.path.join(folder, "change-request.md")) as given, open(os.environ["FAKE_CHANGE_REQUEST"], "w") as out:
+            out.write(given.read())
     # With FAKE_FIRST_INCOMPLETE, a file that does not exist yet: the first reviewer writes it, and its report has no
     # line `Files not read`.
     flag = os.environ.get("FAKE_FIRST_INCOMPLETE")
@@ -1202,6 +1211,48 @@ def second_try_of_a_local_review(work: Path) -> bool:
                                          records[0].read_text() if records else "", "")
     return step("the second try of the reviewer of a local run, the record", record, 0, '"tries": 2',
                 '"cost_usd": 0.16', '"turns": 10', '"first_try": {', '"outcome": "reviewed"')
+
+
+# The title and the text of the change request of the scenario "the reviewer of a local run reads the change request".
+LOCAL_PR_TITLE = "The app greets the person"
+LOCAL_PR_BODY = "Closes #7\n\nThe app prints a greeting.\nNo document change: the greeting is in no document.\n"
+
+
+def local_review_reads_the_change_request(work: Path) -> bool:
+    """The scenario "the reviewer of a local run reads the change request" (work-item-284): with the clone, the bare
+    origin, and the folder of the scenario "a local run", and its fake `gh` and fake `docker` on the path, `charter-local
+    --review --issue` with a change request that holds a title and a text gives the fake reviewer a brief that names
+    `/review/change-request.md` and a review folder whose `change-request.md` holds that title and that text, writes a
+    report in `reviews/`, calls no `gh pr comment`, and ends with the exit code 0."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True, text=True).stdout.strip()
+    shutil.rmtree(folder / "reviews", ignore_errors=True)
+    log, given = work / "change-request.log", work / "change-request.md"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_HEAD": head, "FAKE_PR_TITLE": LOCAL_PR_TITLE, "FAKE_PR_BODY": LOCAL_PR_BODY,
+           "FAKE_CHANGE_REQUEST": str(given)}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone),
+                          "--issue", "7", "--review"], cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the reviewer of a local run reads the change request, the report", run, 0,
+                f"review: {folder / 'reviews'}", "Highest open severity: low", absent=("not written", "refused")):
+        return False
+    text = given.read_text() if given.exists() else ""
+    shown = subprocess.CompletedProcess([], 0 if text == f"# Change request #1: {LOCAL_PR_TITLE}\n\n{LOCAL_PR_BODY}" else 1,
+                                        text, "")
+    if not step("the reviewer of a local run reads the change request, the file", shown, 0,
+                f"# Change request #1: {LOCAL_PR_TITLE}", "No document change: the greeting is in no document."):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    written = [c for c in calls if c[:3] == ["gh", "pr", "comment"] or (c[:2] == ["gh", "api"] and c[2:3] != ["user"])]
+    reviewers = [c for c in calls if c[:1] == ["docker"] and any(a.endswith(",target=/review,readonly") for a in c)]
+    briefs = [c[c.index("-p") + 1] for c in reviewers if "-p" in c]
+    reports = sorted((folder / "reviews").glob(f"*-issue-7-{head}.md"))
+    shown = subprocess.CompletedProcess([], 0 if not written and len(briefs) == 1 and len(reports) == 1 else 1,
+                                        "\n".join(briefs), "")
+    return step("the reviewer of a local run reads the change request, the brief", shown, 0,
+                "The title and the whole text of the change request are in the file /review/change-request.md.",
+                "the text of the change request", absent=(LOCAL_PR_TITLE, "No document change"))
 
 
 def answers_of_a_local_run(work: Path) -> bool:
