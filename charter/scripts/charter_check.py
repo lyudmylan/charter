@@ -135,6 +135,9 @@ ISOLATION_KINDS = ("sandbox-runtime", "container")
 BARE_HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
                        r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 
+# The fields whose whole number is 1 or more: the kind `count` takes 0 too.
+POSITIVE_FIELDS = ("lines.count",)
+
 # The form of the change request of a local run, in the contract of a person: each field one text, whose places in
 # braces are only the three of REQUEST_PLACES. The program puts the values in; another place would stay as it is.
 REQUEST_FIELDS = ("request.title", "request.body", "request.commit")
@@ -231,6 +234,7 @@ MSG = {
     "unknown_field": "{name}: unknown field {field}",
     "bad_value": "{name}: field {field}: {problem}",
     "bad_model": "expected a full model name of Claude Code",
+    "bad_positive": "expected a whole number of 1 or more",
     "bad_host": "expected bare host names, with no scheme, port, path, wildcard, or space: {hosts}",
     "bad_request": "expected one text",
     "bad_place": "a place in braces that is not {{number}}, {{title}}, or {{summary}}: {places}",
@@ -471,6 +475,9 @@ def validate(data: dict, fields: dict, name: str) -> Validated:
             continue
         spec = fields[pattern]
         kind = KINDS[spec[ATTR_KIND]]
+        if path in POSITIVE_FIELDS and not (_is_whole_number(value) and value >= 1):
+            errors.append(msg("bad_value", name=name, field=path, problem=msg("bad_positive")))
+            continue
         if not kind.accepts(value, spec):
             errors.append(msg("bad_value", name=name, field=path, problem=kind.expected))
             continue
