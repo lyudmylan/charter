@@ -1,5 +1,6 @@
 """The runner of the test suite of this repo (faster-test-suite): it runs each file `test_*.py` of the folder `tests/`
-in a child process of its own, several at a time, and gives each child a new temporary folder.
+in a child process of its own, several at a time, and gives each child a new temporary folder and an environment in
+which git starts no cleanup in the background.
 
 Run: python3 tests/suite.py [--jobs N] [--count] [--folder DIR] [FILE ...]
 Without FILE, the runner takes each file `test_*.py` of its own folder. A FILE is a name in the folder, or a path.
@@ -7,6 +8,7 @@ Python 3.11 or later, standard library only. The form `--one FILE` is the child 
 """
 
 import argparse
+import collections.abc
 import concurrent.futures
 import json
 import os
@@ -24,6 +26,10 @@ HERE = Path(__file__).resolve().parent
 LINKED = ("test_local_run", "test_local_review", "test_local_answer", "test_local_verdict", "test_local_queue",
           "test_local_headings", "test_container", "test_person", "test_person_points_stop_the_factory",
           "test_private_material_before_publish")
+# The settings of git for each child process, by the variables `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, and
+# `GIT_CONFIG_VALUE_<n>`: git starts no cleanup in the background after a command. Such a cleanup removes its lock file
+# from the folder `.git` while a test copies that folder, and the copy fails.
+GIT_SETTINGS = (("maintenance.auto", "false"), ("gc.auto", "0"))
 KEYS = ("loaded", "ran", "failures", "errors", "skipped")
 NO_RESULT = "the process of the file printed no last line of JSON with the numbers of its tests"
 EARLY = "the file holds {loaded} tests and {ran} ran"
@@ -46,7 +52,20 @@ def environment(module: str, base: Path | None = None) -> tuple[dict[str, str], 
         made.append(holder)
         tmpdir = holder / "tmp"
         tmpdir.symlink_to(real, target_is_directory=True)
-    return {**os.environ, "TMPDIR": str(tmpdir)}, made
+    return {**os.environ, "TMPDIR": str(tmpdir), **git_settings(os.environ)}, made
+
+
+def git_settings(env: collections.abc.Mapping[str, str]) -> dict[str, str]:
+    """The variables that give git the settings of `GIT_SETTINGS`, after the settings that the environment holds."""
+    try:
+        first = max(0, int(env.get("GIT_CONFIG_COUNT", "0")))
+    except ValueError:
+        first = 0
+    found = {"GIT_CONFIG_COUNT": str(first + len(GIT_SETTINGS))}
+    for number, (key, value) in enumerate(GIT_SETTINGS, start=first):
+        found[f"GIT_CONFIG_KEY_{number}"] = key
+        found[f"GIT_CONFIG_VALUE_{number}"] = value
+    return found
 
 
 def child(path: Path, count_only: bool) -> int:
