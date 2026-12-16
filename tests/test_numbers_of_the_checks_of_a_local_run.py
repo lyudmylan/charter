@@ -166,15 +166,15 @@ class Texts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_the_version_and_the_documents(self):
-        """work-item-282, check 6."""
+        """work-item-282, check 6. small-points-of-iteration-7, check 2."""
         versions = {json.loads((ROOT / name / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for name in ("charter", "charter-practices")}
         self.assertEqual(len(versions), 1)
         version = versions.pop()
-        self.assertGreater(tuple(int(part) for part in version.split(".")), (0, 5, 5))
+        self.assertGreaterEqual(tuple(int(part) for part in version.split(".")), (0, 5, 6))
         contract = (ROOT / "docs" / "contract.md").read_text()
-        for name, numbered in (("The local run", f"The numbers of the checks (version {version})"),
-                               ("The review of a local run", f"each check with its number (version {version}")):
+        for name, numbered in (("The local run", "The numbers of the checks (version 0.5.6)"),
+                               ("The review of a local run", "each check with its number (version 0.5.6")):
             section = " ".join(contract.split(f"\n### {name}\n", 1)[1].split("\n### ", 1)[0].split())
             with self.subTest(section=name):
                 self.assertIn("checks.md", section)

@@ -212,14 +212,15 @@ class Texts(unittest.TestCase):
     def test_the_version_and_the_documents(self):
         """work-item-272, check 7: both manifests name the same version after 0.5.1; the contract document names the
         line of the README with that version and the About text and the topics in the record of a release; the row
-        "Deploy" names them; the decision record has a row of the README and the reviewer of the code."""
+        "Deploy" names them; the decision record has a row of the README and the reviewer of the code.
+        small-points-of-iteration-7, check 2: the version is 0.5.2 or later, and the note names 0.5.2."""
         first, second = versions()
         self.assertEqual(first, second)
-        self.assertGreater(tuple(int(part) for part in first.split(".")), (0, 5, 1))
+        self.assertGreaterEqual(tuple(int(part) for part in first.split(".")), (0, 5, 2))
         contract = (ROOT / "docs" / "contract.md").read_text()
         reviewer = one_line(contract.split("\n## The reviewer of the code\n", 1)[1].split("\n## ", 1)[0])
         self.assertIn(README_LINE, reviewer)
-        self.assertIn(f"(version {first})", reviewer)
+        self.assertIn("(version 0.5.2)", reviewer)
         release = one_line(contract.split("\n## The record of a release\n", 1)[1].split("\n## ", 1)[0])
         self.assertIn("About text", release)
         self.assertIn("topics of the repo", release)

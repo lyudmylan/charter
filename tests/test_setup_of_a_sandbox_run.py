@@ -331,7 +331,7 @@ class Checks(Fixture):
 
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
-        """work-item-255, check 8."""
+        """work-item-255, check 8. small-points-of-iteration-7, check 2."""
         contract = (ROOT / "docs" / "contract.md").read_text()
         isolation = contract.index("### The isolation of a local run\n")
         setup = contract.index("### The setup of a local run with the sandbox runtime\n")
@@ -359,8 +359,8 @@ class Texts(unittest.TestCase):
         versions = [json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for plugin in ("charter", "charter-practices")]
         self.assertEqual(versions[0], versions[1])
-        self.assertGreater(tuple(int(part) for part in versions[0].split(".")), (0, 5, 0))
-        self.assertIn(f"(version {versions[0]})", doc)
+        self.assertGreaterEqual(tuple(int(part) for part in versions[0].split(".")), (0, 5, 1))
+        self.assertIn("(version 0.5.1)", doc)
 
     def test_the_recipe_keeps_its_hash_and_the_document_names_the_owner_of_the_clone(self):
         """work-item-255, check 9."""

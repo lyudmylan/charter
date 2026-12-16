@@ -290,19 +290,19 @@ class Queue(Temp):
 
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
-        """work-item-281, check 8."""
+        """work-item-281, check 8. small-points-of-iteration-7, check 2."""
         versions = {json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for plugin in ("charter", "charter-practices")}
         self.assertEqual(len(versions), 1)
         version = versions.pop()
-        self.assertGreater(tuple(int(part) for part in version.split(".")), (0, 5, 4))
+        self.assertGreaterEqual(tuple(int(part) for part in version.split(".")), (0, 5, 5))
         contract = (ROOT / "docs" / "contract.md").read_text()
         review = contract.split("### The review of a local run")[1].split("\n### ")[0]
         answers = contract.split("### The answers of a local run")[1].split("\n### ")[0]
         for part in (review, answers):
             flat = " ".join(part.split())
             self.assertIn("test of the main branch", flat)
-            self.assertIn(f"(version {version})", flat)
+            self.assertIn("(version 0.5.5)", flat)
         flat = " ".join(review.split())
         for text in ("`records/<stamp>-issue-<N>-main.json`", "`main branch`", "one turn", "3 a person merges",
                      "merge: a person merges: the main branch <base> conflicts with the head commit <head>: <files>",

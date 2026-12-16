@@ -392,12 +392,12 @@ def section(text: str, heading: str) -> str:
 
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
-        """work-item-273, check 7."""
+        """work-item-273, check 7. small-points-of-iteration-7, check 2."""
         versions = [json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for plugin in ("charter", "charter-practices")]
         self.assertEqual(versions[0], versions[1])
-        self.assertGreater(tuple(int(part) for part in versions[0].split(".")), (0, 5, 2))
-        version = f"(version {versions[0]})"
+        self.assertGreaterEqual(tuple(int(part) for part in versions[0].split(".")), (0, 5, 3))
+        version = "(version 0.5.3)"
         contract = (ROOT / "docs" / "contract.md").read_text()
         local = section(contract, "### The local run")
         for part in ("`--model` with the value of `models.developer`", "no `--model` and runs on the default model of "

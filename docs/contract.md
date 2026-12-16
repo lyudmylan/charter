@@ -47,7 +47,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `limits.refusals` | limit | Refusals in sequence before the agent stops |
 | `review.threshold` | choice | `blocker`, `high`, `medium`, or `low`: the lowest severity of a finding that keeps the review loop open. Without a value: `medium` |
 | `review.code_blocks` | flag | An open finding of the reviewer of the code makes the change request not ready. Without it, or with `false`: the shadow period, the verdict prints the state of the code review and blocks nothing. Needs the version 0.3.10 of the core |
-| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); an answer that a person started with `charter-local --answer --by person` runs on the same model (version 0.5.4), and so does the turn on the main branch of a local run (version 0.5.5); the numbers of the checks of a local run change no model (version 0.5.6), and neither does the second try of the reviewer of the code of a local run, which runs on the model of `models.code_reviewer` as its first try (version 0.5.7); the file `change-request.md` of the review folder of a local run changes no model either (version 0.5.8); see "The local run" |
+| `models.planner`, `models.developer` | text | The model of the planner and of the developer of a run, a full model name of Claude Code such as `claude-opus-5-5`. Without a value: `claude-opus-5-5`. See "The run". Needs the version 0.3.58 of the core. A local run reads `models.developer` of the contract of the person for its agent; with no value, the agent of a local run runs on the default model of Claude Code of the person, not on `claude-opus-5-5` (version 0.5.3); each answer, also one that a person started, and the turn on the main branch of a local run get the same model; see "The local run" |
 | `models.intent_reviewer`, `models.code_reviewer` | text | The model of the reviewer of intents and of the reviewer of the code, read from the contract of the base branch. Without a value: `claude-sonnet-5-5`. See "The reviewer of the code". Needs the version 0.3.58 of the core |
 | `run.answer_start` | choice | `factory` or `person`: what starts the agent that answers the findings of the reviewers on the change request of a run. With `factory`, the workflow `run` starts an answer after the reports of the reviewers. With `person`, or without a value, a person starts each answer. The organization source can set the value for its repos, and a repo can move it toward `person`. When the organization sets none, the contract of the repo holds the line |
 | `build.plan_before_code` | flag | Each work item has its plan, `plans/<part>.md`, before the code; the verdict checks that it exists |
@@ -1298,12 +1298,9 @@ function `readme_line` of `charter_review.py` decides it, and the review of a lo
 command. The reviewer then reads `README.md`: a change that adds, removes, or renames a thing that it names (a
 command, a file, a path, a part), or adds a part of the factory that it lacks, is a finding of a stale document, with
 the severity `medium`. The gate of the documents asks for a change of `docs/product.md`; nothing asks for a change of
-the README with each change, so the reviewer reads it when a code path changed. The reviewer of the code of a local run keeps
-its model, `models.code_reviewer` or its default, when the agent of a local run reads `models.developer` (version
-0.5.3). It reviews the head commit of an answer that a person started with `charter-local --answer --by person` as
-the head commit of each other answer: its brief, its report, and the count of its rounds do not change (version
-0.5.4). After a turn on the main branch of a local run, it reviews the merge commit of the turn, with the diff
-against the new tip of the base branch, and its brief does not change (version 0.5.5).
+the README with each change, so the reviewer reads it when a code path changed. After a turn on the main branch of
+a local run, the reviewer of the code reviews the merge commit of the turn, with the diff against the new tip of the
+base branch, and its brief does not change (version 0.5.5).
 
 The reviewer of the code gives two judgments, and the file `judgments.md` of the skill `change-review` holds
 their rules. For each test file of the list, the report holds one line before the line `Files not read:`,
@@ -1740,12 +1737,10 @@ Charter. With no file, a file that is not a JSON object, or one difference, the 
 one line that names the image, the tool, and `charter-container build`, and calls no tool. `run --print` needs no
 file. The kind `sandbox-runtime` has no image and no such file. A person who built the image with the version 0.4.0
 builds it again: that image has an entry script that gets the limit from an option. A change of a comment of a
-file of the recipe changes the hash too, so the version 0.5.1 changes no file of the recipe, and a person with an
-image of the version 0.5.0 builds nothing again. No file of the recipe changes in the version after it either, so an
-image of the version 0.5.0 or 0.5.1 stays as it is (version 0.5.2). The version 0.5.3 changes no file of the recipe
-either, and neither does the version after it (version 0.5.4). The turn on the main branch of a local run runs in
-the step of an agent of today, and no file of the recipe changes (version 0.5.5). The numbers of the checks of a
-local run change no file of the recipe either (version 0.5.6).
+file of the recipe changes the hash too. No version after 0.5.0 changes a file of the recipe, so a person with an
+image of the version 0.5.0 builds nothing again. The test
+`test_the_recipe_keeps_its_hash_and_the_document_names_the_owner_of_the_clone` of
+`tests/test_setup_of_a_sandbox_run.py` pins the hash, `RECIPE_SHA256`.
 
 The container tool of Apple, `isolation.tool = "container"`, is a tested value. It needs Apple silicon, macOS 26 or
 later, and its service started with `container system start`. The tests of 2026-12-15 covered, on it, at its version
@@ -1852,9 +1847,7 @@ kind `sandbox-runtime` (the leader decided the default on 2026-12-14). Each cont
 has `container.hosts` and is refused until the person moves the hosts, so no such contract changes its isolation
 without a change by the person. With no `--print` and no tool of the kind on the path it cannot run, the exit code 2. A
 sandbox of Claude Code inside a container is not used: bubblewrap does not start in a default container. Windows is
-not covered. The second try of the reviewer of the code of a local run runs in a fresh step of the same isolation,
-and it changes no file of the recipe (version 0.5.7). The file `change-request.md` of the review folder is read only
-in each step of the reviewer, as each other file of that folder, and it changes no file of the recipe (version 0.5.8).
+not covered.
 
 ### The setup of a local run with the sandbox runtime
 
@@ -1936,11 +1929,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
    is a line `Check <n>: <its first line, without its mark>` with its other lines as they are; with no text under the
    heading, the label of the part and the line `(the issue has no text under this heading)`. The brief of the agent,
    the brief of a correction of private material, the file `checks.md` of the review, and the brief of an answer hold
-   the same block, so each reads the same numbers. The numbers of the checks (version 0.5.7) are also the ones of the
-   second try of the reviewer of the code, which reads the same `checks.md`; see "The review of a local run". The
-   split never refuses an issue: the ready check asks for the three headings only. The numbers of the checks (version
-   0.5.8) stay as they are next to the file `change-request.md` of the review folder. The text of the issue serves as the intent; the brief names no file of
-   Charter, holds no word `Charter`, and asks for no intent file and no plan file.
+   the same block, so each reads the same numbers. The split never refuses an issue: the ready check asks for the
+   three headings only. The text of the issue serves as the intent; the brief names no file of Charter, holds no word
+   `Charter`, and asks for no intent file and no plan file.
 4. The agent: `git fetch` of the main branch of the contract (`[repo] main_branch`) from `origin`, the branch
    `run/<N>` from it, and one fresh step in the isolation of the contract. With the kind `container`: one fresh
    container with the command of `charter-container run` and one more mount, the `.git` folder of the clone, read
@@ -2093,8 +2084,7 @@ The program, not the agent, does each step, in this order, and stops at the firs
 3. The review folder, a temporary folder outside the clone and outside the folder of the person: the diff files, with
    `charter-review diffs` against the merge base of the base branch, in `diff/`; the title and the text of the issue,
    in `issue.md`; the part of the issue under the heading of the checks, as the program reads it, in `checks.md`,
-   each check with its number (version 0.5.8: the same file stays next to `change-request.md`; version 0.5.7: the second try of the reviewer reads the same file; the numbers came
-   with the version 0.5.6; see "The local run", step 3);
+   each check with its number (version 0.5.6; see "The local run", step 3);
    the title and the whole text of the change request, in `change-request.md` (version 0.5.8): the heading line
    `# Change request #<number>: <title>`, an empty line, and the text as `gh pr view` gives it in its field `body`, with
    no change; a change request with an empty text gives the heading line only. The program reads the fields `title`
@@ -2135,8 +2125,7 @@ The program, not the agent, does each step, in this order, and stops at the firs
    severity is not complete: the function `has_severity` of `charter_review.py`, which the command `code` calls too
    (version 0.3.78). The line `Commit:` of each report that the program reads is the one directly under its first
    marker line, the function `commit_of_report` of `charter_facts_github.py` that the facts of the code host call.
-   The second try of the reviewer (version 0.5.8) reads the same review folder, `change-request.md` too; it came
-   with the version 0.5.7: when the report of the first read is not complete for one of three
+   The second try of the reviewer (version 0.5.7): when the report of the first read is not complete for one of three
    causes, no line `Commit: <head commit>` (the message `no_commit` of `charter_review.py`), no line `Files not read:`
    before the severity line (`no_unread_line`), or no line of the highest open severity (`no_severity`), the program
    prints `review: the first report is not complete: <reason>: the reviewer starts a second time on <head>` and starts
@@ -2284,11 +2273,8 @@ one more answer with `--by person`, and the answer on the small points at the li
 person (version 0.5.4). The exit code 3 also ends a turn on the main branch that did not resolve, with its line
 `merge: a person merges: ...` and no line `reason:` after it, so `--queue` stops the issue for a person with that
 line, by its prefix `merge: `, after the name of its step: `#N: waits for a person: answer: merge: a person merges:
-...`; a person then merges the main branch by hand (version 0.5.5). The review of step 2 and of step 6 is the
-review of `--review`, with its second try of the reviewer of the code for a report that is not complete (version
-0.5.7), and with the text of the change request in `change-request.md` of its review folder (version 0.5.8). The template
-of the contract of a person writes `[run] answer_start = "factory"`, `[limits] review_loop = 3`, and
-`[review] threshold = "medium"`.
+...`; a person then merges the main branch by hand (version 0.5.5). The template of the contract of a person writes
+`[run] answer_start = "factory"`, `[limits] review_loop = 3`, and `[review] threshold = "medium"`.
 
 ### The verdict of a local run
 
