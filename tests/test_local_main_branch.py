@@ -288,21 +288,97 @@ class Queue(Temp):
         self.assert_back()
 
 
+HEADING = "Notes\n=======\n\n"
+
+
+class Marks(Temp):
+    def test_a_line_of_equal_signs_alone_is_no_mark(self):
+        """small-points-of-iteration-7, check 4."""
+        cases = (
+            ("a heading line", HEADING + "One line.\n", False),
+            ("a line of equal signs with more text", "=======  \nOne line.\n", False),
+            ("no line of a mark", "One line.\n", False),
+            ("the start of a conflict", "<<<<<<< HEAD\nOne line.\n", True),
+            ("the end of a conflict", "One line.\n>>>>>>> main\n", True),
+            ("a whole conflict", "<<<<<<< HEAD\nOne.\n=======\nTwo.\n>>>>>>> main\n", True),
+            ("a heading and a conflict", HEADING + "<<<<<<< HEAD\nOne.\n=======\nTwo.\n>>>>>>> main\n", True),
+        )
+        for name, text, marked in cases:
+            with self.subTest(case=name):
+                path = self.dir / "file.md"
+                path.write_text(text)
+                self.assertEqual(cl.has_marks(path), marked)
+        self.assertFalse(cl.has_marks(self.dir / "no-such-file.md"))
+
+    def test_a_turn_resolves_a_conflict_in_a_file_with_a_heading_line(self):
+        """small-points-of-iteration-7, check 4."""
+        # The main branch gets the document, run/7 takes it in and changes its last line, and the main branch then
+        # changes the same line: the conflict is in that line, and the heading line stays outside it.
+        self.move_main({"notes.md": HEADING + "The first line.\n"}, message="The notes")
+        self.git("fetch", "-q", "origin")
+        self.git("checkout", "-q", "run/7")
+        self.git("merge", "-q", "--no-edit", "origin/main")
+        (self.clone / "notes.md").write_text(HEADING + "The line of the change.\n")
+        self.git("commit", "-q", "-am", "The line of the change")
+        self.git("push", "-q", "origin", "run/7")
+        self.git("checkout", "-q", "main")
+        self.head = self.git("rev-parse", "run/7").strip()
+        tip = self.move_main({"notes.md": HEADING + "The line of the main branch.\n"})
+        resolved = HEADING + "The line of the change and of the main branch.\n"
+        result = self.review(FAKE_SEVERITIES='["none"]', FAKE_CHANGES=json.dumps({"notes.md": resolved}))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"main branch: main at {tip} conflicts with {self.head}: notes.md", result.stdout)
+        self.assertEqual(len(self.containers("developer")), 1)
+        new = self.origin_head()
+        self.assertNotEqual(new, self.head)
+        self.assertEqual(self.parents(new), [self.head, tip])
+        self.assertEqual(self.git("show", f"{new}:notes.md", cwd=self.origin), resolved)
+        self.assertIn(f"main branch: the merge commit {new} is pushed to run/7 of origin", result.stdout)
+        self.assertEqual(self.main_records()[-1]["outcome"], "resolved")
+        self.assertNotIn("a mark of a conflict stays in", result.stdout)
+        self.assert_back()
+
+    def test_the_brief_and_the_documents_name_the_rule(self):
+        """small-points-of-iteration-7, check 4."""
+        self.assertEqual(cl.CONFLICT_MARKS, ("<<<<<<< ", ">>>>>>> "))
+        brief = " ".join(cl.MAIN_BRIEF.split())
+        self.assertIn("no line that starts with `<<<<<<< ` or `>>>>>>> ` stays", brief)
+        self.assertIn("Remove the line `=======` that stands between the two sides of a conflict, and no other line of "
+                      "the file", brief)
+        self.assertNotIn("`<<<<<<< `, `=======`, or `>>>>>>> `", brief)
+        contract = (ROOT / "docs" / "contract.md").read_text()
+        review = " ".join(contract.split("### The review of a local run")[1].split("\n### ")[0].split())
+        self.assertIn("no file of the conflict holds a mark, a line that starts with `<<<<<<< ` or with `>>>>>>> `; a "
+                      "line that starts with `=======` alone is no mark, since a document can hold one, such as under "
+                      "a heading (version 0.5.9)", review)
+        self.assertNotIn("`<<<<<<< `, `=======`, or `>>>>>>> `", " ".join(contract.split()))
+        self.assertEqual(contract.count("0.5.9"), 1)
+        versions = {json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
+                    for plugin in ("charter", "charter-practices")}
+        self.assertEqual(len(versions), 1)
+        self.assertGreaterEqual(tuple(int(part) for part in versions.pop().split(".")), (0, 5, 9))
+        decisions = (ROOT / "docs" / "decisions.md").read_text()
+        rows = [row for row in decisions.splitlines() if row.startswith("| B24 |")]
+        self.assertEqual(len(rows), 1)
+        for part in ("`<<<<<<< `", "`>>>>>>> `", "`=======`", "| 2026-12-16 |"):
+            self.assertIn(part, rows[0])
+
+
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
-        """work-item-281, check 8."""
+        """work-item-281, check 8. small-points-of-iteration-7, check 2."""
         versions = {json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for plugin in ("charter", "charter-practices")}
         self.assertEqual(len(versions), 1)
         version = versions.pop()
-        self.assertGreater(tuple(int(part) for part in version.split(".")), (0, 5, 4))
+        self.assertGreaterEqual(tuple(int(part) for part in version.split(".")), (0, 5, 5))
         contract = (ROOT / "docs" / "contract.md").read_text()
         review = contract.split("### The review of a local run")[1].split("\n### ")[0]
         answers = contract.split("### The answers of a local run")[1].split("\n### ")[0]
         for part in (review, answers):
             flat = " ".join(part.split())
             self.assertIn("test of the main branch", flat)
-            self.assertIn(f"(version {version})", flat)
+            self.assertIn("(version 0.5.5)", flat)
         flat = " ".join(review.split())
         for text in ("`records/<stamp>-issue-<N>-main.json`", "`main branch`", "one turn", "3 a person merges",
                      "merge: a person merges: the main branch <base> conflicts with the head commit <head>: <files>",

@@ -1853,8 +1853,9 @@ CAUSE_CONFLICT, CAUSE_CHECK = "conflict", "failed check"
 RESOLVED, CONFLICT_STAYS = "resolved", "conflict stays"
 MAIN_MESSAGE = "Merge {base} into {branch}: {title}"
 MAIN_AGENT_FILE = "agent-main.json"
-# The start of a line of a mark of a conflict: such a line in a file of the conflict after the turn is a mark left.
-CONFLICT_MARKS = ("<<<<<<< ", "=======", ">>>>>>> ")
+# The start of a line of a mark of a conflict: such a line in a file of the conflict after the turn is a mark left. A
+# line that starts with `=======` alone is no mark: a document can hold one, such as under a heading.
+CONFLICT_MARKS = ("<<<<<<< ", ">>>>>>> ")
 # The identity of the merge of the test, in the temporary copy, when the clone gives none: the commit is never pushed.
 TEST_IDENTITY = ("charter-local", "charter-local@example.invalid")
 # The brief of the turn. The fixed text names no file and no word of the tool that starts the agent; the end of the
@@ -1864,8 +1865,10 @@ The change in this folder is the work of an earlier run on the issue below. The 
 commit {tip}, and the program started its merge into this change: {cause}
 
 1. Read the instruction files of the repo: {files}. They are the rules of this repo; follow them.
-2. Resolve each mark of a conflict in the files above: no line that starts with `<<<<<<< `, `=======`, or
-   `>>>>>>> ` stays. Keep the intent of the change and the change of the main branch, both.
+2. Resolve each mark of a conflict in the files above: no line that starts with `<<<<<<< ` or `>>>>>>> ` stays.
+   Remove the line `=======` that stands between the two sides of a conflict, and no other line of the file: a line
+   `=======` outside a conflict, such as one under a heading, stays. Keep the intent of the change and the change of
+   the main branch, both.
 3. Correct what the failed check names, in the smallest way that keeps both changes.
 4. Change only the files of this repo, in this folder. Run the check commands of the repo until they pass:
    {checks}.
@@ -1978,7 +1981,8 @@ def main_brief(start: Start, issue: dict, base_ref: str, tip: str, cause: str, f
 
 
 def has_marks(path: Path) -> bool:
-    """Whether a file holds a line that starts with a mark of a conflict. A file that the turn removed holds none."""
+    """Whether a file holds a line that starts with a mark of a conflict, `<<<<<<< ` or `>>>>>>> `. A line that starts
+    with `=======` alone is no mark. A file that the turn removed holds none."""
     try:
         text = path.read_bytes().decode(errors="replace")
     except OSError:

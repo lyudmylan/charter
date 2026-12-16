@@ -293,15 +293,15 @@ class Answer(Temp):
 
 class Texts(unittest.TestCase):
     def test_the_version_and_the_documents(self):
-        """work-item-284, check 6."""
+        """work-item-284, check 6. small-points-of-iteration-7, check 2."""
         core = json.loads((ROOT / "charter" / ".claude-plugin" / "plugin.json").read_text())["version"]
         practices = json.loads((ROOT / "charter-practices" / ".claude-plugin" / "plugin.json").read_text())["version"]
         self.assertEqual(core, practices)
-        self.assertGreater(tuple(int(part) for part in core.split(".")), (0, 5, 7))
+        self.assertGreaterEqual(tuple(int(part) for part in core.split(".")), (0, 5, 8))
         contract = (ROOT / "docs" / "contract.md").read_text()
         start = contract.index("### The review of a local run")
         section = " ".join(contract[start:contract.index("\n### ", start + 1)].split())
-        self.assertIn(f"the title and the whole text of the change request, in `change-request.md` (version {core})",
+        self.assertIn("the title and the whole text of the change request, in `change-request.md` (version 0.5.8)",
                       section)
         self.assertIn("`# Change request #<number>: <title>`", section)
         self.assertIn("`/review/change-request.md`", section)

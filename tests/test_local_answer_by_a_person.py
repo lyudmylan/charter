@@ -308,16 +308,16 @@ class Limit(Temp):
 
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
-        """work-item-280, check 8."""
+        """work-item-280, check 8. small-points-of-iteration-7, check 2."""
         core = json.loads((ROOT / "charter" / ".claude-plugin" / "plugin.json").read_text())["version"]
         practices = json.loads((ROOT / "charter-practices" / ".claude-plugin" / "plugin.json").read_text())["version"]
         self.assertEqual(core, practices)
-        self.assertGreater(tuple(int(part) for part in core.split(".")), (0, 5, 3))
+        self.assertGreaterEqual(tuple(int(part) for part in core.split(".")), (0, 5, 4))
         contract = (ROOT / "docs" / "contract.md").read_text()
         section = contract.split("### The answers of a local run", 1)[1].split("\n### ", 1)[0]
         flat = " ".join(section.split())
         for text in ("`--by person`", "`--word`", "`started_by`", "[--by {factory,person}] [--word TEXT]",
-                     "the next step is the verdict, charter-local --verdict", f"(version {core})",
+                     "the next step is the verdict, charter-local --verdict", "(version 0.5.4)",
                      "3 a person decides: the limit of rounds with an open finding",
                      "a contract whose `run.answer_start` is not `factory`",
                      "an open report of a head commit that an answer with no changed path handled already",
