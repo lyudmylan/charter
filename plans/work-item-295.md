@@ -41,11 +41,13 @@ The rule of a free line, in `Queue`:
   --json state` (a read only), when it was never asked or the last question is `NEED_SECONDS` old (10 seconds: more
   than the poll of the stop, 1 second, and less than one minute); `force` asks with no wait. A failed question, an exit
   code other than 0, a text that is no JSON, or a question that takes more than `NEED_TIMEOUT` (5 seconds, a
-  `timeout` of `gh`), counts as not closed. One lock of its own, `asking`, so two lines do not ask at the same time; the question runs without the lock of the list, so a line that ends a step does not wait for
-  the code host. A list with no form `N:D...` has no such need and asks nothing.
+  `timeout` of `gh`), counts as not closed. One lock of its own, `asking`, so two lines do not ask at the same time;
+  the question runs without the lock of the list, so a line that ends a step does not wait for the code host. A list
+  with no form `N:D...` has no such need and asks nothing.
 - `startable(held)`: the issues in the order of the list that are not finished, that no line holds, and that wait for
-  nothing; `open_issue(held)` is its first or None. A line calls `ask_due` before it picks (`work_list`, `next_issue`), and
-  the main thread of the lines before it looks for a further line (`needs_line`, only when each living line is at work).
+  nothing; `open_issue(held)` is its first or None. A line calls `ask_due` before it picks (`work_list`,
+  `next_issue`), and the main thread of the lines before it looks for a further line (`needs_line`, only when each
+  living line is at work).
 - `close(busy)`: under the lock of the folder, the adds once more as today; while a line is at work: False; when an
   issue can start: False; else, with no line at work, `ask_due(force=True)` (the last question before the end), and
   when an issue can start now: False; else the list is closed: True. So the list ends when each issue is finished, or
@@ -85,9 +87,10 @@ The rule of a free line, in `Queue`:
 
 ## Tests
 
-- `tests/test_needs_of_a_local_run.py`: `Parser`, `Off`, `Circles`, `Order` (three tests), `End`, `Outside` (three
-  tests, one with a fake `gh` that hangs), `State`, `Add`, `Texts`; the tests of a list that runs wait for files of the
-  stand-in steps, not for a time, and patch `NEED_SECONDS` to a short time, or to a long one where the last question before the end is the one that
-  finds the close.
+- `tests/test_needs_of_a_local_run.py`: `Parser`, `Off`, `Circles`, `Order` (three tests), `End` (two tests, one
+  with a refused start and a step that cannot run, which end with the codes of today with needs present), `Outside`
+  (three tests, one with a fake `gh` that hangs), `State`, `Add`, `Texts`; the tests of a list that runs wait for
+  files of the stand-in steps, not for a time, and patch `NEED_SECONDS` to a short time, or to a long one where the
+  last question before the end is the one that finds the close.
 - `tests/product.py`: the scenario "the needs of a local run".
 - The suite: `python3 tests/suite.py`, `python3 -m unittest discover -s tests`, and `python3 tests/product.py`.

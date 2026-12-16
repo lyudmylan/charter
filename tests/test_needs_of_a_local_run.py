@@ -283,6 +283,20 @@ class End(Temp):
         self.assertEqual(code, 3, out)
         self.assertEqual(self.summary_of(out, 1), ["#20: waits for #92 #90", f"queue: {self.state}"])
 
+    def test_a_refused_start_and_a_step_that_cannot_run_keep_their_codes(self):
+        """work-item-295, the end: with needs, a refused start and a step that cannot run keep the codes of today."""
+        refused = {"lines": ["refused: the work tree of the clone has changes"], "code": 1}
+        cannot = {"lines": ["cannot run: the tool is not on the path: docker"], "code": 2}
+        for name, case, expected in (("refused", refused, 1), ("cannot run", cannot, 2)):
+            for lines in ("1", "2"):
+                with self.subTest(case=name, lines=lines):
+                    self.reset()
+                    self.set_plan({"20:run": case})
+                    code, out = self.forms("20", "21:20", more=("--lines", lines))
+                    self.assertEqual(code, expected, out)
+                    self.assertEqual(self.calls(), [(20, "run")])
+                    self.assertEqual(self.states()[21], "not started")
+
 
 class Outside(Temp):
     def test_a_need_outside_the_list_is_asked_of_the_code_host(self):
