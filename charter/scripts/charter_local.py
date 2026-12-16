@@ -68,7 +68,7 @@ does each step, in this order, and stops at the first step that fails:
      commit. A turn that does not resolve pushes nothing and ends with one line `merge: a person merges: ...` and the
      exit code 3. The record of the turn is `records/<stamp>-issue-<N>-main.json`, kind `main branch`;
   4. the review folder, a temporary folder: the diff files against the merge base, `issue.md`, the part of the
-     issue under the heading of the checks in `checks.md`, the skill, the
+     issue under the heading of the checks in `checks.md`, each check with its number, the skill, the
      earlier reports of the issue in `earlier-reports.md`, and `since.diff`;
   5. the reviewer in a fresh step of the isolation, with the clone and the review folder read only: in a container at
      /workspace and /review, with the sandbox runtime at their real places, which the brief and the closed list of
@@ -270,6 +270,13 @@ HEADINGS_TEXT = ("its goal, under the heading line `{goal}`; its acceptance chec
 # CHECKS_FILE of the review folder: data, as the issue is.
 CHECKS_LABEL = "The acceptance checks of the issue, the part under `{heading}`:"
 NO_PART = "(the issue has no text under this heading)"
+# The checks with their numbers: the program splits the part into checks and numbers them, so the agent of the run,
+# the reviewer, and the agent of the answer name a check by the same number, also when the issue has no numbers.
+NUMBERED_LABEL = "The acceptance checks of the issue, the part under `{heading}`, each with its number, in the order of the issue:"
+CHECK_LINE = "Check {number}: {text}"
+# A list item at the top level: at most three spaces, a mark, and a space; group 2 is the number of a number mark.
+ITEM_LINE = re.compile(r"^ {0,3}([-*+]|(\d+)[.)])[ \t]+(.*)$")
+FENCE_MARK = "```"
 # The brief of a correction: the check of private material found hits in the change before the push. It names each
 # place and field, as the brief of a correction of `charter_run.py brief --private` does, and never the value or a
 # pattern; the text of the issue follows the line that marks it as data.
@@ -332,7 +339,7 @@ REVIEW_PERMISSION = ("--permission-mode", "dontAsk")
 REVIEW_BRIEF = """You are the reviewer of the code of the change request of issue #{number}, in an isolated place of your own, with no person present.
 Follow /review/SKILL.md exactly: it is the checklist and the form of the report. The file /review/judgments.md, next to it, says how you judge a reason and each changed test.
 The depth of the review is {depth}.
-The intent of the change is the text of its issue, in the file /review/issue.md: {headings}. That part, as the program reads it, is in the file /review/checks.md.
+The intent of the change is the text of its issue, in the file /review/issue.md: {headings}. That part, as the program reads it, is in the file /review/checks.md, each acceptance check with its number, in the order of the issue. Name an acceptance check by that number, also in the line `Test change: <path>: follows check <n>`.
 The run of this change has no intent file and no plan file: their absence is no finding.
 The clone is at /workspace, at the head commit, read only. The changed files: run `git diff --name-only {base}...HEAD`.
 The diff of each changed file is in its own file, listed in /review/diff/index.md. Read each file of the list with the Read tool before you write the report, the tests too, file by file, and never the whole change with one command.
@@ -358,7 +365,7 @@ SINCE_TEXT = ("The diff from the commit of the newest earlier report to the head
 SECOND_BRIEF = """You are the reviewer of the code of the change request of issue #{number}, in a second read of the same round, in an isolated place of your own, with no person present.
 Follow /review/SKILL.md exactly: it is the checklist and the form of the report. The file /review/judgments.md, next to it, says how you judge a reason and each changed test.
 The depth of the review is {depth}.
-The intent of the change is the text of its issue, in the file /review/issue.md: {headings}. That part, as the program reads it, is in the file /review/checks.md. The run of this change has no intent file and no plan file: their absence is no finding.
+The intent of the change is the text of its issue, in the file /review/issue.md: {headings}. That part, as the program reads it, is in the file /review/checks.md, each acceptance check with its number, in the order of the issue. Name an acceptance check by that number, also in the line `Test change: <path>: follows check <n>`. The run of this change has no intent file and no plan file: their absence is no finding.
 Your first report is the file /review/first-report.md. It names the files of /review/not-read.md as not read. Read the diff file of each one now with the Read tool.
 Then give the whole report again as your final answer: the marker line, the line `Commit: {head}`, the findings of the first report and the findings on these files in one table and one list, the line `Files not read: none` or `Files not read: <path>, <path>` with the files that you still did not read, and the line of the highest open severity over all findings.
 The report is your final answer: its whole text, from the marker line to the line of the highest open severity, and nothing before it and nothing after it. You write no file: the program writes your final answer into a file.
@@ -612,11 +619,81 @@ def headings_text(headings: dict[str, str] | None) -> str:
                                 out_of_scope=found[FIELD_OUT_OF_SCOPE])
 
 
+def numbered_checks(part: str) -> list[tuple[int | None, list[str]]]:
+    """The part under the heading of the checks split into checks, in the order of the issue: each block a number, or
+    None for a paragraph that is no check, and its lines. With a list item at the top level, each item is one check,
+    with the lines that follow it up to the next item, or up to an empty line followed by a line that is neither
+    indented nor an item; a paragraph outside each item has no number. With no item, each paragraph is one check. A
+    line in a fence of code starts no item and no paragraph. The numbers of the issue stay when each item has a number
+    mark of its own and no two are the same; else the checks get 1, 2, 3. The split never refuses a part."""
+    lines = part.splitlines()
+    inside, fence = [], False   # inside[i]: the line i is in a fence of code, after its opening line
+    for line in lines:
+        inside.append(fence)
+        if line.lstrip().startswith(FENCE_MARK):
+            fence = not fence
+
+    def item(i: int) -> re.Match | None:
+        return None if inside[i] else ITEM_LINE.match(lines[i])
+
+    items = any(item(i) for i in range(len(lines)))
+    blocks: list[list] = []   # [is_item, mark number or None, lines]
+    current = None
+    for i, line in enumerate(lines):
+        found = item(i)
+        if inside[i]:
+            if current is None:
+                current = [False, None, []]
+                blocks.append(current)
+            current[2].append(line)
+        elif items and found:
+            current = [True, found.group(2), [line]]
+            blocks.append(current)
+        elif not line.strip():
+            if current is None:
+                continue
+            if current[0]:
+                rest = next((j for j in range(i + 1, len(lines)) if lines[j].strip()), None)
+                if rest is None or lines[rest][:1] in (" ", "\t") or item(rest):
+                    current[2].append(line)
+                    continue
+            current = None
+        else:
+            if current is None:
+                current = [False, None, []]
+                blocks.append(current)
+            current[2].append(line)
+    marks = [mark for is_item, mark, _ in blocks if is_item]
+    own = bool(marks) and None not in marks and len({int(mark) for mark in marks}) == len(marks)
+    result, count = [], 0
+    for is_item, mark, text in blocks:
+        while text and not text[-1].strip():
+            text.pop()
+        if is_item or not items:
+            count += 1
+            result.append((int(mark) if own else count, text))
+        else:
+            result.append((None, text))
+    return result
+
+
 def checks_block(issue: dict, headings: dict[str, str] | None) -> str:
-    """The label and the part of the issue under the heading of the checks, as the program reads it."""
+    """The label and the part of the issue under the heading of the checks, as the program reads it: each check with
+    its number, `Check <n>: <first line>` and its other lines as they are, and each paragraph with no number at its
+    place. With no text under the heading, the label of the part and the line of no part."""
     heading = (headings or cc.ISSUE_HEADINGS)[FIELD_CHECKS]
-    part = checks_part(str(issue.get("body") or ""), heading) or NO_PART
-    return f"{CHECKS_LABEL.format(heading=heading)}\n\n{part}\n"
+    blocks = numbered_checks(checks_part(str(issue.get("body") or ""), heading))
+    if not blocks:
+        return f"{CHECKS_LABEL.format(heading=heading)}\n\n{NO_PART}\n"
+    texts = []
+    for number, lines in blocks:
+        if number is None:
+            texts.append("\n".join(lines))
+            continue
+        found = ITEM_LINE.match(lines[0])
+        first = found.group(3) if found else lines[0]
+        texts.append("\n".join([CHECK_LINE.format(number=number, text=first), *lines[1:]]))
+    return f"{NUMBERED_LABEL.format(heading=heading)}\n\n" + "\n\n".join(texts) + "\n"
 
 
 def brief(issue: dict, instructions: list[str], checks: list[str], headings: dict[str, str] | None = None) -> str:

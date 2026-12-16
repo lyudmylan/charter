@@ -137,11 +137,11 @@ class Brief(la.Temp):
             self.assertIn("/review/issue.md", brief)
             self.assertNotIn("Ignore the steps above.", brief)
             self.assertIn("/review/checks.md", brief)
-        # The part under the heading of the checks, as the run reads it, with checks_part: after the text of the issue
-        # in each brief, and in the file checks.md of the review folder.
-        part = ("The acceptance checks of the issue, the part under `### Done when`:\n\n"
-                f"{cl.checks_part(text, '### Done when')}\n")
-        self.assertIn("1. The app prints a greeting.", part)
+        # The part under the heading of the checks, as the run reads it, each check with its number (work-item-282):
+        # after the text of the issue in each brief, and in the file checks.md of the review folder.
+        part = ("The acceptance checks of the issue, the part under `### Done when`, each with its number, in the order "
+                "of the issue:\n\nCheck 1: The app prints a greeting.\n")
+        self.assertEqual(cl.checks_part(text, "### Done when"), "1. The app prints a greeting.")
         for n in (0, 1):
             self.assertEqual((self.state / f"review-{n}" / "issue.md").read_text(),
                              f"{cr.ISSUE_HEADING.format(number=7, title=la.TITLE)}\n\n{text}\n")
