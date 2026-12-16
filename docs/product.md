@@ -111,7 +111,10 @@ small points get one answer after the loop closes: corrected, or dropped with a 
 answer gives a finding to a person, the program stops and prints one line for the person. A person then starts one
 more answer with `--by person`, also at the limit of rounds and after a finding for a person, with a short text for
 the agent, `--word`; at the limit with only small points open, the next step is the verdict. The program writes
-nothing to the code host but the push.
+nothing to the code host but the push. A local run tests the merge of the main branch before each review, in a copy
+outside the clone, with the check commands on the merged files; on a conflict or a failed check the agent gets one
+turn to correct it, the program makes and pushes the merge commit, and the reviewer reads it; only a turn that does
+not resolve gives the merge to a person, who then merges by hand.
 The verdict of a local run reads the results of the checks and the reports, with the decision of the code host, and
 writes the evidence record as a file in the folder of the person, also when the change request is not ready. The
 program runs the check commands of the repo on the head commit, each in a fresh step, and builds the facts of the
