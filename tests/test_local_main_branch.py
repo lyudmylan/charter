@@ -120,6 +120,12 @@ class Turn(Temp):
     def test_the_agent_resolves_a_conflict_before_the_review(self):
         """work-item-281, check 2."""
         tip = self.move_main({"app.py": "print('main')\n"})
+        # A hook of the clone that refuses each commit and push: the turn runs no hook.
+        hooks = self.clone / ".git" / "hooks"
+        hooks.mkdir(parents=True, exist_ok=True)
+        for name in ("pre-commit", "commit-msg", "pre-push"):
+            (hooks / name).write_text("#!/bin/sh\nexit 1\n")
+            (hooks / name).chmod(0o755)
         result = self.review(FAKE_SEVERITIES='["none"]', FAKE_CHANGES=json.dumps({"app.py": "print('hello main')\n"}))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(f"main branch: main at {tip} conflicts with {self.head}: app.py", result.stdout)
