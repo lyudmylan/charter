@@ -65,6 +65,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `isolation.tool` | text | The command of the container tool, for the kind `container`: one word, a name on the search path or a path, with no space, that does not start with `-`. Two values are tested: `docker`, and `container`, the container tool of Apple. Without a value: `docker`. A command of the local run refuses another value, and the field with the kind `sandbox-runtime`, since a setting with no effect misleads. Needs the version 0.4.0 of the core |
 | `isolation.hosts` | set | The hosts that the network of an agent of a local run reaches, for both kinds; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. It replaces `container.hosts` (version 0.3.63), which goes from the schema: a command of the local run refuses a contract that still holds it and names the new field. Needs the version 0.4.0 of the core |
 | `isolation.read` | set | More folders that a run with the kind `sandbox-runtime` can read, each an absolute path or a path that starts with `~/`, such as the tools of the repo in the home folder of the person. A command of the local run refuses another path, and the field with the kind `container`. Needs the version 0.4.0 of the core |
+| `lines.on` | flag | The flag of the lines of a local run, in the contract of a person: with `true`, each command of `charter-local` works in a copy of the repo that the program makes under `copies/` of the folder of the person, from the clone of `--root`, and removes at its end; the clone gets no change. Without a value: `false`, and each command works in the clone as before; a contract with no table `[lines]` reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. See "The list of a local run". Needs the version 0.5.10 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
@@ -1885,6 +1886,15 @@ with the sandbox runtime, gaps G1 to G7 of issue 255.
 A field for a folder for a step to write and a field for ignored paths that a run removes do not exist: the wrapper
 does both today, and a field comes when a second repo needs the same.
 
+The copies (version 0.5.10). With `[lines] on = true` in the contract of the person, a local run works in a copy of
+the repo, not in the clone: the program makes each copy under `copies/` of the folder of the person, from the clone of
+`--root`, and the program that made it removes it at its end; the clone gets no change, so point 6 holds for the copy
+and no clean-up of the clone is needed. The settings of a step close the folder of the person for reads as before and
+open again the copy only, for reads and writes, with `.git` of the copy closed for writes; `records/`, `reviews/`,
+`evidence/`, `queue.json`, and the contract stay closed. A tool folder of `isolation.read` serves each copy; the build
+output that git ignores stays in a copy from one issue of a list to the next, and goes with the copy. The program removes no folder that the person gave; see "The
+list of a local run" for the copies of a list and who removes them.
+
 ### The local run
 
 `charter-local` starts a local run on a ready issue of a repo that Charter does not control, with one command, and
@@ -2410,6 +2420,42 @@ A step that ends with a code other than 0 while `queue.stop` is there was ended 
 step too.
 A Ctrl-C or a SIGTERM of the program does the same. A `queue.stop` that a later start of `--queue` finds is the stop
 of an earlier list: the program removes it and says so.
+
+The copies (version 0.5.10): the flag of the lines, `[lines] on = true` in the contract of the person, field
+`lines.on`. Without a value it is false, and each command does what this section and the sections before it say, in
+the clone. With the flag on:
+
+1. `--root CLONE` names the source of each copy. No command of `charter-local` changes a file of the work tree, a
+   local branch, `HEAD`, or the index of the clone. A change in the work tree of the clone refuses no command and does
+   not reach a copy: the checks of a clean work tree and of an existing branch `run/<N>` of the start read the copy.
+2. A copy is a folder of `copies/` of the folder of the person, `copies/<stamp>-<pid>`: the time of its start and the
+   process id of the program that made it. The program makes it from the local clone, with no network: `git clone
+   --local`, which makes hard links of the object files on the same file system and copies them on another one. The
+   copy is a whole repo of its own: its `.git` is a folder, with no `objects/info/alternates` (a clone that borrows
+   objects gives them to the copy in a pack of its own) and no `.git` file that points to the clone, so git works in
+   it when it is the one folder of the repo in the isolation. The URL of its `origin` is the URL of `origin` of the
+   clone, so the push and each command of `gh` reach the same repo, and its git identity is the one of the clone. Its
+   work tree is the commit of `HEAD` of the clone. One line for each copy: `copy: <path>: made in <seconds> seconds`.
+3. `--queue` makes one copy at the start of the list, after the checks of the list, and writes its path and its
+   seconds into `queue.json`, the fields `copy` and `copy_seconds`. Each step of each issue runs with `--root <copy>`
+   and the path in the environment variable `CHARTER_LOCAL_COPY`, so a step makes no copy of its own. Between two
+   issues the steps leave the copy clean, as they leave the clone today; no copy goes between two issues. The program
+   of the list removes the copy when it ends: the list is finished, a stop (`--stop` or `queue.stop`), a refused start
+   of an issue, a step that cannot run, a Ctrl-C, or a SIGTERM. One line: `copy: <path>: removed`.
+4. A command alone, `--issue N`, `--review`, `--answer`, or `--verdict`, makes a temporary copy after the checks of the
+   contract, the folders, the tools, and the token, works in it, and removes it at its end, also after a refusal, a
+   failure, a Ctrl-C, or a SIGTERM. A later step takes `run/<N>` from `origin`, as `--review` fetches it, so it needs
+   no copy of the run.
+5. The continue of a list after a stop works in a new copy: an issue `at answer` or `at verdict` takes its branch from
+   `origin`.
+6. Who removes a copy: only the program that made it, at its end. A copy of a program that no longer lives, after a
+   kill or a restart of the computer, is removed by the next command of `charter-local` with the flag on for the same
+   folder of the person, before its work, with one line `copy: <path>: its program <pid> no longer lives: removed`. A
+   copy of a program that lives is never removed by another program; a process id that the computer gives again to
+   another program keeps the copy until that program ends. The program removes no folder that the caller gave, the
+   clone among them.
+7. A local branch that a command keeps, the branch `run/<N>` of a run that publishes nothing and the branch
+   `run/<N>-answer-<stamp>` of a failed answer, is in the copy and goes with it.
 
 The label: the program gives each step the label of the list in the environment variable `CHARTER_LOCAL_QUEUE`, and
 each container that the step starts carries `--label charter-local-queue=<label>` after `<tool> run`. A container

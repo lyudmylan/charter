@@ -9,6 +9,7 @@ expected, else with 0. It removes its temporary folder.
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -1562,8 +1563,59 @@ def list_of_a_local_run(work: Path) -> bool:
         contract.write_text(written)
     status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
                             text=True)
-    return step("a list of issues of a local run, the clone has no change", status, 0, "## main",
-                absent=("?", " M", "queue", "HEAD (no branch)"))
+    if not step("a list of issues of a local run, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "queue", "HEAD (no branch)")):
+        return False
+    return copies_of_a_local_run(work)
+
+
+def copies_of_a_local_run(work: Path) -> bool:
+    """The scenario "the copies of a local run" (work-item-292): with the clone, the bare origin, and the folder of the
+    scenario "a local run", a contract of the person with `[lines] on = true` and the tier of the scenario "a list of
+    issues of a local run", and its fake `gh` and fake `docker`, `charter-local --queue` with two issues prints the line
+    of the copy with its time, merges both, leaves no folder under `copies/`, and leaves the clone on `main` with no
+    change and no branch `run/<N>`; then `charter-local --review --issue <n>` on an open change request makes and
+    removes its own copy."""
+    clone, folder, origin = work / "local-app", work / "local-person", work / "local-origin.git"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true") + "\n[lines]\non = true\n")
+    log = work / "copies.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{work / 'queue-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_ORIGIN": str(origin)}
+    local = [str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone)]
+    copies = folder / "copies"
+    try:
+        run = subprocess.run([*local, "--queue", "10", "11"], cwd=work, capture_output=True, text=True, check=False,
+                             env=env)
+        made = re.findall(r"^copy: (\S+): made in \d+(?:\.\d+)? seconds$", run.stdout, re.MULTILINE)
+        if not step("the copies of a local run, a list in one copy", run, 0, "#10: merged\n#11: merged\n",
+                    f"copy: {copies}/", " seconds\n", ": removed\n") or len(made) != 1:
+            return False
+        left = subprocess.CompletedProcess([], 0 if not copies.exists() or not list(copies.iterdir()) else 1,
+                                           str(sorted(copies.iterdir()) if copies.exists() else []), "")
+        if not step("the copies of a local run, no folder under copies/ after the list", left, 0):
+            return False
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
+                                capture_output=True, text=True)
+        if not step("the copies of a local run, the clone has no change", status, 0, "## main",
+                    absent=("?", " M", "HEAD (no branch)")):
+            return False
+        branches = subprocess.run(["git", "branch", "--list", "run/10", "run/11"], cwd=clone, capture_output=True,
+                                  text=True)
+        if not step("the copies of a local run, the clone has no branch of the list", branches, 0,
+                    absent=("run/10", "run/11")):
+            return False
+        review = subprocess.run([*local, "--issue", "10", "--review"], cwd=work, capture_output=True, text=True,
+                                check=False, env=env)
+        if not step("the copies of a local run, a review in a copy of its own", review, 0, f"copy: {copies}/",
+                    " seconds\n", ": removed\n", "review: ") or (copies.exists() and list(copies.iterdir())):
+            return False
+    finally:
+        contract.write_text(written)
+    return True
 
 
 def main_branch_of_a_local_run(work: Path) -> bool:
