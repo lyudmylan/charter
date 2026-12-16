@@ -2562,8 +2562,8 @@ command with numbers alone does what it does above.
    holds, and whose needs are each closed. A need of the list is closed when its state in the list is `merged`, with
    no question to the code host; each other state, `waits for a person` too, is not closed. A need outside the list is
    closed when the code host gives the state `CLOSED` for it, `gh issue view D --json state`, a read only; a failed
-   question counts as not closed. An issue whose needs are not closed is skipped, and an issue after it that can start
-   starts. A need that an add puts into the list counts by its state in the list from then on. The needs hold back an
+   question, and one that takes more than 5 seconds, counts as not closed. An issue whose needs are not closed is
+   skipped, and an issue after it that can start starts. A need that an add puts into the list counts by its state in the list from then on. The needs hold back an
    issue `not started` only: an issue at a step went past its needs at its start.
 4. The questions to the code host: the program keeps an answer `CLOSED` for its life and asks again for a need that is
    not closed no sooner than each 10 seconds (the poll of the stop is 1 second). Before the list ends because no issue

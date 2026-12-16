@@ -555,9 +555,9 @@ def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     return result
 
 
-def gh(root: Path, *args: str) -> subprocess.CompletedProcess:
+def gh(root: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([GH, *args], cwd=root, capture_output=True, text=True, check=False,
-                          stdin=subprocess.DEVNULL)
+                          stdin=subprocess.DEVNULL, timeout=timeout)
 
 
 def detail_of(result: subprocess.CompletedProcess) -> str:
@@ -2691,6 +2691,7 @@ CLONE_WORD = "<CLONE>"      # the list does not record the clone: the person giv
 # an answer `CLOSED`, and asks again for a need that is not closed no sooner than `NEED_SECONDS`.
 NEED_SECONDS = 10.0         # more than the poll of the stop, at most one minute
 NEED_FIELDS = "state"
+NEED_TIMEOUT = 5.0          # the seconds of one question; a question that takes longer is not closed
 STATE_CLOSED = "closed"
 NEED_FORM = re.compile(r"^([^:]*):(.*)$")
 
@@ -3030,12 +3031,13 @@ class Queue:
                     if (self.states[need]["state"] != IS_MERGED if need in self.states else need not in self.outside)]
 
     def ask(self, need: int) -> None:
-        """`gh issue view D --json state`, a read only: `CLOSED` is kept; each other answer and a failed question is
-        not closed."""
+        """`gh issue view D --json state`, a read only: `CLOSED` is kept; each other answer, a failed question, and a
+        question that takes more than `NEED_TIMEOUT` seconds is not closed."""
         try:
-            result = gh(self.root or self.folder, "issue", "view", str(need), "--json", NEED_FIELDS)
+            result = gh(self.root or self.folder, "issue", "view", str(need), "--json", NEED_FIELDS,
+                        timeout=NEED_TIMEOUT)
             data = json.loads(result.stdout) if result.returncode == 0 else None
-        except (OSError, json.JSONDecodeError):
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
             data = None
         self.asked[need] = time.monotonic()
         if isinstance(data, dict) and str(data.get("state") or "").lower() == STATE_CLOSED:

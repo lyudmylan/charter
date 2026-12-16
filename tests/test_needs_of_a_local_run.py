@@ -358,6 +358,20 @@ class Outside(Temp):
         self.assertEqual(self.states(), {10: "merged", 20: "merged"})
 
 
+    def test_a_question_that_hangs_is_not_closed(self):
+        """work-item-295, check 7: a `gh` that hangs stops after `NEED_TIMEOUT` seconds, and its need is not closed."""
+        (self.fake / "gh").write_text("#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n")
+        queue = cl.Queue(self.folder, [20])
+        queue.needs = {20: [90]}
+        queue.root = self.clone
+        began = time.monotonic()
+        with mock.patch.object(cl, "NEED_TIMEOUT", 0.5):
+            queue.ask_due(force=True)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(queue.waits_for(20), [90])
+        self.assertIn(90, queue.asked)
+
+
 class State(Temp):
     def test_the_state_holds_the_needs_and_the_continue_keeps_them(self):
         """work-item-295, check 9."""
