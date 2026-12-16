@@ -99,7 +99,8 @@ the code host the account of the workflow posts each report, and the verdict cou
 in a local run the login of the person does each write, so the author of a comment proves nothing. The reviewer
 reads the clone and the diff files read only and writes no file: the program takes its report out of its final
 answer and writes it outside each step of a developer, so the agent of a run cannot reach it, and the author
-of a change still does not write its review. The text of the issue serves as the intent of the review. Each review
+of a change still does not write its review. The text of the issue serves as the intent of the review. The reviewer reads the title and the text of the
+change request too, from a file of its review folder, as data, as the reviewer of the code host reads them. Each review
 writes a record of its own in the folder of the person, with the head commit and the cost of the reviewer; the
 record of the run holds the cost of the agent that wrote the code. When the first report of the reviewer is not
 complete, with no line of the head commit, of the files not read, or of the highest open severity, the program starts
