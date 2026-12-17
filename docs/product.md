@@ -166,6 +166,10 @@ A change request that meets a conflict with the moved main branch, or a check th
 back to a build line, and the merge line takes the next one: there an agent takes the main branch in, the reviewer
 reads the new commit, the answers and the decision follow, and the change request comes back ready with no stop for a
 person, two times at most; a refusal of the code host still waits for a person.
+The merge line tests the change requests that are ready at the same time as one group, with one run of the check
+commands: the newest main branch with each of them merged into it, in the order in which they became ready, then the
+merge of each, one after the other, at its own head commit. A conflict sends that one back to a build line, and a
+failed check tests each one alone; the measure counts one run of the checks for the group and names its size.
 
 ## Who does the work
 

@@ -278,6 +278,21 @@ decision that would merge gives `ready` again, at the end of the order of the me
 person as above. Two times back at most: at the third such end the issue waits for a person, `back to build 3 times:
 <reason>`. The summary names `#N: back to build: <reason>`, the continue gives such an issue to a build line with its
 count, and the line `measure: #N: ...` ends with `; times back <n>`.
+
+The group of the merge line: when the merge line is free, it takes each issue `ready` at that moment, in the order in
+which they became ready, as one group, with no wait and no fixed size; each names the group in its field `group` of
+`queue.json` while it is `at merge`. A group of one is the merge above. A group of two or more runs one step,
+`charter-local --verdict --part merge --group N N ...`, in the copy of the merge line: the newest main branch and the
+head commit of each change request merged into it in the order of the group, with no push, each check command one time
+on the result, then `gh pr merge --merge --match-head-commit` of each head commit in that order, with no further check
+while the main branch moved only by the merges of the group (else the rest is tested again). A conflict in the test
+sends that change request back to build and the test goes on with the others; a failed check gives each change request
+to the merge part alone; a refusal because a branch is not up to date merges the rest one at a time, with one line
+`merge line: the code host refused the merge of #N: its branch is not up to date: ...`. Its output is one file
+`outputs/<stamp>-group-<N>-<M>-merge.log`, with the lines `merge line: the group #N #M: the test starts: <path>` and
+`... the test ends with the exit code <code>: <path>`; the evidence record of each change request that it ends names
+`group`, `group_commit`, `group_base`, and `group_checks`; the measure holds each group in `groups`, with one run of the
+check commands, and one line `measure: groups: #N #M (size 2)`.
 """
 
 from __future__ import annotations
@@ -2602,6 +2617,21 @@ EVIDENCE_GLOB = "*-issue-{number}.json"
 # merge, and a failed step are no such end.
 BACK_KEY = "back"
 BACK_TO_BUILD = 4
+# The step of a group of the merge line (work-item-306): `--verdict --part merge --group N N ...` tests the change
+# requests of the group as one, on the newest main branch, with one run of the check commands, and merges each of them
+# at its head commit. Each issue of the group ends with one line `#N: <end>`: a line of the merge part (`merge: ...`), a
+# line `reason: ...`, or `alone: ...`, which the list merges by the merge part alone. The evidence record of each change
+# request that the group ends names the group, the commit of the test, its base, and the result of each check on it.
+ALONE_PREFIX = "alone: "
+GROUP_END = re.compile(r"^#(\d+): (.*)$")
+GROUP_RECORD_ISSUES, GROUP_RECORD_COMMIT, GROUP_RECORD_BASE, GROUP_RECORD_CHECKS = (
+    "group", "group_commit", "group_base", "group_checks")
+GROUP_MESSAGE = "Merge {branch} into the test of the group"
+# The text of a refusal of the code host because the branch of a change request is not up to date with its base.
+NOT_UP_TO_DATE = re.compile(r"not up to date|out of date|out-of-date", re.IGNORECASE)
+# The prefix of each line of the output of the check commands in the output of the step of a group: that output comes
+# from the code of the change requests, and a line of it is no line `#N: <end>` and no line that the screen shows.
+GROUP_CHECK_PREFIX = "check | "
 
 MSG.update({
     "verdict_step": "verdict: {text}",
@@ -2619,6 +2649,20 @@ MSG.update({
     "back": "merge: back to build: {cause}; change request: {url}; evidence record: {path}",
     "not_handed": ("the head commit {head} of the change request is not the commit of an evidence record that handed "
                    "it to the merge line: {found}"),
+    "group_end": "#{number}: {line}",
+    "group_test": "group: {numbers}: the test on the main branch {base} at {tip}",
+    "group_into": "group: #{number}: {head} merged into the test",
+    "group_conflict": "group: #{number}: {head} conflicts with the test: {detail}",
+    "group_passes": "group: the test {commit} of {numbers} passes each check",
+    "group_fails": "group: the test {commit} of {numbers} fails the check {command}: each change request is tested alone",
+    "group_moved": ("group: the main branch {base} moved to {tip} by a merge that is not of the group: the test runs "
+                    "again for {numbers}"),
+    "group_retest": "group: the test runs again for {numbers}: the test held #{number}, which did not merge",
+    "group_other_base": "its base branch {base} is not the base branch {first} of the group",
+    "group_alone_check": "the test of the group failed the check {command}",
+    "group_alone_behind": "the code host refused the merge of #{number}: its branch is not up to date",
+    "one_at_a_time": ("merge line: the code host refused the merge of #{number}: its branch is not up to date: the rest "
+                      "of the group merges one at a time: {numbers}"),
 })
 
 
@@ -2827,25 +2871,26 @@ def handed_record(folder: Path, number: int) -> dict | None:
 
 
 def end_of_merge(start: Start, record: dict, outcome: dict, url: str, passed: bool, reasons: list[str],
-                 part: str | None = None) -> int:
+                 part: str | None = None, prefix: str = "") -> int:
     """The end of the verdict and of its merge part: the outcome of the merge into the evidence record, the record
     written, and its lines. Returns the exit code. For the merge part only, a conflict or a failed check gives the line
     `merge: back to build: ...` and the exit code BACK_TO_BUILD, only with the flags `lines.on` and
-    `lines.merge_line` of the contract of the person; the verdict without a part ends as before."""
+    `lines.merge_line` of the contract of the person; the verdict without a part ends as before. The step of a group
+    gives each line the prefix `#N: ` of its issue."""
     record.update({RECORD_URL: url, RECORD_MERGE: outcome["outcome"], RECORD_UPDATE: outcome[RECORD_UPDATE],
                    RECORD_UPDATE_CHECKS: outcome[RECORD_UPDATE_CHECKS]})
     path = write_evidence(start, record)
     if outcome["outcome"] == MERGED:
-        print(msg("merged", commit=outcome["commit"], url=url, path=path))
+        print(prefix + msg("merged", commit=outcome["commit"], url=url, path=path), flush=True)
         return cc.PASS
     if outcome["outcome"] == HANDED:
-        print(msg("handed", url=url, commit=outcome["commit"], path=path))
+        print(prefix + msg("handed", url=url, commit=outcome["commit"], path=path))
         return cc.PASS
     if part == PART_MERGE and outcome.get(BACK_KEY) and lines_on(start.contract) and merge_line_on(start.contract):
-        print(msg("back", cause=outcome["cause"], url=url, path=path))
+        print(prefix + msg("back", cause=outcome["cause"], url=url, path=path), flush=True)
         return BACK_TO_BUILD
     line = PERSON_LINE.format(reason=outcome["cause"]) if outcome["cause"] else person_line(reasons)
-    print(msg("person_merges", line=line, url=url, path=path))
+    print(prefix + msg("person_merges", line=line, url=url, path=path), flush=True)
     return PERSON_DECIDES if passed and outcome["outcome"] == PERSON_MERGES else cc.FAIL
 
 
@@ -2862,6 +2907,189 @@ def merge_part(start: Start, pr: dict, head: str, url: str) -> int:
                      RECORD_UPDATE: None, RECORD_UPDATE_CHECKS: None}
     merge_change(start, pr, head, outcome)
     return end_of_merge(start, record, outcome, url, True, list(record.get(cg.JSON_KEY_REASONS) or []), PART_MERGE)
+
+
+class Member:
+    """A change request of a group of the merge line: the start of its issue, its change request, its head commit, its
+    address, and its newest evidence record, which handed that head commit to the merge line."""
+
+    def __init__(self, start: Start, pr: dict, head: str, url: str, record: dict):
+        self.start, self.pr, self.head, self.url, self.record = start, pr, head, url, record
+        self.number = start.number
+
+
+def group_say(number: int, line: str) -> None:
+    """The end of one issue of a group, `#N: <line>`, which the program of the list reads."""
+    print(msg("group_end", number=number, line=line), flush=True)
+
+
+def group_member(first: Start, number: int) -> Member | None:
+    """One issue of a group: the start of the first issue with the number of this one, its open change request, the
+    fetched `run/<N>` that is its head commit, and its newest evidence record that handed that head commit to the merge
+    line. An issue that fails one of these leaves the group with its line `#N: reason: ...`: None."""
+    start = copy.copy(first)
+    start.number, start.branch = number, BRANCH_FORM.format(number=number)
+    try:
+        pr = change_request(start)
+    except Refused as e:
+        group_say(number, msg("reason", reason=str(e)))
+        return None
+    head = str(pr["headRefOid"])
+    tip = fetched(first.root, f"refs/heads/{start.branch}")
+    if tip != head:
+        group_say(number, msg("reason", reason=msg("other_head", branch=start.branch, fetched=tip, head=head)))
+        return None
+    record = handed_record(start.folder, number)
+    if record is None or record.get(cg.FACT_HEAD_COMMIT) != head:
+        found = record.get(cg.FACT_HEAD_COMMIT) if record else "none"
+        group_say(number, msg("reason", reason=msg("not_handed", head=head, found=found)))
+        return None
+    return Member(start, pr, head, str(pr.get("url") or f"#{pr.get('number')}"), record)
+
+
+def group_test(first: Start, base_ref: str, members: list[Member]) -> tuple[str, str, list[Member],
+                                                                              list[tuple[Member, str]]]:
+    """The test of a group, in the copy of the merge line: the base branch fetched, the copy detached at its tip, and
+    the head commit of each change request merged into it, one after the other, in the order of the group. A merge
+    with a conflict is aborted, and the test goes on with the others. Pushes nothing. Returns the tip, the commit of
+    the test, the change requests in the test, and each change request with a conflict with its cause."""
+    root = first.root
+    tip = fetched(root, base_ref)
+    print(msg("group_test", numbers=numbers_text([m.number for m in members]), base=base_ref, tip=tip), flush=True)
+    git(root, "checkout", "--quiet", "--detach", tip)
+    name, mail = identity(root)
+    in_test: list[Member] = []
+    conflicts: list[tuple[Member, str]] = []
+    for member in members:
+        merged = git(root, "-c", f"user.name={name}", "-c", f"user.email={mail}", "merge", "--quiet", "--no-ff",
+                     "--no-edit", "--no-verify", "-m", GROUP_MESSAGE.format(branch=member.start.branch), member.head,
+                     check=False)
+        if merged.returncode != 0:
+            files = conflict_files(root)
+            git(root, "merge", "--abort", check=False)
+            tidy(root)
+            if not files:
+                raise Ended(FAILED_STEP, msg("step_failed", step="git merge", detail=detail_of(merged)))
+            detail = f"{detail_of(merged)} ({', '.join(files)})"
+            print(msg("group_conflict", number=member.number, head=member.head, detail=detail), flush=True)
+            conflicts.append((member, msg("conflict", base=base_ref, head=member.head, detail=detail)))
+            continue
+        print(msg("group_into", number=member.number, head=member.head), flush=True)
+        in_test.append(member)
+    return tip, git(root, "rev-parse", "HEAD").stdout.strip(), in_test, conflicts
+
+
+def moved_by_group(root: Path, base: str, now: str, heads: list[str]) -> bool:
+    """Whether the main branch of the code host is still the base of the test, or moved only by the merges of the
+    group: its tip is the base, or each commit on its first parent line since the base is a merge commit whose second
+    parent is the head commit of a change request of the group that merged."""
+    if now == base:
+        return True
+    found = git(root, "rev-list", "--first-parent", "--parents", now, f"^{base}", check=False)
+    rows = [line.split() for line in found.stdout.splitlines()] if found.returncode == 0 else []
+    if not rows or len(rows) > len(heads):
+        return False
+    return all(len(row) == 3 and row[2] in heads for row in rows) and rows[-1][1] == base
+
+
+def group_merges(first: Start, base_ref: str, tip: str, fields: dict, pending: list[Member]) -> list[Member]:
+    """The merges of a group whose test passed: for each change request in the order of the group, the main branch of
+    the code host read again, the wait of B15, and `gh pr merge --merge --match-head-commit` of its head commit, with
+    no further check command. Returns the change requests to test again: the ones not merged yet when the main branch
+    moved by a merge that is not of the group, or the ones after a refused merge, whose test held it. A refusal because
+    a branch is not up to date gives the rest of the group, that change request among them, to the merge part alone."""
+    root = first.root
+    heads: list[str] = []
+    for index, member in enumerate(pending):
+        now = fetched(root, base_ref)
+        if not moved_by_group(root, tip, now, heads):
+            rest = pending[index:]
+            print(msg("group_moved", base=base_ref, tip=now, numbers=numbers_text([m.number for m in rest])), flush=True)
+            return rest
+        outcome: dict = {"outcome": PERSON_MERGES, "cause": None, "commit": None, RECORD_UPDATE: None,
+                         RECORD_UPDATE_CHECKS: None}
+        conflict = wait_mergeable(root, str(member.pr.get("number")), member.head)
+        result = None if conflict else gh(root, "pr", "merge", str(member.pr.get("number")), "--merge",
+                                          "--match-head-commit", member.head)
+        if result is not None and result.returncode == 0:
+            measure_entry(ENTRY_MERGE, end=utc_now(), commit=member.head, issue=member.number)
+            outcome.update(outcome=MERGED, commit=member.head)
+            end_of_merge(member.start, {**member.record, **fields}, outcome, member.url, True, [], PART_MERGE,
+                         msg("group_end", number=member.number, line=""))
+            heads.append(member.head)
+            continue
+        if result is not None and NOT_UP_TO_DATE.search(f"{result.stdout}\n{result.stderr}"):
+            rest = pending[index:]
+            print(msg("one_at_a_time", number=member.number, numbers=numbers_text([m.number for m in rest])),
+                  flush=True)
+            for each in rest:
+                group_say(each.number, ALONE_PREFIX + msg("group_alone_behind", number=member.number))
+            return []
+        if conflict:
+            outcome.update(outcome=MERGE_REFUSED, cause=conflict, **{BACK_KEY: True})
+        else:
+            outcome.update(outcome=MERGE_REFUSED, cause=msg("merge_refused", commit=member.head,
+                                                             detail=detail_of(result)))
+        end_of_merge(member.start, {**member.record, **fields}, outcome, member.url, True, [], PART_MERGE,
+                     msg("group_end", number=member.number, line=""))
+        rest = pending[index + 1:]
+        if rest:
+            print(msg("group_retest", numbers=numbers_text([m.number for m in rest]), number=member.number),
+                  flush=True)
+        return rest
+    return []
+
+
+def verdict_group(contract: Path, root: Path, numbers: list[int]) -> int:
+    """The step of a group of the merge line, `--verdict --part merge --group N N ...`: the change requests of the
+    group tested as one on the newest main branch, in the copy of the merge line, with one run of the check commands,
+    and merged one after the other at their head commits. Each issue ends with one line `#N: ...`. Starts no agent and
+    needs no token of Claude. Returns 0 when each issue got its line; a refusal of the start raises Refused."""
+    first = check_start(contract, root, numbers[0], review=True, token=False)
+    root = first.root
+    original = current_ref(root)
+    try:
+        members = [member for member in (group_member(first, number) for number in numbers) if member is not None]
+        base_ref = str(members[0].pr["baseRefName"]) if members else ""
+        pending: list[Member] = []
+        for member in members:
+            if str(member.pr["baseRefName"]) != base_ref:
+                group_say(member.number, ALONE_PREFIX + msg("group_other_base", base=member.pr["baseRefName"],
+                                                             first=base_ref))
+            else:
+                pending.append(member)
+        while pending:
+            tip, commit, in_test, conflicts = group_test(first, base_ref, pending)
+            fields = {GROUP_RECORD_ISSUES: list(numbers), GROUP_RECORD_COMMIT: commit, GROUP_RECORD_BASE: tip,
+                      GROUP_RECORD_CHECKS: None}
+            for member, cause in conflicts:
+                outcome = {"outcome": UPDATE_FAILED, "cause": cause, "commit": None, RECORD_UPDATE: None,
+                           RECORD_UPDATE_CHECKS: None, BACK_KEY: True}
+                end_of_merge(member.start, {**member.record, **fields}, outcome, member.url, True, [], PART_MERGE,
+                             msg("group_end", number=member.number, line=""))
+            pending = in_test
+            if not pending:
+                break
+            results, output = check_results(first)
+            sys.stdout.write("".join(f"{GROUP_CHECK_PREFIX}{line}\n" for line in output.splitlines()))
+            sys.stdout.flush()
+            fields[GROUP_RECORD_CHECKS] = results
+            names = numbers_text([m.number for m in pending])
+            failed = [command for command, state in results.items() if state != cg.CHECK_PASS]
+            if failed:
+                print(msg("group_fails", commit=commit, numbers=names, command=failed[0]), flush=True)
+                for member in pending:
+                    group_say(member.number, ALONE_PREFIX + msg("group_alone_check", command=failed[0]))
+                break
+            print(msg("group_passes", commit=commit, numbers=names), flush=True)
+            pending = group_merges(first, base_ref, tip, fields, pending)
+        return cc.PASS
+    except Ended as e:
+        print(msg("reason", reason=e.reason))
+        return cc.FAIL
+    finally:
+        tidy(root)
+        go_back(root, original)
 
 
 def verdict(contract: Path, root: Path, number: int, part: str | None = None) -> int:
@@ -2949,6 +3177,14 @@ PART_FLAGS = {STEP_VERDICT: ("--part", PART_DECISION), STEP_MERGE: ("--verdict",
 BACK = "back to build"
 BACK_FIELD = "times_back"
 BACK_LIMIT = 2
+# The group of the merge line (work-item-306): when the merge line is free, it takes each issue `ready` at that moment,
+# in the order of `ready_at`. A group of two or more runs one step of the group, `--verdict --part merge --group N N
+# ...`, and each of its issues names the group in the field `group` of `queue.json` while it is `at merge`; a group of
+# one runs the step `merge` of today. The output of the step of a group is one file of `outputs/` that names each issue.
+GROUP_FIELD = "group"
+GROUP_FLAG = "--group"
+GROUP_OUTPUT_NAME = "{stamp}-group-{numbers}-{step}.log"
+GROUP_SCREEN_PREFIX = "merge line: "        # a line of the output of a group that the screen shows too
 STATES = (NOT_STARTED, IS_MERGED, WAITS, *(AT_PREFIX + step for step in STEP_FLAGS), *HANDED_STATES, BACK)
 ENDED_STATES = (IS_MERGED, WAITS)
 # The lines of a step that give the reason of an issue that waits for a person, and the line of the outcome of a run.
@@ -2986,6 +3222,8 @@ NEED_FORM = re.compile(r"^([^:]*):(.*)$")
 MEASURES_DIR = "measures"
 MEASURE_NAME = "{stamp}-{pid}.json"
 ENTRIES_NAME = "{stamp}-issue-{number}-{step}.jsonl"
+GROUP_ENTRIES_NAME = "{stamp}-group-{numbers}-{step}.jsonl"
+MEASURE_GROUPS = "groups"
 MEASURE_FIELD = "measure"
 MEASURE_READY, MEASURE_MERGED, MEASURE_COST = "ready", "merged", "cost_usd"
 # A record of an issue under `records/`: a run, `-review`, `-answer`, and `-main`.
@@ -3044,6 +3282,10 @@ MSG.update({
                      "in {check_seconds} s; turns on the main branch {turns}; agent starts {agents}; cost {cost} USD"),
     "measure_path": "measure: {path}",
     "measure_back": "; times back {times}",
+    "measure_groups": "measure: groups: {groups}",
+    "measure_group": "{numbers} (size {size})",
+    "group_start": "merge line: the group {numbers}: the test starts: {path}",
+    "group_stop": "merge line: the group {numbers}: the test ends with the exit code {code}: {path}",
 })
 
 
@@ -3416,12 +3658,33 @@ class Measure:
         return self.issues.setdefault(number, {"number": number, "steps": [], MEASURE_READY: None,
                                                MEASURE_MERGED: None})
 
-    def entries(self, number: int, step: str) -> Path:
-        """The path of a new file of the entries of one step, under `measures/<name of the measure>/`."""
+    def entries(self, number: int, step: str, group: list[int] | None = None) -> Path:
+        """The path of a new file of the entries of one step, under `measures/<name of the measure>/`; for the step of
+        a group of the merge line, a file that names each issue of the group."""
         folder = self.path.parent / self.path.stem
         folder.mkdir(parents=True, exist_ok=True)
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)
+        if group:
+            return folder / GROUP_ENTRIES_NAME.format(stamp=stamp, numbers="-".join(str(n) for n in group), step=step)
         return folder / ENTRIES_NAME.format(stamp=stamp, number=number, step=step)
+
+    def group(self, numbers: list[int], line: int | str, start: str, end: str, code: int | None, stopped: bool,
+              entries: Path) -> None:
+        """The step of a group of the merge line that ended: one entry of `groups`, with its issues, its size, its
+        times, its exit code, and the runs of the check commands of its test, which count here once and in no issue.
+        `merged` of each issue of the group is the end of its own merge command, its merge entry."""
+        found = entries_of(entries)
+        checks = [each for each in found if each.get("kind") == ENTRY_CHECK
+                  and isinstance(each.get("start"), str) and isinstance(each.get("end"), str)]
+        self.data.setdefault(MEASURE_GROUPS, []).append({
+            "issues": list(numbers), "size": len(numbers), "line": line, "part": len(self.data["parts"]),
+            "start": start, "end": end, "code": code, "stopped": stopped, "entries": str(entries),
+            "checks": len(checks),
+            "check_seconds": round(sum(seconds_between(each["start"], each["end"]) for each in checks), 3)})
+        for each in found:
+            if (each.get("kind") == ENTRY_MERGE and type(each.get("issue")) is int and each["issue"] in numbers
+                    and isinstance(each.get("end"), str)):
+                self.issue(each["issue"])[MEASURE_MERGED] = each["end"]
 
     def step(self, number: int, step: str, line: int, start: str, end: str, code: int | None, stopped: bool,
              entries: Path, before: set[str]) -> None:
@@ -3509,6 +3772,12 @@ class Measure:
             "start": parts[0]["start"], "end": parts[-1]["end"],
             "work_seconds": round(sum(max(0.0, seconds_between(each["start"], each["end"])) for each in parts), 3),
             "counts": counts, "idle_seconds": round(idle, 3), "issues": issues})
+        groups = self.data.get(MEASURE_GROUPS)
+        if groups:
+            # The runs of the check commands of the list: each issue, and the test of each group once.
+            self.data["checks"] = sum(each["checks"] for each in issues) + sum(g.get("checks") or 0 for g in groups)
+            self.data["check_seconds"] = round(sum(each["check_seconds"] for each in issues)
+                                               + sum(g.get("check_seconds") or 0 for g in groups), 3)
         write_atomic(self.path, json.dumps(self.data, indent=2) + "\n")
 
     def show(self, queue: "Queue") -> None:
@@ -3530,12 +3799,20 @@ class Measure:
                       merged=seconds(each["ready_to_merged_seconds"]), checks=each["checks"],
                       check_seconds=f"{each['check_seconds']:.1f}", turns=each["main_turns"],
                       agents=each["agent_starts"], cost=f"{each[MEASURE_COST]:.4f}") + back)
+        groups = [each for each in self.data.get(MEASURE_GROUPS) or [] if isinstance(each, dict)]
+        for each in groups:
+            sums["checks"] += each.get("checks") or 0
+            sums["check_seconds"] += each.get("check_seconds") or 0
         counts = self.data.get("counts") or {}
         print(msg("measure_list", work=seconds(self.data.get("work_seconds")), lines=self.data.get("lines"),
                   counts="; ".join(f"{name} {counts.get(name, 0)}" for name in MEASURE_STATES),
                   idle=seconds(self.data.get("idle_seconds")), checks=sums["checks"],
                   check_seconds=f"{sums['check_seconds']:.1f}", turns=sums["main_turns"], agents=sums["agent_starts"],
                   cost=f"{sums[MEASURE_COST]:.4f}"))
+        if groups:
+            print(msg("measure_groups", groups="; ".join(
+                msg("measure_group", numbers=numbers_text(each.get("issues") or []), size=each.get("size"))
+                for each in groups)))
         print(msg("measure_path", path=self.path), flush=True)
 
 
@@ -3577,6 +3854,8 @@ class Queue:
         # line merges, in its copy `{path, seconds}`; else False and None, and `queue.json` holds no such field.
         self.merge_line = False
         self.merge_copy: dict | None = None
+        # Set when an issue becomes `ready`: a merge line that is free takes it at once, with no wait for a poll.
+        self.readied = threading.Event()
 
     def waits_for(self, number: int) -> list[int]:
         """The needs of an issue `not started` that are not closed, in the order of its form: a need of the list is
@@ -3650,15 +3929,16 @@ class Queue:
         with self.lock:
             return any(self.states[number]["state"] in HANDED_STATES for number in self.numbers)
 
-    def next_ready(self) -> int | None:
-        """The issue `ready` that became ready first, now `at merge` on the merge line; or None."""
+    def next_group(self) -> list[int]:
+        """Each issue `ready` at this moment, in the order in which they became ready (then the order of the list), now
+        `at merge` on the merge line: the group of the merge line. A group of two or more names itself in the field
+        `group` of each of its issues. No wait for more, and no fixed size; an empty list when none is ready."""
         with self.lock:
             found = [number for number in self.numbers if self.states[number]["state"] == READY]
-            if not found:
-                return None
-            number = min(found, key=lambda n: (str(self.states[n].get(READY_FIELD) or ""), self.numbers.index(n)))
-            self.set(number, AT_MERGE, line=MERGE_LINE)
-            return number
+            group = sorted(found, key=lambda n: (str(self.states[n].get(READY_FIELD) or ""), self.numbers.index(n)))
+            for number in group:
+                self.set(number, AT_MERGE, line=MERGE_LINE, group=group if len(group) > 1 else None)
+            return group
 
     def pr_head(self, number: int) -> str | None:
         """The head commit of the change request of `run/<N>`, `gh pr view` a read only; None when it gives none."""
@@ -3792,10 +4072,11 @@ class Queue:
         return queue
 
     def set(self, number: int, state: str, reason: str | None = None, line: int | None = None,
-            back: int | None = None) -> None:
+            back: int | None = None, group: list[int] | None = None) -> None:
         """The state of an issue, with the line that holds it while it is at work on a line. An issue that becomes
         `ready` gets the time now in `ready_at`; `at merge` and a `ready` again keep it. The count of the times back,
-        `times_back`, stays, or becomes `back`."""
+        `times_back`, stays, or becomes `back`. `group`: the issues of its group of the merge line, only while it is
+        `at merge` in a group of two or more."""
         with self.lock:
             old = self.states.get(number, {})
             kept = old.get(KEPT_FIELD)
@@ -3806,8 +4087,11 @@ class Queue:
                 ready = ready or utc_now()
             self.states[number] = {"state": state, "reason": reason, **({"line": line} if line is not None else {}),
                                    **({KEPT_FIELD: kept} if kept else {}), **({READY_FIELD: ready} if ready else {}),
-                                   **({BACK_FIELD: times} if times else {})}
+                                   **({BACK_FIELD: times} if times else {}),
+                                   **({GROUP_FIELD: list(group)} if group else {})}
             self.write()
+            if state == READY:
+                self.readied.set()
 
     def keep(self, saved: list[tuple[int | None, str, Path]]) -> None:
         """The file of `kept/` on each issue of the list whose branch it holds, field `kept` of `queue.json`."""
@@ -3846,6 +4130,15 @@ class Queue:
             return
         with self.lock:
             self.measure.step(number, step, line, start, end, code, stopped, entries, before)
+            self.write()
+
+    def measured_group(self, numbers: list[int], line: int | str, start: str, end: str, code: int | None,
+                       stopped: bool, entries: Path) -> None:
+        """The step of a group of the merge line that ended, into the measure, and both files written."""
+        if self.measure is None:
+            return
+        with self.lock:
+            self.measure.group(numbers, line, start, end, code, stopped, entries)
             self.write()
 
     def hold(self, line: int | None) -> None:
@@ -3907,7 +4200,7 @@ def echo(stream, lines: list[str]) -> None:
         lines.append(line.rstrip("\n"))
 
 
-def end_step(queue: Queue, process: subprocess.Popen, step: str, number: int) -> None:
+def end_step(queue: Queue, process: subprocess.Popen, step: str, number: int | str) -> None:
     """The end of the agent that works: the kill of the containers of the list by the container tool of the contract,
     then the end of the process group of the step; for the sandbox runtime, its SIGTERM makes the step end the group
     of `srt` and its agent."""
@@ -3929,21 +4222,28 @@ def end_step(queue: Queue, process: subprocess.Popen, step: str, number: int) ->
     shown(msg("queue_ended", step=step, number=number, ids=" ".join(ids) or "none"))
 
 
-def output_of(queue: Queue, number: int, step: str) -> Path:
+def output_of(queue: Queue, number: int, step: str, group: list[int] | None = None) -> Path:
     """A new file of the output of one step of an issue, under `outputs/` of the folder of the person: the time of its
-    start, the issue, and the step, so a step that runs again writes a new file."""
+    start, the issue, and the step, so a step that runs again writes a new file. The step of a group of the merge line
+    names each issue of the group, `<stamp>-group-<N>-<M>-merge.log`."""
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)
     folder = queue.folder.resolve() / OUTPUTS_DIR
     folder.mkdir(exist_ok=True)
+    if group:
+        return folder / GROUP_OUTPUT_NAME.format(stamp=stamp, numbers="-".join(str(n) for n in group), step=step)
     return folder / OUTPUT_NAME.format(stamp=stamp, number=number, step=step)
 
 
-def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | None, list[str]]:
+def run_step(queue: Queue, number: int, step: str, place: Place,
+             group: list[int] | None = None) -> tuple[int | None, list[str]]:
     """One step of an issue as a child process in a process group of its own, with the label of the list in its
     environment. Without a line, its output is shown; with a line, it goes into a file of its own, and the screen
     shows one line at its start and one at its end. Returns its exit code, or None when the stop, a Ctrl-C, or a
-    SIGTERM ended it (also a step that failed while the stop file was there), and its lines."""
-    command = [*STEP_PROGRAM, "--contract", str(place.contract), "--root", str(place.root), "--issue", str(number),
+    SIGTERM ended it (also a step that failed while the stop file was there), and its lines. With `group`, the step
+    `merge` of a group of the merge line, `--group N N ...` in place of `--issue N`: one file of output and one file of
+    entries of the measure for the group."""
+    who = ["--group", *map(str, group)] if group else ["--issue", str(number)]
+    command = [*STEP_PROGRAM, "--contract", str(place.contract), "--root", str(place.root), *who,
                *step_flags(queue, step)]
     if step in (STEP_ANSWER, STEP_REVIEW) and place.skill is not None:
         command += ["--skill", str(place.skill)]
@@ -3958,7 +4258,7 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
     before: set[str] = set()
     if queue.measure is not None:
         with queue.lock:
-            entries = queue.measure.entries(number, step)
+            entries = queue.measure.entries(number, step, group)
         env[MEASURE_VARIABLE] = str(entries)
         before = record_names(queue.measure.folder)
     began = utc_now()
@@ -3972,8 +4272,9 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
                                        stderr=subprocess.STDOUT, text=True, errors="replace", env=env,
                                        start_new_session=True)
         else:
-            out = output_of(queue, number, step)
-            shown(msg("merge_start", number=number, path=out) if step == STEP_MERGE
+            out = output_of(queue, number, step, group)
+            shown(msg("group_start", numbers=numbers_text(group), path=out) if group
+                  else msg("merge_start", number=number, path=out) if step == STEP_MERGE
                   else msg("line_start", number=number, line=place.line, step=step, path=out))
             with out.open("w") as handle:
                 process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT,
@@ -3984,6 +4285,7 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
         reader = threading.Thread(target=echo, args=(process.stdout, lines), daemon=True)
         reader.start()
     code: int | None = None
+    ended_who = " #".join(str(n) for n in group) if group else number
     try:
         while code is None:
             try:
@@ -3991,20 +4293,22 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
             except subprocess.TimeoutExpired:
                 if queue.stop.exists():
                     shown(msg("queue_stopped", path=queue.stop))
-                    end_step(queue, process, step, number)
+                    end_step(queue, process, step, ended_who)
                     break
                 if place.ended is not None and place.ended.is_set():
-                    end_step(queue, process, step, number)
+                    end_step(queue, process, step, ended_who)
                     break
     except KeyboardInterrupt:
-        end_step(queue, process, step, number)
+        end_step(queue, process, step, ended_who)
         code = None
     if code not in (None, cc.PASS) and queue.stop.exists():
         # The stop killed the containers before the poll saw its file: the step ended by the stop, not by itself.
         shown(msg("queue_stopped", path=queue.stop))
-        end_step(queue, process, step, number)
+        end_step(queue, process, step, ended_who)
         code = None
-    if entries is not None:
+    if entries is not None and group:
+        queue.measured_group(group, place.line or 1, began, utc_now(), process.returncode, code is None, entries)
+    elif entries is not None:
         queue.measured(number, step, place.line or 1, began, utc_now(), process.returncode, code is None, entries,
                        before)
     if reader is not None:
@@ -4013,7 +4317,8 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
             process.stdout.close()
         return code, list(lines)
     lines = out.read_text(errors="replace").splitlines()
-    shown(msg("merge_end", number=number, code=process.returncode, path=out) if step == STEP_MERGE
+    shown(msg("group_stop", numbers=numbers_text(group), code=process.returncode, path=out) if group
+          else msg("merge_end", number=number, code=process.returncode, path=out) if step == STEP_MERGE
           else msg("line_end", number=number, line=place.line, step=step, code=process.returncode, path=out))
     return code, lines
 
@@ -4237,16 +4542,82 @@ def merge_issue(queue: Queue, number: int, place: Place) -> int | None:
     return None
 
 
+def group_ends(group: list[int], lines: list[str]) -> dict[int, str]:
+    """The end of each issue of a group, from the lines `#N: <end>` of the output of its step; the last one counts."""
+    ends: dict[int, str] = {}
+    for line in lines:
+        found = GROUP_END.match(line.strip())
+        if found and int(found.group(1)) in group:
+            text = found.group(2)
+            if text.startswith(REASON_PREFIXES) or text.startswith(ALONE_PREFIX):
+                ends[int(found.group(1))] = text
+    return ends
+
+
+def merge_group(queue: Queue, group: list[int], place: Place) -> int | None:
+    """The merge of a group of two or more issues `at merge` on the merge line: one step of the group, then the end of
+    each issue from its line: `merged`, `back to build` (with the count and the limit of `Queue.back`), or `waits for a
+    person`; then each issue `alone`, or with no line, by the merge part of today, in the order of the group. A stop, a
+    Ctrl-C, a SIGTERM, a halt, or a step that cannot run return the exit code of the list: an issue that the step
+    merged is `merged`, and each other issue stays `at merge`."""
+    if queue.stop.exists():
+        shown(msg("queue_stopped", path=queue.stop))
+        return cc.FAIL
+    if any(event is not None and event.is_set() for event in (place.ended, place.halt)):
+        return cc.FAIL
+    code, lines = run_step(queue, group[0], STEP_MERGE, place, group)
+    for line in lines:
+        if line.startswith(GROUP_SCREEN_PREFIX):
+            shown(line)
+    ends = group_ends(group, lines)
+    alone = []
+    for number in group:
+        end = ends.get(number)
+        if end is None or end.startswith(ALONE_PREFIX):
+            alone.append(number)
+        elif end.startswith(MSG["merged"].split("{")[0]):
+            ended_issue(queue, number, IS_MERGED, place)
+        elif end.startswith(MSG["back"].split("{")[0]):
+            reason = f"{STEP_VERDICT}: {end}"
+            if queue.back(number, reason) == BACK:
+                shown(msg("queue_line_back", number=number, reason=reason))
+            else:
+                shown(msg("queue_line_waits", number=number, reason=queue.states[number]["reason"]))
+        else:
+            ended_issue(queue, number, WAITS, place, f"{STEP_VERDICT}: {end}")
+    if code is None:
+        return cc.FAIL
+    if code == cc.CANNOT_RUN:
+        shown(msg("queue_cannot", step=STEP_MERGE, number=group[0]))
+        return cc.CANNOT_RUN
+    for number in alone:
+        queue.set(number, AT_MERGE, line=MERGE_LINE)
+        found = merge_issue(queue, number, place)
+        if found is not None:
+            return found
+    return None
+
+
+def merge_taken(queue: Queue, group: list[int], place: Place) -> int | None:
+    """The merge of the group that the merge line took: a group of one by the step `merge` of today, a group of two or
+    more by the step of the group."""
+    return merge_issue(queue, group[0], place) if len(group) == 1 else merge_group(queue, group, place)
+
+
 def merge_line(queue: Queue, place: Place, lines: Lines) -> None:
-    """The merge line: the issue `ready` that became ready first, merged, one at a time, then the next one. It waits
-    while no issue is ready, and ends with the list: its close, a stop, or a halt."""
+    """The merge line: each issue `ready` at the moment it is free, as one group in the order in which they became
+    ready; a group of one merged by the merge part, a group of two or more by the step of the group; then the next
+    group. It waits while no issue is ready, and ends with the list: its close, a stop, or a halt."""
     try:
         while not lines.done():
-            number = queue.next_ready()
-            if number is None:
-                lines.closed.wait(POLL_SECONDS)
+            queue.readied.clear()
+            group = queue.next_group()
+            if not group:
+                # The end of the list sets `closed` before `readied`, so a wake cleared above is seen here.
+                if not lines.done():
+                    queue.readied.wait(POLL_SECONDS)
                 continue
-            code = merge_issue(queue, number, place)
+            code = merge_taken(queue, group, place)
             if code is not None:
                 with queue.lock:
                     lines.stop_with(code)
@@ -4315,6 +4686,8 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | No
                 if lines.done() or queue.close(lambda: lines.busy(queue)):
                     if merging:
                         lines.closed.set()
+                        # The merge line that waits for a ready issue wakes at the end, not at its next poll.
+                        queue.readied.set()
                     merged = [thread for thread in merging if thread.is_alive()]
                     if not merged:
                         break
@@ -4327,6 +4700,7 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | No
             interrupted = True
             lines.ended.set()
             lines.stop_with(cc.FAIL)
+            queue.readied.set()
     if lines.error is not None:
         raise lines.error
     if interrupted:
@@ -4648,6 +5022,11 @@ def main(argv: list[str] | None = None) -> int:
                              "handed its head commit to the merge line, exit code 4 for a conflict or a failed check, "
                              "which the list gives back to a build line (back to build, two times at most); without "
                              "it, the verdict decides and merges in one step")
+    parser.add_argument("--group", type=int, nargs="+", metavar="N",
+                        help="with --verdict --part merge, for the merge line of a list: the issues of one group, two "
+                             "or more, in its order; their change requests are tested as one on the newest main "
+                             "branch with one run of the check commands, and each is merged at its head commit; it "
+                             "goes in place of --issue")
     parser.add_argument("--skill", type=Path, metavar="DIR",
                         help="with --review or --answer: the folder of the skill change-review; default: the one "
                              "beside the plugin")
@@ -4662,20 +5041,21 @@ def main(argv: list[str] | None = None) -> int:
     steps_given = [name for name in ("review", "answer", "verdict") if getattr(args, name)]
     if args.add is not None:
         given = [f"--{name}" for name in ("issue", "queue", "stop", "lines", "root", "skill", "review", "answer",
-                                          "verdict", "by", "word") if getattr(args, name) not in (None, False)]
+                                          "verdict", "by", "word", "group") if getattr(args, name) not in (None, False)]
         if given:
             parser.error(f"--add is refused with {', '.join(given)}: it adds to the list of the folder of the person")
         twice = sorted({n for n in args.add if args.add.count(n) > 1})
         if twice:
             parser.error(f"--add holds a number twice: {', '.join(str(n) for n in twice)}")
     elif args.stop:
-        given = [f"--{name}" for name in ("issue", "queue", "lines", "review", "answer", "verdict", "skill")
+        given = [f"--{name}" for name in ("issue", "queue", "lines", "review", "answer", "verdict", "skill", "group")
                  if getattr(args, name) not in (None, False)]
         if given:
             parser.error(f"--stop is refused with {', '.join(given)}: it stops the list of the folder of the person")
     elif args.queue is not None:
-        if args.issue is not None:
-            parser.error("--queue is refused with --issue: the list names its issues")
+        if args.issue is not None or args.group is not None:
+            parser.error(f"--queue is refused with --{'issue' if args.issue is not None else 'group'}: the list names "
+                         f"its issues")
         if steps_given:
             parser.error(f"--queue is refused with --{', --'.join(steps_given)}: the list runs each step itself")
         twice = sorted({n for n in args.queue if args.queue.count(n) > 1})
@@ -4683,6 +5063,18 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"--queue holds a number twice: {', '.join(str(n) for n in twice)}")
         if args.root is None:
             parser.error("--queue needs --root")
+    elif args.group is not None:
+        if args.issue is not None:
+            parser.error("--group is refused with --issue: the group names its issues")
+        if not args.verdict or args.part != PART_MERGE:
+            parser.error(f"--group needs --verdict --part {PART_MERGE}")
+        if len(args.group) < 2:
+            parser.error("--group needs two numbers or more")
+        twice = sorted({n for n in args.group if args.group.count(n) > 1})
+        if twice:
+            parser.error(f"--group holds a number twice: {', '.join(str(n) for n in twice)}")
+        if args.root is None:
+            parser.error("--group needs --root")
     else:
         if args.issue is None or args.root is None:
             parser.error("--root and --issue are required, but with --queue or --stop")
@@ -4719,6 +5111,8 @@ def main(argv: list[str] | None = None) -> int:
             return stop_list(args.contract)
         if args.queue is not None:
             return run_list(args.contract, args.root, args.queue, args.skill, args.lines, needs)
+        if args.group is not None:
+            return verdict_group(args.contract, args.root, args.group)
         if args.verdict:
             return verdict(args.contract, args.root, args.issue, args.part)
         if args.answer:

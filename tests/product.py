@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1508,6 +1509,11 @@ elif args[:2] == ["issue", "view"]:
                       "body": "## Goal\n\nA greeting.\n\n## Acceptance checks\n\n1. It greets.\n\n## Out of scope\n\nNone.\n"}))
 elif args[:2] == ["pr", "create"]:
     print("https://github.com/bob/sample-app/pull/" + args[args.index("--head") + 1].split("/")[1])
+elif args[:2] == ["pr", "view"] and args[2].isdigit():
+    # The wait before a merge (B15): the head commit of `run/<N>` of the origin, and a state the code host can merge.
+    head = subprocess.run(["git", "-C", os.environ["FAKE_ORIGIN"], "rev-parse", "run/" + args[2]], capture_output=True,
+                          text=True).stdout.strip()
+    print(json.dumps({"headRefOid": head, "mergeable": "MERGEABLE"}))
 elif args[:2] == ["pr", "view"]:
     number = int(args[2].split("/")[1])
     head = subprocess.run(["git", "-C", os.environ["FAKE_ORIGIN"], "rev-parse", args[2]], capture_output=True,
@@ -1515,6 +1521,20 @@ elif args[:2] == ["pr", "view"]:
     print(json.dumps({"number": number, "state": "OPEN", "headRefOid": head, "baseRefName": "main",
                       "url": f"https://github.com/bob/sample-app/pull/{number}"}))
 elif args[:2] == ["pr", "merge"]:
+    wait = os.environ.get("FAKE_WAIT_READY")
+    if wait and not os.path.exists(os.environ["FAKE_WAIT_DONE"]):
+        # The scenario of the group: the first merge holds until FAKE_WAIT_READY other issues of the list are ready.
+        open(os.environ["FAKE_WAIT_DONE"], "w").write("")
+        for _ in range(6000):
+            try:
+                issues = json.load(open(os.environ["FAKE_QUEUE"]))["issues"]
+            except (OSError, ValueError, KeyError):
+                issues = []
+            states = [each.get("state") for each in issues]
+            building = [s for s in states if s == "not started" or (s.startswith("at ") and s != "at merge")]
+            if states and (states.count("ready") >= int(wait) or not building):
+                break
+            time.sleep(0.05)
     if os.environ.get("FAKE_MERGES"):
         # The scenario of the merge line: each merge with its start, its end, and the copy of the step that asked it.
         def event(name):
@@ -1978,7 +1998,12 @@ def merge_line_of_a_local_run(work: Path) -> bool:
             return False
         starts = re.findall(r"^#(\d+): merge line: the merge starts: (\S+)$", run.stdout, re.MULTILINE)
         ends = re.findall(r"^#(\d+): merge line: the merge ends with the exit code 0: (\S+)$", run.stdout, re.MULTILINE)
-        lines = subprocess.CompletedProcess([], 0 if sorted(n for n, _ in starts) == ["24", "25", "26"]
+        # work-item-306: two issues that become ready at the same moment are one group, with its two lines.
+        starts += re.findall(r"^merge line: the group ((?:#\d+ ?)+): the test starts: (\S+)$", run.stdout, re.MULTILINE)
+        ends += re.findall(r"^merge line: the group ((?:#\d+ ?)+): the test ends with the exit code 0: (\S+)$",
+                           run.stdout, re.MULTILINE)
+        covered = sorted(n for names, _ in starts for n in re.findall(r"\d+", names))
+        lines = subprocess.CompletedProcess([], 0 if covered == ["24", "25", "26"]
                                             and sorted(starts) == sorted(ends) else 1,
                                             json.dumps({"starts": starts, "ends": ends}), "")
         if not step("the merge line of a local run, the start and the end of each merge", lines, 0):
@@ -2058,6 +2083,80 @@ def way_back_of_the_merge_line_of_a_local_run(work: Path) -> bool:
         status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
                                 capture_output=True, text=True)
         if not step("the way back of the merge line of a local run, the clone has no change", status, 0, "## main",
+                    absent=("?", " M", "HEAD (no branch)")):
+            return False
+    finally:
+        contract.write_text(written)
+        shutil.rmtree(outputs, ignore_errors=True)
+        shutil.rmtree(measures, ignore_errors=True)
+    return group_of_the_merge_line_of_a_local_run(work)
+
+
+def group_of_the_merge_line_of_a_local_run(work: Path) -> bool:
+    """The scenario "the group of the merge line of a local run" (work-item-306): with the clone, the bare origin, and
+    the folder of the scenario "a local run", a contract of the person with `[lines] on = true` and `merge_line = true`
+    and the tier of the scenario "a list of issues of a local run", and the fake `gh` and fake `docker` of the scenario
+    "the merge line of a local run", `charter-local --queue 30 31 32 --lines 3`, where the first merge of the fake `gh`
+    holds until two other issues are ready: the two are tested as one group with one run of the check commands, each
+    issue is `merged`, the merges of the fake `gh` came one at a time from the merge line in the order of `ready`, one
+    file of `outputs/` names both issues of the group, the measure names a group of size 2, no folder under `copies/`
+    stays, and the clone stays on `main` with no change."""
+    clone, folder, origin = work / "local-app", work / "local-person", work / "local-origin.git"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true")
+                        + "\n[lines]\non = true\nmerge_line = true\n")
+    merges = work / "group-merges.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{work / 'queue-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(work / "group.log"), "FAKE_ORIGIN": str(origin), "FAKE_MERGES": str(merges),
+           "FAKE_WAIT_READY": "2", "FAKE_WAIT_DONE": str(work / "group-wait"), "FAKE_QUEUE": str(folder / "queue.json")}
+    copies, outputs, measures = folder / "copies", folder / "outputs", folder / "measures"
+    try:
+        run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--queue",
+                              "30", "31", "32", "--lines", "3"], cwd=work, capture_output=True, text=True, check=False,
+                             env=env)
+        if not step("the group of the merge line of a local run, a list of three issues on three build lines", run, 0,
+                    "#30: merged\n#31: merged\n#32: merged\n", f"queue: {folder / 'queue.json'}\n",
+                    "merge line: the group #", "measure: groups: #", absent=(": waits for a person:",)):
+            return False
+        data = json.loads((folder / "queue.json").read_text())
+        measure = json.loads(Path(data["measure"]).read_text())
+        groups = measure.get("groups") or []
+        quality = tomllib.loads(contract.read_text()).get("checks", {}).get("quality", [])
+        files = sorted(outputs.glob("*-group-*-merge.log")) if outputs.is_dir() else []
+        named = [re.search(r"-group-(\d+)-(\d+)-merge\.log$", path.name) for path in files]
+        one_group = (len(groups) == 1 and groups[0]["size"] == 2 and groups[0]["checks"] == len(quality)
+                     and len(files) == 1 and named[0] is not None
+                     and [int(n) for n in named[0].groups()] == groups[0]["issues"]
+                     and f"measure: groups: #{groups[0]['issues'][0]} #{groups[0]['issues'][1]} (size 2)" in run.stdout)
+        shown = subprocess.CompletedProcess([], 0 if one_group else 1, json.dumps({"groups": groups, "files": [
+            str(path) for path in files], "quality": quality}), "")
+        if not step("the group of the merge line of a local run, one group of two with one run of the check commands",
+                    shown, 0):
+            return False
+        merge_copy = (data.get("merge_copy") or {}).get("path")
+        events = [json.loads(line) for line in merges.read_text().splitlines()] if merges.exists() else []
+        pairs = list(zip(events[0::2], events[1::2]))
+        one_at_a_time = len(events) == 6 and all(
+            first["event"] == "start" and second["event"] == "end" and first["number"] == second["number"]
+            for first, second in pairs)
+        ready = [str(each["number"]) for each in sorted(measure["issues"], key=lambda each: each["ready"] or "")]
+        order = [first["number"] for first, _ in pairs]
+        from_merge_line = bool(merge_copy) and {each["copy"] for each in events} == {merge_copy}
+        shown = subprocess.CompletedProcess([], 0 if one_at_a_time and order == ready and from_merge_line else 1,
+                                            json.dumps({"events": events, "ready": ready, "copy": merge_copy}), "")
+        if not step("the group of the merge line of a local run, the merges one at a time from the merge line in the "
+                    "order of ready", shown, 0):
+            return False
+        left = subprocess.CompletedProcess([], 0 if not copies.exists() or not list(copies.iterdir()) else 1,
+                                           str(sorted(copies.iterdir()) if copies.exists() else []), "")
+        if not step("the group of the merge line of a local run, no folder under copies/ after the list", left, 0):
+            return False
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
+                                capture_output=True, text=True)
+        if not step("the group of the merge line of a local run, the clone has no change", status, 0, "## main",
                     absent=("?", " M", "HEAD (no branch)")):
             return False
     finally:
