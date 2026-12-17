@@ -123,7 +123,7 @@ stand-in steps write, not for a time, so that they do not fail under load.
    test: `tests/test_merge_line_of_a_local_run.py::Output.test_each_merge_has_its_file_and_two_lines`
 9. With both flags on, a list stopped with `queue.stop` while the merge line works and an issue waits in `ready`: the
    work of the merge line ends, the summary names `#N: at merge` and `#N: ready`, and no folder under `copies/` stays;
-   the same with a SIGTERM to the program of the list.
+   the same with a SIGTERM and with a SIGINT (a Ctrl-C) to the program of the list.
    test: `tests/test_merge_line_of_a_local_run.py::Stop.test_the_stop_ends_the_merge_line_with_the_build_lines`
 10. The continue of that list with the same command: each issue in `ready` or `at merge` whose head commit is the
     commit of its evidence record goes to the merge line with no new decision step and ends `merged`; an issue whose

@@ -102,8 +102,8 @@ its copy, and whether a token of Claude is in its environment, and holds when th
 6. `Merge.test_the_merge_line_starts_no_agent_and_gets_no_token`.
 7. `Needs.test_a_need_is_closed_only_when_its_issue_is_merged`.
 8. `Output.test_each_merge_has_its_file_and_two_lines`.
-9. `Stop.test_the_stop_ends_the_merge_line_with_the_build_lines` (the stop file, and a SIGTERM to a child program of
-   the list).
+9. `Stop.test_the_stop_ends_the_merge_line_with_the_build_lines` (the stop file, a SIGTERM, and a SIGINT, a Ctrl-C,
+   to the program of the list).
 10. `Stop.test_a_continue_gives_ready_issues_to_the_merge_line_again`.
 11. `End.test_the_list_ends_after_the_last_merge`.
 12. `Copy.test_the_copy_of_the_merge_line_goes_with_the_save_of_its_work`.

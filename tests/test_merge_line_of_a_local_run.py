@@ -543,7 +543,7 @@ class Stop(Temp):
             if case == "file":
                 self.stop_file.write_text("")
             else:
-                os.kill(os.getpid(), signal.SIGTERM)
+                os.kill(os.getpid(), signal.SIGINT if case == "sigint" else signal.SIGTERM)
 
         def stopper_run():
             # The held merge is released only when a wait failed, so the stop, not a release, ends it.
@@ -563,7 +563,7 @@ class Stop(Temp):
 
     def test_the_stop_ends_the_merge_line_with_the_build_lines(self):
         """work-item-304, check 9."""
-        for case in ("file", "sigterm"):
+        for case in ("file", "sigterm", "sigint"):
             with self.subTest(case=case):
                 self.reset()
                 code, out = self.stopped(case)
