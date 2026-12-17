@@ -67,7 +67,8 @@ class Temp(tl.Temp):
         return found
 
     def summary_of(self, out: str, numbers: list[int]) -> list[str]:
-        return out.splitlines()[-(len(numbers) + 1):]
+        # The lines `measure: ` of the measure of the list (work-item-303) come after the summary.
+        return [line for line in out.splitlines() if not line.startswith("measure: ")][-(len(numbers) + 1):]
 
 
 class Parser(Temp):

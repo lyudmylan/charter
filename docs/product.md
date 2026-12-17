@@ -153,6 +153,11 @@ With the flag on, the work of a run that did not reach the code host stays for a
 copy, it keeps each branch that the code host does not hold in one file of the folder of the person, out of the reach
 of the agent, and prints the one git command that brings it into a clone; the person removes the file. A copy shares
 no file with the clone of the person.
+With the flag on, a session reads from the program the times of each issue of a list, the measure of a list: each
+step of each issue with its start, its end, its line, and its exit code, the time from its start to ready and its
+wait between ready and merged, the runs of the check commands, the turns on the main branch, the starts of an agent,
+and the cost. The program writes one file for each list in the folder of the person, out of the reach of the agent,
+and prints the measure after the summary, so two lists give their numbers in the same form.
 
 ## Who does the work
 

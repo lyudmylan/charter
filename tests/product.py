@@ -1842,6 +1842,68 @@ def kept_work_of_a_local_run(work: Path) -> bool:
         shutil.rmtree(outputs, ignore_errors=True)
         shutil.rmtree(kept, ignore_errors=True)
         shutil.rmtree(fresh, ignore_errors=True)
+    return measure_of_a_list_of_a_local_run(work)
+
+
+def measure_of_a_list_of_a_local_run(work: Path) -> bool:
+    """The scenario "the measure of a list of a local run" (work-item-303): with the clone, the bare origin, and the
+    folder of the scenario "a local run", a contract of the person with `[lines] on = true` and the tier of the scenario
+    "a list of issues of a local run", and its fake `gh` and fake `docker`, `charter-local --queue 22 23 --lines 2`
+    merges both issues; after the summary the output holds a line `measure: ` for each issue and one of the list; one
+    new file under `measures/` holds each step of both issues with its times and its exit code, and a `ready` and a
+    `merged` for each issue; and the clone stays on `main` with no change."""
+    clone, folder, origin = work / "local-app", work / "local-person", work / "local-origin.git"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true") + "\n[lines]\non = true\n")
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{work / 'queue-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(work / "measure.log"), "FAKE_ORIGIN": str(origin)}
+    measures, outputs = folder / "measures", folder / "outputs"
+    before = set(measures.glob("*.json")) if measures.is_dir() else set()
+    try:
+        run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--queue",
+                              "22", "23", "--lines", "2"], cwd=work, capture_output=True, text=True, check=False,
+                             env=env)
+        if not step("the measure of a list of a local run, a list of two issues on two lines", run, 0,
+                    "#22: merged\n#23: merged\n", f"queue: {folder / 'queue.json'}\n"):
+            return False
+        lines = run.stdout.splitlines()
+        at = lines.index(f"queue: {folder / 'queue.json'}")
+        shown = lines[at + 1:]
+        made = sorted(set(measures.glob("*.json")) - before) if measures.is_dir() else []
+        printed = (len(shown) == 4 and shown[0].startswith("measure: #22: start to ready ")
+                   and shown[1].startswith("measure: #23: start to ready ")
+                   and shown[2].startswith("measure: the list: work ") and " lines 2; merged 2; " in shown[2]
+                   and len(made) == 1 and shown[3] == f"measure: {made[0]}")
+        if not step("the measure of a list of a local run, the lines of the measure after the summary",
+                    subprocess.CompletedProcess([], 0 if printed else 1, json.dumps({"shown": shown,
+                                                                                     "made": [str(p) for p in made]}),
+                                                ""), 0):
+            return False
+        data = json.loads(made[0].read_text())
+        issues = {each["number"]: each for each in data.get("issues", [])}
+        whole = sorted(issues) == [22, 23] and all(
+            [each["step"] for each in issues[n]["steps"]] == ["run", "answer", "verdict"]
+            and all(each["code"] == 0 and each["start"] <= each["end"] and each["line"] in (1, 2)
+                    and each["start"].endswith("+00:00") for each in issues[n]["steps"])
+            and issues[n]["ready"] and issues[n]["merged"] and issues[n]["ready"] <= issues[n]["merged"]
+            and issues[n]["checks"] >= 2 and issues[n]["agent_starts"] >= 2
+            for n in (22, 23))
+        if not step("the measure of a list of a local run, the file holds each step with its times and its code",
+                    subprocess.CompletedProcess([], 0 if whole and data.get("lines") == 2 else 1,
+                                                json.dumps(data)[:4000], ""), 0):
+            return False
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
+                                capture_output=True, text=True)
+        if not step("the measure of a list of a local run, the clone has no change", status, 0, "## main",
+                    absent=("?", " M", "HEAD (no branch)")):
+            return False
+    finally:
+        contract.write_text(written)
+        shutil.rmtree(outputs, ignore_errors=True)
+        shutil.rmtree(measures, ignore_errors=True)
     return True
 
 
