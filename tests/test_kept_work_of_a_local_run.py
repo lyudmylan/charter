@@ -184,7 +184,7 @@ class Kept(tc.Temp):
                 listed.reset()
                 code, out = listed.queue(10, 11, more=("--lines", count))
                 self.assertEqual(code, 0, out + listed.logs())
-                self.assertEqual(out.splitlines()[-3:], ["#10: merged", "#11: merged", f"queue: {listed.state}"])
+                self.assertEqual(tl.summary_lines(out)[-3:], ["#10: merged", "#11: merged", f"queue: {listed.state}"])
                 self.assertTrue(listed.mark("commit-10").exists() and listed.mark("commit-11").exists())
                 self.assertNotIn("kept: ", out)
                 self.assertFalse(listed.kept().exists())
@@ -229,7 +229,7 @@ class List(ListTemp):
                 self.assertEqual(heads(files[0]), {"refs/heads/run/11": commit})
                 self.assertEqual(KEPT_LINE.findall(out), [("11", "run/11", str(files[0]), str(files[0]),
                                                           "run/11:run/11")])
-                self.assertEqual(out.splitlines()[-3:], [
+                self.assertEqual(tl.summary_lines(out)[-3:], [
                     "#10: merged", f"#11: waits for a person: run: reason: the check failed; kept: {files[0]}",
                     f"queue: {self.state}"])
                 issues = {each["number"]: each for each in self.data()["issues"]}

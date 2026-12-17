@@ -220,6 +220,12 @@ class Temp(unittest.TestCase):
         shutil.rmtree(self.folder / cl.OUTPUTS_DIR, ignore_errors=True)
 
 
+def summary_lines(out: str) -> list[str]:
+    """The lines of the output without the lines `measure: ` of the measure of the list (work-item-303), which come
+    after the summary."""
+    return [line for line in out.splitlines() if not line.startswith("measure: ")]
+
+
 def all_steps(*numbers: int) -> list[tuple[int, str]]:
     return [(n, step) for n in numbers for step in ("run", "answer", "verdict")]
 
@@ -377,7 +383,7 @@ class Lines(Temp):
         self.assertNotIn("line", third[10])
         self.assertEqual(sorted(self.calls()), sorted(all_steps(10, 11, 12)))
         self.assertEqual(self.states(), {10: "merged", 11: "merged", 12: "merged"})
-        self.assertEqual(out.splitlines()[-4:], ["#10: merged", "#11: merged", "#12: merged", f"queue: {self.state}"])
+        self.assertEqual(summary_lines(out)[-4:], ["#10: merged", "#11: merged", "#12: merged", f"queue: {self.state}"])
         self.assertEqual(len(COPY_LINE.findall(out)), 2)
         self.assertEqual(self.copies(), [])
         self.assertFalse((self.folder / cl.COPIES_DIR).exists())
@@ -450,7 +456,7 @@ class Lines(Temp):
         self.assertEqual(roots[12], roots[10])
         self.assertNotEqual(roots[11], roots[10])
         self.assertIn("#10: waits for a person: run: reason: the check failed", out.splitlines())
-        self.assertEqual(out.splitlines()[-4:], ["#10: waits for a person: run: reason: the check failed",
+        self.assertEqual(summary_lines(out)[-4:], ["#10: waits for a person: run: reason: the check failed",
                                                  "#11: merged", "#12: merged", f"queue: {self.state}"])
         self.assertEqual(self.copies(), [])
 
@@ -554,7 +560,7 @@ class Stop(Temp):
                 data = self.data()
                 self.assertIsNone(data["pid"])
                 self.assertFalse([each for each in data["issues"] if "line" in each])
-                self.assertEqual(out.splitlines()[-4:], ["#10: at run", "#11: at run", "#12: not started",
+                self.assertEqual(summary_lines(out)[-4:], ["#10: at run", "#11: at run", "#12: not started",
                                                          f"queue: {self.state}"])
                 # The same command continues the list: each issue `at run` has its change request open.
                 self.set_plan({})
@@ -576,9 +582,17 @@ class Stop(Temp):
                 self.set_plan({"10:run": {"hold": True}, "11:run": case})
                 seen: dict = {}
 
+                def measured_11() -> bool:
+                    # The list measures the step of #11 before it halts: the release of #10 waits for that write.
+                    try:
+                        measure = json.loads(Path(self.data()["measure"]).read_text())
+                    except (KeyError, OSError, ValueError):
+                        return False
+                    return any(each.get("number") == 11 and each.get("steps") for each in measure.get("issues", []))
+
                 def watch():
                     if not self.wait_for(lambda: self.mark("ended-11-run").exists()
-                                         and self.states().get(11) == state):
+                                         and self.states().get(11) == state and measured_11()):
                         return
                     seen["copies"] = [each["path"] for each in self.data()["copies"]]
                     # The list does not end the step of the other line: it waits for it.

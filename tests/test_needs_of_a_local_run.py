@@ -113,7 +113,8 @@ class Temp(tl.Temp):
         return found
 
     def summary_of(self, out: str, count: int) -> list[str]:
-        return out.splitlines()[-(count + 1):]
+        # The lines `measure: ` of the measure of the list (work-item-303) come after the summary.
+        return [line for line in out.splitlines() if not line.startswith("measure: ")][-(count + 1):]
 
     def by_number(self, data: dict | None = None) -> dict[int, dict]:
         return {each["number"]: each for each in (data or self.data())["issues"]}

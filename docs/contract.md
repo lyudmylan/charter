@@ -2399,7 +2399,9 @@ the same folder, flushed to the disk, and renamed, so a stop or a restart of the
 or the new one. It holds `numbers`, the numbers in their order; `issues`, each with its `number`, its `state` (`not
 started`, `at run`, `at answer`, `at verdict`, `merged`, or `waits for a person`), and its `reason`; `pid`, the
 process id of the program that holds the list, null after its end; and `label`, the label of its containers.
-`--queue` refuses a contract whose isolation `charter-container` refuses, and needs `gh` and the tool of its kind.
+With the flag of the lines on, it also holds `measure`, the path of the file of the measure of the list (see "The
+measure" below). `--queue` refuses a contract whose isolation `charter-container` refuses, and needs `gh` and the tool
+of its kind.
 
 The continue: the same command with the same numbers in the same order reads `queue.json` and continues the list. An
 issue `merged` or `waits for a person` is not run again; an issue `at answer` or `at verdict` starts again at that
@@ -2615,13 +2617,71 @@ command with numbers alone does what it does above.
    with exit code 1, a line that names the number and its needs in the state, and no change. The command of the
    continue that an add prints gives each number of the list in its form, `N:D1,D2` for a number with needs.
 
+The measure (version 0.5.15). With the flag on, the program of a list, with one line and with two lines or more
+alike, records how long each issue took at each step and how long it waited between ready and merged. With the flag
+off or absent, nothing is measured: no file under `measures/`, no field `measure` in `queue.json`, no line `measure: `,
+and no path of entries in the environment of a step.
+
+1. The file: one JSON file for each list, `measures/<stamp>-<pid>.json` of the folder of the person, by the time of
+   the start of the list and the process id of its program, written atomic as `queue.json` after each change, so a kill
+   leaves the old measure or the new one. A new list writes a new file and writes over no file of an earlier list.
+   `queue.json` names the path of the file in its field `measure`; a `queue.json` with no such field reads as before.
+   The agent does not reach the file: the folder of the person is closed in the settings of the sandbox runtime and
+   `measures/` is not opened again, and no mount of a container shows it. A person removes the files of `measures/`;
+   the program never does.
+2. The entries of a step: the program gives each step of the list the path of a file of its own,
+   `measures/<stamp>-<pid>/<stamp>-issue-<N>-<step>.jsonl`, in the environment variable `CHARTER_LOCAL_MEASURE`, and
+   `charter-local`, not the agent, writes into it one JSON line for each run of a check command (`kind` `check`, its
+   `command`, `start`, `end`, and exit `code`), the check commands of the run, of an answer, of the test of the main
+   branch, and of the verdict; for each start of an agent (`kind` `agent`, its `role` and `start`), each try of the
+   developer, of a correction of private material, of the reviewer, of an answer, and of a turn on the main branch;
+   for each turn on the main branch (`kind` `main branch`, `start`); and for the merge of the verdict (`kind` `merge`,
+   `end`, `commit`). The environment of the agent holds no such variable. A command alone, outside a list, gets no such
+   path and writes no such file.
+3. The fields of the list: `start` and `end` (the start of the first part and the end of the last), `lines` (the
+   number of lines), `work_seconds` (the sum of the seconds of the parts), `counts` (the issues by their state:
+   `merged`, `waits for a person`, `not started`, and `at a step`), `idle_seconds` (the seconds in which a line held no
+   issue: for each part, its lines times its seconds, less the seconds in which each line held an issue), `parts`, and
+   `issues`, in the order of the list.
+4. The fields of a part, one for each program of the list: `start`, `end`, `pid`, `lines`, `busy_seconds` (the seconds
+   in which a line held an issue), and `held` (each line that holds an issue now, with the time it took it). The end of
+   a part is the time of its last write, so a part whose program was killed ends at its last entry.
+5. The fields of an issue: `number`, `state`, `start` (the start of its first step), `ready`, `merged`,
+   `start_to_ready_seconds`, `ready_to_merged_seconds`, `checks` (the runs of the check commands over all its steps),
+   `check_seconds` (the sum of their seconds), `main_turns` (the turns on the main branch), `agent_starts` (the starts
+   of an agent), `cost_usd` (the sum of the field `cost_usd` of the records that the steps of the issue wrote into
+   `records/` during the list; a record with no cost adds nothing), and `steps`. An issue that the list did not start has
+   no step and a `start` null.
+6. The fields of a step: `step` (`run`, `answer`, or `verdict`), `line` (the line that ran it, 1 with one line), `part`
+   (the number of its part, from 1), `start` and `end`, `code` (the exit code of its process), `stopped` (the stop, a
+   Ctrl-C, or a SIGTERM ended it), `entries` (the path of its file of entries), `checks`, `check_seconds`, `main_turns`,
+   `agent_starts`, `merged` (the time of its merge entry, or null), `records` (the names of the records of the issue
+   that it wrote), and `cost_usd`. Each time is UTC, ISO 8601 with microseconds; each number of seconds is a decimal.
+   A step that runs again after a continue is one more entry.
+7. The rule of `ready` and of `merged`: `ready` is the moment the issue became ready, the end of its last step before
+   the verdict that ended with the exit code 0, its answer step; `merged` is the moment of its merge, the end of the
+   merge command of the verdict that succeeded, as its merge entry reports it, and with no such entry the end of the
+   verdict step with the exit code 0. An issue that is not ready or not merged has null.
+8. The continue: the same command continues the list and the same file of the measure, named by `queue.json`; the
+   measure keeps the entries of the earlier part and adds one part for each program of the list. The time between the
+   end of one part and the start of the next is no time of work: `start_to_ready_seconds`, `ready_to_merged_seconds`,
+   `work_seconds`, and `idle_seconds` count only the seconds within the parts. An add puts its issues into the measure
+   when the list takes them, as into `queue.json`.
+9. The print, at the end of a list, at a stop, and at a refused start, after the summary and its line `queue: <path>`:
+   one line for each issue in the order of the list, `measure: #N: start to ready <s> s; ready to merged <s> s; checks
+   <n> in <s> s; turns on the main branch <n>; agent starts <n>; cost <usd> USD`, with `-` for a time that does not
+   exist; one line of the sums of the list, `measure: the list: work <s> s; lines <n>; merged <n>; waits for a person
+   <n>; not started <n>; at a step <n>; no issue on a line <s> s; checks <n> in <s> s; turns on the main branch <n>;
+   agent starts <n>; cost <usd> USD`; and one line `measure: <the path of the file>`.
+
 The label: the program gives each step the label of the list in the environment variable `CHARTER_LOCAL_QUEUE`, and
 each container that the step starts carries `--label charter-local-queue=<label>` after `<tool> run`. A container
 outside a list gets no label, and its command stays as it is.
 
 The summary, at the end of the list, at a stop, and at a refused start: one line for each issue, in the order of the
 list, `#N: merged`, `#N: waits for a person: <reason>`, `#N: at <step>`, `#N: not started`, or `#N: waits for #D` for an issue
-whose need is not closed, then `queue: <the path of queue.json>`. The exit code: 0 each issue merged; 3 the list ended and at least one issue waits
+whose need is not closed, then `queue: <the path of queue.json>`; with the flag of the lines on, then the lines
+`measure: ` of "The measure" above. The exit code: 0 each issue merged; 3 the list ended and at least one issue waits
 for a person; 1 a stop, a refused start, or a refused list; 2 cannot run (no `gh`, no tool of the isolation). The program writes
 nothing to the code host but what the steps write: no label, no milestone, no comment, and no change of an issue;
 its commands of `gh` are `gh pr view` and, for a need outside the list, `gh issue view D --json state`, both reads.

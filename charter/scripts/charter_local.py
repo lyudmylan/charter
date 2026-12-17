@@ -236,6 +236,16 @@ and once more before the end. An issue whose need is not closed stays `not start
 for #D`. The list ends when each issue is finished, or when no issue can start and no line is at work, with exit code
 3. Refused at the start: an issue that needs itself and a circle of issues that need each other. `queue.json` holds
 the needs of an issue in its field `needs`, and the continue keeps them.
+
+The measure of a list, with the flag on: one JSON file `measures/<stamp>-<pid>.json` of the folder of the person for
+each list, which the agent does not reach, the next list does not write over, and the program never removes;
+`queue.json` names it in its field `measure`. It holds each step of each issue with its start, its end in UTC, its
+line, and its exit code; `ready`, the end of the answer step that ended with 0, and `merged`, the time of the merge of
+the verdict; the runs of the check commands with their seconds, the turns on the main branch, the starts of an agent,
+and the cost of the records of the issue, which each step reports through a file of entries whose path is in
+`CHARTER_LOCAL_MEASURE`; and for the list its parts, its lines, the issues by state, and the seconds in which a line
+held no issue. A continue adds a part to the same file, and the time between two parts is no time of work. After the
+summary, one line `measure: #N: ...` for each issue, one line `measure: the list: ...`, and `measure: <file>`.
 """
 
 from __future__ import annotations
@@ -1097,6 +1107,34 @@ def texts(start: Start, issue: dict, summary: str) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
+# The entries of a step for the measure of a list: with the flag of the lines, the program of a list gives each step
+# the path of a file of its own under `measures/` of the folder of the person, and `charter-local`, not the agent,
+# writes one JSON line into it for each run of a check command, each start of an agent, each turn on the main branch,
+# and the merge. A command alone gets no such path and writes no such file.
+# ---------------------------------------------------------------------------
+
+MEASURE_VARIABLE = "CHARTER_LOCAL_MEASURE"
+ENTRY_CHECK, ENTRY_AGENT, ENTRY_MAIN, ENTRY_MERGE = "check", "agent", "main branch", "merge"
+ROLE_PRIVATE, ROLE_ANSWER, ROLE_MAIN, ROLE_REVIEWER = "private material", "answer", "main branch", "reviewer"
+
+
+def utc_now() -> str:
+    """The time now in UTC, ISO 8601 with microseconds."""
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds")
+
+
+def measure_entry(kind: str, **values: object) -> None:
+    """One entry of the measure of a list, when the program of the list gave this step the path of its file; else
+    nothing. A failed write changes no step."""
+    path = os.environ.get(MEASURE_VARIABLE)
+    if not path:
+        return
+    with contextlib.suppress(OSError):
+        with open(path, "a") as out:
+            out.write(json.dumps({"kind": kind, **values}) + "\n")
+
+
+# ---------------------------------------------------------------------------
 # The isolation of each step
 # ---------------------------------------------------------------------------
 
@@ -1143,14 +1181,21 @@ def step_run(start: Start, args: list[str], tokens: list[str], review: Path | No
     """One step in the isolation of the contract, run to its end, with the output options of `subprocess.run`; with
     `stream`, the step of a check: its output is one stream, each line written to `stream` while it runs
     (`ccont.run_streamed`). With the sandbox runtime, the end of the step ends each process of the step that still
-    runs, also when a signal ends the program."""
+    runs, also when a signal ends the program. In a step of a list with the flag of the lines, a check reports its
+    start, its end, and its exit code to the measure of the list."""
+    check = review is None and args[:1] == [CHECK_ARG]
+    began = utc_now()
     with isolated(start, args, tokens, review) as launch:
         try:
             if stream is not None:
-                return ccont.run_streamed(launch, stream)
-            return ccont.run_launch(launch, **options)
+                result = ccont.run_streamed(launch, stream)
+            else:
+                result = ccont.run_launch(launch, **options)
         except OSError as e:
             raise cc.CannotRun(msg("no_tool", tool=f"{launch.command[0]}: {e}"))
+        if check:
+            measure_entry(ENTRY_CHECK, command=args[1], start=began, end=utc_now(), code=result.returncode)
+        return result
 
 
 def model_args(start: Start) -> list[str]:
@@ -1161,10 +1206,11 @@ def model_args(start: Start) -> list[str]:
     return [MODEL_OPTION, model] if model else []
 
 
-def agent(start: Start, text: str, out: Path) -> tuple[dict | None, str | None]:
+def agent(start: Start, text: str, out: Path, role: str = ROLE_DEVELOPER) -> tuple[dict | None, str | None]:
     """The agent in the isolation of the contract, on the model of the contract; its output, the result of claude, goes
-    into `out`. The agent of a run, the turn of a correction, and each answer start here. Returns the result and the
-    reason of a failure, or None."""
+    into `out`. The agent of a run, the turn of a correction, and each answer start here; each start is an entry of
+    the measure of a list, with its role. Returns the result and the reason of a failure, or None."""
+    measure_entry(ENTRY_AGENT, role=role, start=utc_now())
     with out.open("w") as handle:
         code = step_run(start, ["-p", text, *model_args(start), *CLAUDE_ARGS], start.tokens, stdout=handle).returncode
     result = cr.agent_result(out)
@@ -1341,7 +1387,7 @@ def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict
     for hit in hits:
         say(msg("private_found", hit=hit))
     say(msg("private_turn", count=len(hits)))
-    result, failure = agent(start, private_brief(start, issue, hits), work / SECOND_AGENT_FILE)
+    result, failure = agent(start, private_brief(start, issue, hits), work / SECOND_AGENT_FILE, ROLE_PRIVATE)
     record.second = result
     message = filled[FIELD_COMMIT]
     filled = {**texts(start, issue, summary_of(result)), FIELD_COMMIT: message}
@@ -1576,7 +1622,9 @@ def reviewer_command(start: Start, folder: Path, text: str, model: str, turns: i
 
 
 def reviewer(start: Start, folder: Path, args: list[str], out: Path) -> None:
-    """One reviewer in a fresh step of the isolation; its output, the result of claude, goes into `out`."""
+    """One reviewer in a fresh step of the isolation; its output, the result of claude, goes into `out`. Each start
+    is an entry of the measure of a list."""
+    measure_entry(ENTRY_AGENT, role=ROLE_REVIEWER, start=utc_now())
     with out.open("w") as handle:
         code = step_run(start, args, start.tokens, review=folder, stdout=handle).returncode
     if code != 0:
@@ -2073,7 +2121,7 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
     outcome, reason = FAILED_STEP, msg("step_failed", step="the answer", detail="an error of a tool")
     try:
         answer_say(f"the {kind} of round {record.round} starts on {head}{BY_PERSON_MARK if by_person else ''}")
-        result, failure = agent(start, text, work / AGENT_FILE)
+        result, failure = agent(start, text, work / AGENT_FILE, ROLE_ANSWER)
         record.result = result
         record.lines = answer_lines(result)
         commit = commit_changes(start, answer_message(issue, record.round, small))
@@ -2390,6 +2438,7 @@ def main_turn(start: Start, issue: dict, base_ref: str, tip: str, head: str,
     done = False
     try:
         main_say(msg("main_turn", tip=tip, head=head))
+        measure_entry(ENTRY_MAIN, start=utc_now())
         git(root, "checkout", "--quiet", "--detach", head)
         started = git(root, "merge", "--quiet", "--no-commit", "--no-ff", "--no-verify", tip, check=False)
         if not merging(root):
@@ -2401,7 +2450,7 @@ def main_turn(start: Start, issue: dict, base_ref: str, tip: str, head: str,
         git(root, "add", "--all")
         before = git(root, "write-tree").stdout.strip()
         text = main_brief(start, issue, base_ref, tip, cause, files, command, tail)
-        result, failure = agent(start, text, work / MAIN_AGENT_FILE)
+        result, failure = agent(start, text, work / MAIN_AGENT_FILE, ROLE_MAIN)
         record.result = result
         if failure:
             raise Ended(FAILED_AGENT, failure)
@@ -2685,6 +2734,7 @@ def merge_change(start: Start, pr: dict, head: str, outcome: dict) -> None:
     if result.returncode != 0:
         outcome.update(outcome=MERGE_REFUSED, cause=msg("merge_refused", commit=target, detail=detail_of(result)))
         return
+    measure_entry(ENTRY_MERGE, end=utc_now(), commit=target)
     outcome.update(outcome=MERGED, commit=target)
 
 
@@ -2795,6 +2845,19 @@ NEED_FIELDS = "state"
 NEED_TIMEOUT = 5.0          # the seconds of one question; a question that takes longer is not closed
 STATE_CLOSED = "closed"
 NEED_FORM = re.compile(r"^([^:]*):(.*)$")
+# With the flag of the lines, the measure of a list: one file `measures/<stamp>-<pid>.json` of the folder of the person
+# for each list, by the time of its start and the process id of its program, and the entries of each step in a file of
+# its own under `measures/<stamp>-<pid>/`. `queue.json` names the file in its field `measure`. The folder of the person
+# is closed to the agent, and `measures/` is not opened again; the program never removes a file of `measures/`.
+MEASURES_DIR = "measures"
+MEASURE_NAME = "{stamp}-{pid}.json"
+ENTRIES_NAME = "{stamp}-issue-{number}-{step}.jsonl"
+MEASURE_FIELD = "measure"
+MEASURE_READY, MEASURE_MERGED, MEASURE_COST = "ready", "merged", "cost_usd"
+# A record of an issue under `records/`: a run, `-review`, `-answer`, and `-main`.
+MEASURE_RECORD = re.compile(r"-issue-(\d+)(?:-[a-z]+)?\.json$")
+MEASURE_AT_STEP = "at a step"
+MEASURE_STATES = (IS_MERGED, WAITS, NOT_STARTED, MEASURE_AT_STEP)
 
 MSG.update({
     "queue_step": "queue: {text}",
@@ -2837,6 +2900,11 @@ MSG.update({
     "needs_other": ("refused: the list of {path} holds #{number} with the needs {needs}: continue it with the number "
                     "alone or with these needs"),
     "queue_line_needs": "#{number}: waits for {needs}",
+    "measure_issue": ("measure: #{number}: start to ready {ready}; ready to merged {merged}; checks {checks} in "
+                      "{check_seconds} s; turns on the main branch {turns}; agent starts {agents}; cost {cost} USD"),
+    "measure_list": ("measure: the list: work {work}; lines {lines}; {counts}; no issue on a line {idle}; checks {checks} "
+                     "in {check_seconds} s; turns on the main branch {turns}; agent starts {agents}; cost {cost} USD"),
+    "measure_path": "measure: {path}",
 })
 
 
@@ -3091,6 +3159,239 @@ def kill_containers(label: object, tool: str | None) -> list[str]:
     return ids
 
 
+def moment(text: str) -> datetime.datetime:
+    return datetime.datetime.fromisoformat(text)
+
+
+def seconds_between(first: str, last: str) -> float:
+    return (moment(last) - moment(first)).total_seconds()
+
+
+def entries_of(path: Path) -> list[dict]:
+    """The entries that the steps wrote into one file; a line that is no entry is skipped, and no file gives none."""
+    try:
+        lines = path.read_text(errors="replace").splitlines()
+    except OSError:
+        return []
+    found = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(entry, dict):
+            found.append(entry)
+    return found
+
+
+def record_names(folder: Path) -> set[str]:
+    records = folder / RECORDS_DIR
+    return {path.name for path in records.iterdir() if path.suffix == ".json"} if records.is_dir() else set()
+
+
+def cost_of(folder: Path, names: list[str]) -> float:
+    """The sum of the field `cost_usd` of these records; a record with no cost adds nothing."""
+    total = 0.0
+    for name in names:
+        try:
+            value = json.loads((folder / RECORDS_DIR / name).read_text()).get(MEASURE_COST)
+        except (OSError, json.JSONDecodeError, AttributeError):
+            continue
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            total += value
+    return total
+
+
+def measure_data(data: object) -> bool:
+    """Whether a file of `measures/` holds a measure: a list of parts and a list of issues, each part and each step of
+    an issue with a `start` and an `end` of the form of a time, and each time that a part held a line too."""
+    if not isinstance(data, dict) or not isinstance(data.get("parts"), list) \
+            or not isinstance(data.get("issues", []), list):
+        return False
+    steps = [step for issue in data.get("issues", []) if isinstance(issue, dict)
+             for step in (issue.get("steps") if isinstance(issue.get("steps"), list) else [])]
+    for each in data["parts"] + steps:
+        if not isinstance(each, dict):
+            return False
+        try:
+            moment(each["start"]), moment(each["end"])
+            [moment(value) for value in (each.get("held") or {}).values()]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return False
+    return True
+
+
+class Measure:
+    """The measure of a list, with the flag of the lines: one JSON file `measures/<stamp>-<pid>.json` of the folder of
+    the person for each list, written atomic after each change. It holds a part for each program of the list, each step
+    of each issue with its times, its line, and its exit code, the counts that the steps reported, and the times from a
+    start to ready and from ready to merged within the parts. The caller holds the lock of the list."""
+
+    def __init__(self, folder: Path, path: Path, data: dict):
+        self.folder, self.path, self.data = folder, path, data
+        self.issues: dict[int, dict] = {}
+        for each in data.get("issues") or []:
+            if isinstance(each, dict) and type(each.get("number")) is int and isinstance(each.get("steps"), list):
+                self.issues[each["number"]] = {"number": each["number"], "steps": each["steps"],
+                                               MEASURE_READY: each.get(MEASURE_READY),
+                                               MEASURE_MERGED: each.get(MEASURE_MERGED)}
+
+    @classmethod
+    def open(cls, folder: Path, named: object, lines: int) -> "Measure":
+        """The measure that `queue.json` names, for a continue, or a new file; then a new part for this program. A
+        named file that is not under `measures/` or holds no measure gives a new file, and no file is written over."""
+        folder = folder.resolve()
+        base = folder / MEASURES_DIR
+        data = None
+        if isinstance(named, str) and named and Path(named).parent == base and Path(named).is_file():
+            try:
+                data = json.loads(Path(named).read_text())
+            except (OSError, json.JSONDecodeError):
+                data = None
+            if not measure_data(data):
+                data = None
+        if data is not None:
+            path = Path(named)
+            for part in data["parts"]:
+                # A part whose program was killed ends at its last entry: a line that held an issue held it until then.
+                held = part.pop("held", None) or {}
+                busy = sum(max(0.0, seconds_between(start, part["end"])) for start in held.values())
+                part["busy_seconds"] = round(float(part.get("busy_seconds") or 0) + busy, 3)
+        else:
+            base.mkdir(exist_ok=True)
+            stamp = datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)
+            path = base / MEASURE_NAME.format(stamp=stamp, pid=os.getpid())
+            data = {"parts": [], "issues": []}
+        now = utc_now()
+        data["parts"].append({"start": now, "end": now, "pid": os.getpid(), "lines": lines, "busy_seconds": 0.0,
+                              "held": {}})
+        data["lines"] = lines
+        return cls(folder, path, data)
+
+    def part(self) -> dict:
+        return self.data["parts"][-1]
+
+    def issue(self, number: int) -> dict:
+        return self.issues.setdefault(number, {"number": number, "steps": [], MEASURE_READY: None,
+                                               MEASURE_MERGED: None})
+
+    def entries(self, number: int, step: str) -> Path:
+        """The path of a new file of the entries of one step, under `measures/<name of the measure>/`."""
+        folder = self.path.parent / self.path.stem
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)
+        return folder / ENTRIES_NAME.format(stamp=stamp, number=number, step=step)
+
+    def step(self, number: int, step: str, line: int, start: str, end: str, code: int | None, stopped: bool,
+             entries: Path, before: set[str]) -> None:
+        """One step that ended: its times, its line, its exit code, the counts of its entries, and the cost of the
+        records of the issue that it wrote. An answer that ended with 0 makes the issue ready; a verdict that ended
+        with 0 merged it, at the time of its merge entry, else at its end."""
+        found = entries_of(entries)
+        checks = [each for each in found if each.get("kind") == ENTRY_CHECK
+                  and isinstance(each.get("start"), str) and isinstance(each.get("end"), str)]
+        merges = [each["end"] for each in found if each.get("kind") == ENTRY_MERGE and isinstance(each.get("end"), str)]
+        written = sorted(name for name in record_names(self.folder) - before
+                         if (hit := MEASURE_RECORD.search(name)) and int(hit.group(1)) == number)
+        entry = {"step": step, "line": line, "part": len(self.data["parts"]), "start": start, "end": end,
+                 "code": code, "stopped": stopped, "entries": str(entries),
+                 "checks": len(checks),
+                 "check_seconds": round(sum(seconds_between(each["start"], each["end"]) for each in checks), 3),
+                 "main_turns": sum(1 for each in found if each.get("kind") == ENTRY_MAIN),
+                 "agent_starts": sum(1 for each in found if each.get("kind") == ENTRY_AGENT),
+                 MEASURE_MERGED: merges[-1] if merges else None,
+                 "records": written, MEASURE_COST: round(cost_of(self.folder, written), 6)}
+        issue = self.issue(number)
+        issue["steps"].append(entry)
+        if not stopped and code == cc.PASS and step == STEP_ANSWER:
+            issue[MEASURE_READY] = end
+        if not stopped and code == cc.PASS and step == STEP_VERDICT:
+            issue[MEASURE_MERGED] = merges[-1] if merges else end
+
+    def hold(self, line: int) -> None:
+        self.part()["held"][str(line)] = utc_now()
+
+    def release(self, line: int) -> None:
+        part = self.part()
+        start = part["held"].pop(str(line), None)
+        if start is not None:
+            part["busy_seconds"] = round(part["busy_seconds"] + max(0.0, seconds_between(start, utc_now())), 3)
+
+    def work(self, first: str, last: str) -> float:
+        """The seconds from `first` to `last` within the parts: the time between two parts is no time of work."""
+        total = 0.0
+        for part in self.data["parts"]:
+            begin, end = max(moment(first), moment(part["start"])), min(moment(last), moment(part["end"]))
+            total += max(0.0, (end - begin).total_seconds())
+        return round(total, 3)
+
+    def write(self, queue: "Queue") -> None:
+        """The whole measure, with the sums of each issue and of the list, written atomic; the end of the part of this
+        program is now, so a kill leaves it at its last entry."""
+        now = utc_now()
+        part = self.part()
+        part["end"] = now
+        issues = []
+        for number in queue.numbers:
+            issue = self.issue(number)
+            steps = issue["steps"]
+            start = steps[0]["start"] if steps else None
+            ready, merged = issue[MEASURE_READY], issue[MEASURE_MERGED]
+            issues.append({
+                "number": number, "state": queue.states[number]["state"], "start": start,
+                MEASURE_READY: ready, MEASURE_MERGED: merged,
+                "start_to_ready_seconds": self.work(start, ready) if start and ready else None,
+                "ready_to_merged_seconds": self.work(ready, merged) if ready and merged else None,
+                "checks": sum(each.get("checks") or 0 for each in steps),
+                "check_seconds": round(sum(each.get("check_seconds") or 0 for each in steps), 3),
+                "main_turns": sum(each.get("main_turns") or 0 for each in steps),
+                "agent_starts": sum(each.get("agent_starts") or 0 for each in steps),
+                MEASURE_COST: round(sum(each.get(MEASURE_COST) or 0 for each in steps), 6),
+                "steps": steps})
+        counts = {name: 0 for name in MEASURE_STATES}
+        for number in queue.numbers:
+            state = queue.states[number]["state"]
+            counts[state if state in counts else MEASURE_AT_STEP] += 1
+        idle = 0.0
+        for each in self.data["parts"]:
+            seconds = max(0.0, seconds_between(each["start"], each["end"]))
+            busy = float(each.get("busy_seconds") or 0) + sum(
+                max(0.0, seconds_between(start, each["end"])) for start in (each.get("held") or {}).values())
+            idle += max(0.0, (each.get("lines") or 1) * seconds - busy)
+        parts = self.data["parts"]
+        self.data.update({
+            "start": parts[0]["start"], "end": parts[-1]["end"],
+            "work_seconds": round(sum(max(0.0, seconds_between(each["start"], each["end"])) for each in parts), 3),
+            "counts": counts, "idle_seconds": round(idle, 3), "issues": issues})
+        write_atomic(self.path, json.dumps(self.data, indent=2) + "\n")
+
+    def show(self, queue: "Queue") -> None:
+        """The lines of the measure after the summary: one for each issue in the order of the list, one of the sums of
+        the list, and the path of the file."""
+        def seconds(value: float | None) -> str:
+            return "-" if value is None else f"{value:.1f} s"
+
+        issues = {each["number"]: each for each in self.data.get("issues") or []}
+        sums = {"checks": 0, "check_seconds": 0.0, "main_turns": 0, "agent_starts": 0, MEASURE_COST: 0.0}
+        for number in queue.numbers:
+            each = issues.get(number)
+            if each is None:
+                continue
+            for key in sums:
+                sums[key] += each.get(key) or 0
+            print(msg("measure_issue", number=number, ready=seconds(each["start_to_ready_seconds"]),
+                      merged=seconds(each["ready_to_merged_seconds"]), checks=each["checks"],
+                      check_seconds=f"{each['check_seconds']:.1f}", turns=each["main_turns"],
+                      agents=each["agent_starts"], cost=f"{each[MEASURE_COST]:.4f}"))
+        counts = self.data.get("counts") or {}
+        print(msg("measure_list", work=seconds(self.data.get("work_seconds")), lines=self.data.get("lines"),
+                  counts="; ".join(f"{name} {counts.get(name, 0)}" for name in MEASURE_STATES),
+                  idle=seconds(self.data.get("idle_seconds")), checks=sums["checks"],
+                  check_seconds=f"{sums['check_seconds']:.1f}", turns=sums["main_turns"], agents=sums["agent_starts"],
+                  cost=f"{sums[MEASURE_COST]:.4f}"))
+        print(msg("measure_path", path=self.path), flush=True)
+
+
 class Queue:
     """A list of issues and the state of each, as `queue.json` holds them. Each write and each pick of an issue by a
     line holds the lock of the list, so two lines that end a step at the same moment write one after the other."""
@@ -3121,6 +3422,10 @@ class Queue:
         self.outside: set[int] = set()
         self.asked: dict[int, float] = {}
         self.asking = threading.Lock()
+        # With the flag of the lines, the measure of the list, and the path that `queue.json` named for a continue;
+        # with the flag off None, and `queue.json` holds no field `measure`.
+        self.measure: Measure | None = None
+        self.measure_named: object = None
 
     def waits_for(self, number: int) -> list[int]:
         """The needs of an issue `not started` that are not closed, in the order of its form: a need of the list is
@@ -3260,6 +3565,7 @@ class Queue:
                                                     **({KEPT_FIELD: kept} if isinstance(kept, str) and kept else {})}
                 label = data.get("label")
                 queue.label = label if isinstance(label, str) and label else None
+                queue.measure_named = data.get(MEASURE_FIELD)
             elif not all(each["state"] in ENDED_STATES for each in data["issues"]):
                 raise Refused(msg("queue_other", path=queue.path, numbers=" ".join(str(n) for n in old)))
         check_needs(queue.needs)
@@ -3302,7 +3608,30 @@ class Queue:
                 data.update({"copy": self.copy, "copy_seconds": self.copy_seconds})
             if self.copies is not None:
                 data["copies"] = self.copies
+            if self.measure is not None:
+                data[MEASURE_FIELD] = str(self.measure.path)
+                self.measure.write(self)
             write_atomic(self.path, json.dumps(data, indent=2) + "\n")
+
+    def measured(self, number: int, step: str, line: int, start: str, end: str, code: int | None, stopped: bool,
+                 entries: Path, before: set[str]) -> None:
+        """A step that ended, into the measure, and both files written; with the flag off, nothing."""
+        if self.measure is None:
+            return
+        with self.lock:
+            self.measure.step(number, step, line, start, end, code, stopped, entries, before)
+            self.write()
+
+    def hold(self, line: int | None) -> None:
+        """A line takes an issue: the measure counts its time with an issue."""
+        if self.measure is not None:
+            with self.lock:
+                self.measure.hold(line or 1)
+
+    def release(self, line: int | None) -> None:
+        if self.measure is not None:
+            with self.lock:
+                self.measure.release(line or 1)
 
     def summary(self) -> None:
         for number in self.numbers:
@@ -3391,6 +3720,16 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
     if step == STEP_ANSWER and place.skill is not None:
         command += ["--skill", str(place.skill)]
     env = {**os.environ, QUEUE_VARIABLE: queue.label, **({COPY_VARIABLE: place.copy} if place.copy else {})}
+    # With the measure of the list, the file of the entries of this step; else no such path in the environment.
+    env.pop(MEASURE_VARIABLE, None)
+    entries: Path | None = None
+    before: set[str] = set()
+    if queue.measure is not None:
+        with queue.lock:
+            entries = queue.measure.entries(number, step)
+        env[MEASURE_VARIABLE] = str(entries)
+        before = record_names(queue.measure.folder)
+    began = utc_now()
     out: Path | None = None
     lines: list[str] = []
     reader = None
@@ -3432,6 +3771,9 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
         shown(msg("queue_stopped", path=queue.stop))
         end_step(queue, process, step, number)
         code = None
+    if entries is not None:
+        queue.measured(number, step, place.line or 1, began, utc_now(), process.returncode, code is None, entries,
+                       before)
     if reader is not None:
         reader.join(READ_SECONDS)
         if not reader.is_alive():
@@ -3528,7 +3870,11 @@ def work_list(queue: Queue, place: Place) -> int:
             if queue.close():
                 return list_code(queue)
             continue
-        code = work_issue(queue, number, place)
+        queue.hold(place.line)
+        try:
+            code = work_issue(queue, number, place)
+        finally:
+            queue.release(place.line)
         if code is not None:
             return code
 
@@ -3578,9 +3924,11 @@ def work_line(queue: Queue, place: Place, lines: Lines) -> None:
                     return
                 lines.closed.wait(POLL_SECONDS)
                 continue
+            queue.hold(place.line)
             try:
                 code = work_issue(queue, number, place)
             finally:
+                queue.release(place.line)
                 with queue.lock:
                     lines.working -= 1
             if code is not None:
@@ -3692,6 +4040,9 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
         queue.tool = stop_tool(isolation)
         queue.root = root
         queue.pid = os.getpid()
+        if on:
+            # The measure: the file that `queue.json` names for a continue, else a new one, and a part for this program.
+            queue.measure = Measure.open(folder, queue.measure_named, number)
         queue.write()
     previous = None
     if threading.current_thread() is threading.main_thread():
@@ -3760,6 +4111,8 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
             queue.pid = None
             queue.write()
     queue.summary()
+    if queue.measure is not None:
+        queue.measure.show(queue)
     return code
 
 
