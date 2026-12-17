@@ -80,8 +80,8 @@ commit on `run/<N>` in its root:
 5. `Stale.test_a_stale_copy_is_saved_before_it_goes`.
 6. `Failed.test_a_copy_whose_work_could_not_be_saved_stays`: `kept` is a file; then removed, and the next command saves.
 7. `Isolation.test_the_agent_reaches_no_kept_file`: the settings of the sandbox runtime and the mounts of a container.
-7a. `Quoted.test_the_command_of_a_branch_with_signs_of_the_shell_is_quoted`: a branch `a;b$(c)`; `shlex.split`
-   of the printed command gives exactly `git`, `fetch`, the file, and `a;b$(c):a;b$(c)`.
+7a. `Quoted.test_the_command_of_a_branch_with_signs_of_the_shell_is_quoted`: a branch `a;b$(c)`; a shell (`sh -c
+   printf`) reads the arguments of the printed command back as exactly the file and `a;b$(c):a;b$(c)`.
 8. `Copy.test_a_copy_shares_no_file_with_the_clone`: link count 1 and no inode of the clone.
 9. `Removal.test_the_removal_changes_no_permission_outside_the_copy`.
 10. `Off.test_with_the_flag_off_nothing_is_kept_in_the_folder`.

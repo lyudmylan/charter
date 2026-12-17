@@ -2468,7 +2468,8 @@ the clone. With the flag on:
    the folder of the person, named by the copy (`git bundle create`, the whole history of each such branch, so plain
    git reads it with no network). A branch that a step pushed, as the branch of an issue that the code host merged,
    is held by `origin` and is not saved; a copy with no such branch writes no file. One line for each saved branch,
-   before the line of the removal: `kept: #N: <branch>: <file>: git fetch <file> <branch>:<branch>`, the issue read
+   before the line of the removal: `kept: #N: <branch>: <file>: git fetch <file> <branch>:<branch>`, the file and the
+   refspec quoted for the shell when they need it, the issue read
    from the name `run/<N>` or `run/<N>-answer-<stamp>`; a branch with no number of an issue is saved too, and its
    line, `kept: <branch>: ...`, names no issue. A person reads the work with that command in a clone, `git fetch
    <file> <branch>:<branch>`, and then `git log` or `git diff` of the branch. A person removes the files of `kept/`;

@@ -301,8 +301,10 @@ class Quoted(tc.Temp):
         self.assertEqual(saved, [(None, branch, file)])
         lines = [line for line in out.getvalue().splitlines() if line.startswith("kept: ")]
         self.assertEqual(len(lines), 1, out.getvalue())
-        command = "git fetch " + lines[0].split(": git fetch ", 1)[1]
-        self.assertEqual(shlex.split(command), ["git", "fetch", str(file), f"{branch}:{branch}"])
+        tail = lines[0].split(": git fetch ", 1)[1]
+        shown = subprocess.run(["sh", "-c", "printf '%s\\n' " + tail], capture_output=True, text=True)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(shown.stdout.splitlines(), [str(file), f"{branch}:{branch}"])
         self.assertEqual(heads(file), {f"refs/heads/{branch}": commit})
 
 
