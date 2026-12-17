@@ -2629,6 +2629,9 @@ GROUP_RECORD_ISSUES, GROUP_RECORD_COMMIT, GROUP_RECORD_BASE, GROUP_RECORD_CHECKS
 GROUP_MESSAGE = "Merge {branch} into the test of the group"
 # The text of a refusal of the code host because the branch of a change request is not up to date with its base.
 NOT_UP_TO_DATE = re.compile(r"not up to date|out of date|out-of-date", re.IGNORECASE)
+# The prefix of each line of the output of the check commands in the output of the step of a group: that output comes
+# from the code of the change requests, and a line of it is no line `#N: <end>` and no line that the screen shows.
+GROUP_CHECK_PREFIX = "check | "
 
 MSG.update({
     "verdict_step": "verdict: {text}",
@@ -3068,7 +3071,7 @@ def verdict_group(contract: Path, root: Path, numbers: list[int]) -> int:
             if not pending:
                 break
             results, output = check_results(first)
-            sys.stdout.write(output)
+            sys.stdout.write("".join(f"{GROUP_CHECK_PREFIX}{line}\n" for line in output.splitlines()))
             sys.stdout.flush()
             fields[GROUP_RECORD_CHECKS] = results
             names = numbers_text([m.number for m in pending])

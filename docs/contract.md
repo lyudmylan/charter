@@ -2387,7 +2387,9 @@ local run"): `--part decision` or `--part merge` goes with `--verdict` only, and
   the change requests of the group as one on the newest main branch, with one run of the check commands, and merges
   each at its head commit; each issue ends with one line `#N: <end>`: a line of the merge part above (`merge: merged
   at ...`, `merge: back to build: ...`, `merge: a person merges: ...`), a line `reason: ...`, or `alone: <why>`, which
-  the list merges by `--part merge` alone. The exit code: 0 each issue has its line; 1 a failed step; 2 cannot run. See
+  the list merges by `--part merge` alone. Each line of the output of the check commands in its output begins with
+  `check | `, so the output of the code of a change request gives no line `#N: <end>` and no line of the screen. The
+  exit code: 0 each issue has its line; 1 a failed step; 2 cannot run. See
   "The group of the merge line" of "The list of a local run".
 
 The tier of the contract of a person: the template writes one tier for each path, `[tiers.all]` with

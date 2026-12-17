@@ -14,8 +14,8 @@ commands, and merges the group.
   about 6.7 minutes, and the check commands took 46 percent of a cycle with no stop. While the merge line works on one
   change request, others become ready, and their runs follow each other. One run on the ready change requests together
   gives the same proof: the files that the main branch holds after their merges passed the check commands.
-- Only with `lines.on` and `lines.merge_line` both on, in a list (`charter-local --queue`). No new field and no new
-  flag: the group is a part of the merge line of work-item-304 and of the way back of work-item-305. With
+- Only with `lines.on` and `lines.merge_line` both on, in a list (`charter-local --queue`). No new field of a contract
+  and no new flag: the group is a part of the merge line of work-item-304 and of the way back of work-item-305. With
   `lines.merge_line` off or absent, or with `lines.on` off, each command of `charter-local` does what it does today,
   with the same calls of `git`, of `gh`, and of the isolation, and each test that exists passes with no change of its
   expected result. A command outside a list, `charter-local --verdict` among them, works as today.
@@ -135,6 +135,10 @@ stand-in steps write, not for a time, so that they do not fail under load.
 6. With both flags on, a group of three whose second change request has a conflict in the test: that issue goes
    `back to build` with its reason and `times_back` 1, and the first and third are tested together and merged.
    test: `tests/test_group_of_the_merge_line_of_a_local_run.py::Conflict.test_a_conflict_leaves_the_group_and_goes_back_to_build`
+   With both flags on, a group of three whose second change request has a new head commit after its evidence record
+   that handed it to the merge line: that issue leaves the group with the end of today for that case, and the first
+   and third are tested together and merged.
+   test: `tests/test_group_of_the_merge_line_of_a_local_run.py::Conflict.test_a_new_head_commit_leaves_the_group_and_the_others_merge`
 7. With both flags on, a group of three whose test fails a check command because of one change request: each change
    request is tested alone in the order of the group, the two that pass are merged, and the one that fails goes
    `back to build` with the reason that names the command.
@@ -166,7 +170,7 @@ stand-in steps write, not for a time, so that they do not fail under load.
     changes, except that a check of a version that names 0.5.17 alone may take that version or a later one, and that a
     test of work-item-304 or work-item-305 where two issues or more are ready at the same moment while the merge line
     works may expect their group in place of their merges one at a time; the change request names each such test.
-    command: `python3 -m unittest discover -s tests`
+    command: `python3 tests/suite.py`
 15. The quality checks and the contract checks of this repo pass; `docs/product.md` holds no text of the text-checked
     patterns.
     command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`

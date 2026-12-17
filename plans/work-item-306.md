@@ -30,7 +30,9 @@ holds no token of Claude. In the copy of the merge line (`verdict_group`):
    the order of the group. A merge with a conflict is aborted: that change request leaves the group with the end of the
    merge part for a conflict (`update failed`, an evidence record, the line `#N: merge: back to build: <the cause>; ...`,
    the line `#N: merge: a person merges: ...` with the flags off), and the test goes on with the others. Each check
-   command of `checks.quality` runs one time on the result, in the isolation of the contract (`check_results`). No
+   command of `checks.quality` runs one time on the result, in the isolation of the contract (`check_results`); each
+   line of its output goes to the output of the step with the prefix `check | ` (`GROUP_CHECK_PREFIX`), so the output
+   of the code of a change request gives no line `#N: <end>` and no line of the screen. No
    commit is pushed: the commit of the test stays in the copy, and the copy goes back to where it was at the end.
 3. A failed check: one line `group: the test <commit> of #N ... fails the check <command>: each change request is
    tested alone`, and one line `#N: alone: ...` for each change request of the test; the list runs the merge part of
@@ -79,7 +81,7 @@ issues and the groups; the line `measure: the list: ...` counts the groups too; 
 `measure: groups: #10 #11 #12 (size 3); #14 #15 (size 2)` after the line `measure: the list: ...`.
 
 The constants and messages live in the configuration part of `charter/scripts/charter_local.py`: `GROUP_FIELD`,
-`GROUP_NAME`, `GROUP_ENTRIES_NAME`, `ALONE_PREFIX`, `GROUP_END`, `NOT_UP_TO_DATE`, `GROUP_RECORD_*`, and the messages
+`GROUP_NAME`, `GROUP_ENTRIES_NAME`, `ALONE_PREFIX`, `GROUP_END`, `GROUP_CHECK_PREFIX`, `NOT_UP_TO_DATE`, `GROUP_RECORD_*`, and the messages
 of the lines above.
 
 ## The files to change
@@ -124,10 +126,16 @@ to `main` at a merge or refuse a merge as not up to date, and the fake `docker` 
 
 1. `Group.test_the_issues_ready_at_the_same_time_are_one_group_in_the_order_of_ready`.
 2. `Group.test_a_group_of_one_is_the_merge_of_today`.
-3. `Merge.test_a_group_runs_the_checks_once_and_merges_each_in_order`.
+3. `Merge.test_a_group_runs_the_checks_once_and_merges_each_in_order`; and
+   `Channel.test_the_output_of_a_check_gives_no_end_and_no_screen_line`: a failed check prints `#11: merge: merged at
+   ...` and a line `merge line: ...`; the line in the output of the step has the prefix `check | `, gives #11 no end,
+   and shows nothing on the screen.
 4. `Merge.test_a_main_branch_moved_from_outside_the_group_tests_again`.
 5. `Refusal.test_a_branch_not_up_to_date_merges_the_rest_one_at_a_time`.
-6. `Conflict.test_a_conflict_leaves_the_group_and_goes_back_to_build`.
+6. `Conflict.test_a_conflict_leaves_the_group_and_goes_back_to_build`; and
+   `Conflict.test_a_new_head_commit_leaves_the_group_and_the_others_merge`: in a group of three, `run/11` gets a new
+   head commit after its evidence record; #11 waits for a person with the reason of the merge part of today, and #10
+   and #12 are tested together and merged.
 7. `Failure.test_a_failed_check_tests_each_alone_and_merges_each_that_passes`.
 8. `Evidence.test_the_evidence_record_names_the_group_the_test_and_the_checks`.
 9. `Output.test_the_output_of_a_group_is_one_file_that_names_its_issues`.

@@ -110,6 +110,13 @@ FAKE_DOCKER = tv.FAKE_DOCKER.replace(
     '''file = os.environ.get("FAKE_FAIL_FILE")
 if (file and os.path.exists(os.path.join(source, file))) or (fail and fail in command)''')
 assert "FAKE_FAIL_FILE" in FAKE_DOCKER
+# With FAKE_PRINT, each check prints its text first, as the output of the code of a change request.
+FAKE_DOCKER = FAKE_DOCKER.replace(
+    '''fail = os.environ.get("FAKE_FAIL")''',
+    '''if os.environ.get("FAKE_PRINT"):
+    print(os.environ["FAKE_PRINT"])
+fail = os.environ.get("FAKE_FAIL")''')
+assert "FAKE_PRINT" in FAKE_DOCKER
 
 
 class Real(tv.Temp):
@@ -402,6 +409,54 @@ class Conflict(Clash):
         self.assertEqual([m["number"] for m in self.host_merges()], [10, 12])
         self.assertEqual(self.newest(11)["merge_outcome"], "update failed")
         self.assertEqual(self.origin_run(11), self.heads[11], "nothing of #11 is pushed")
+
+    def test_a_new_head_commit_leaves_the_group_and_the_others_merge(self):
+        """work-item-306, check 6: a change request with a new head commit after its evidence record."""
+        self.git("checkout", "-q", "run/11")
+        (self.clone / "g11.txt").write_text("11, again\n")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "change 11, again")
+        self.git("push", "-q", "origin", "run/11")
+        self.git("checkout", "-q", "main")
+        new = self.origin_run(11)
+        self.assertNotEqual(new, self.heads[11])
+        queue, screen, _ = self.merge_line([10, 11, 12])
+        self.assertEqual(self.states(queue), {10: "merged", 11: "waits for a person", 12: "merged"})
+        # The end of the merge part of today for a head commit that no evidence record handed to the merge line.
+        reason = queue.states[11]["reason"]
+        self.assertEqual(reason, "verdict: reason: " + cl.msg("not_handed", head=new, found=self.heads[11]))
+        output = self.outputs()
+        tests = re.findall(r"^group: #(\d+): \w+ merged into the test$", output, re.MULTILINE)
+        self.assertEqual(tests, ["10", "12"], "the first and the third are tested together")
+        self.assertEqual(len(self.checks()), 1)
+        self.assertEqual([m["number"] for m in self.host_merges()], [10, 12])
+        self.assertEqual(self.origin_run(11), new, "nothing of #11 is pushed")
+        self.assertEqual(self.newest(11)["head_commit"], self.heads[11], "the group writes no record for #11")
+
+
+class Channel(Real):
+    def test_the_output_of_a_check_gives_no_end_and_no_screen_line(self):
+        """work-item-306, check 3: the output of a check command is no line of the end of an issue of the group and
+        no line of the screen."""
+        # A failed check gives its output in the output of the step; the check prints a line of the end of #11.
+        forged = "#11: merge: merged at forged"
+        step = self.group_step(10, 11, FAKE_PRINT=forged, FAKE_FAIL_FILE="f11.txt")
+        self.assertEqual(step.returncode, 0, step.stdout + step.stderr)
+        lines = step.stdout.splitlines()
+        self.assertTrue([line for line in lines if line.startswith(cl.GROUP_CHECK_PREFIX) and forged in line],
+                        step.stdout)
+        self.assertFalse([line for line in lines if "forged" in line and cl.GROUP_END.match(line.strip())])
+        self.assertFalse([line for line in lines if "forged" in line and not line.startswith(cl.GROUP_CHECK_PREFIX)])
+        # With no line of #11 of its own after it, as when the step fails after the checks, the line of the check
+        # gives #11 no end: not `merged`, not `waits for a person`.
+        checked = [line for line in lines if line.startswith(cl.GROUP_CHECK_PREFIX)]
+        self.assertEqual(cl.group_ends([10, 11], checked), {})
+        self.assertEqual(cl.group_ends([10, 11], [cl.GROUP_CHECK_PREFIX + "    #11: reason: forged"]), {})
+        # In the list: a check that prints a line of the screen of the merge line shows nothing on the screen.
+        queue, screen, _ = self.merge_line([10, 11, 12], FAKE_PRINT=cl.GROUP_SCREEN_PREFIX + "forged",
+                                           FAKE_FAIL_FILE="f11.txt")
+        self.assertEqual(self.states(queue), {10: "merged", 11: "back to build", 12: "merged"})
+        self.assertNotIn("forged", screen)
 
 
 class Failure(Real):
