@@ -170,6 +170,10 @@ The merge line tests the change requests that are ready at the same time as one 
 commands: the newest main branch with each of them merged into it, in the order in which they became ready, then the
 merge of each, one after the other, at its own head commit. A conflict sends that one back to a build line, and a
 failed check tests each one alone; the measure counts one run of the checks for the group and names its size.
+A local run does not run the check commands a second time on a commit that passed them: it keeps the result of each
+run of the check commands on a commit in the folder of the person, out of the reach of the agent, and an answer that
+changed nothing and the verdict use that kept result of the check commands of the head commit, with one line that says
+so; a failed result is never used again, and the measure counts the kept results apart from the runs.
 
 ## Who does the work
 

@@ -132,7 +132,7 @@ no token of Claude. The program does each step, in this order, and stops at the 
 
   1. the start of --review, with no token of Claude and no skill;
   2. each command of `checks.quality` on the head commit, in a fresh step of the isolation with no token: `pass` or
-     `fail`;
+     `fail`; or the kept result of the head commit, when it holds (see the kept result below);
   3. the facts from the local state: the change request, the issue, the changed paths, the results of the checks,
      the reports of the issue in `reviews/`, the records of the answers and of the run in `records/`;
   4. the decision: `gate_verdict` of `charter_gate.py`, and the record of `build_record`; the verdict and each reason
@@ -293,6 +293,17 @@ to the merge part alone; a refusal because a branch is not up to date merges the
 `... the test ends with the exit code <code>: <path>`; the evidence record of each change request that it ends names
 `group`, `group_commit`, `group_base`, and `group_checks`; the measure holds each group in `groups`, with one run of the
 check commands, and one line `measure: groups: #N #M (size 2)`.
+
+The kept result of the check commands: each run of the commands of `checks.quality` on a commit, in each step above,
+keeps its result in one file `check-results/<commit>.json` of the folder of the person, which the agent does not
+reach: the commit, the list of the commands, the kind of the isolation, and for each command `pass` or `fail`, its
+seconds, the step that ran it, and the time; only when the files of the work tree are the files of the commit. An
+answer that changed no path and the verdict (no part, or `--part decision`) run no check command when the kept result
+of the head commit holds: the same commit, the same list of commands in the same order, the same kind of the
+isolation, and `pass` for each command; a failed result is never used again. Each command then prints `check:
+<command>: pass on <commit>, kept from the step <step>; not run again`; the record of the answer and the evidence
+record hold `check_sources`, each command `ran` or `kept`; the measure of a list counts the kept results apart, `kept
+results <n>`. The check commands on a new commit, as the merge of the main branch, run as before.
 """
 
 from __future__ import annotations
@@ -1281,19 +1292,122 @@ def agent(start: Start, text: str, out: Path, role: str = ROLE_DEVELOPER) -> tup
     return result, None
 
 
-def checks(start: Start) -> None:
+# The kept result of the check commands (work-item-307): each run of the check commands on a commit keeps its result in
+# one file of the folder of the person, `check-results/<commit>.json`, which the agent does not reach. An answer with
+# no commit and the verdict use the kept result of the head commit again, only when the commit, the list of the
+# commands in its order, and the kind of the isolation are the same, and each command passed; a failed result is never
+# used again. The step that ran the commands is named in the file and in the line of each use.
+CHECK_RESULTS_DIR = "check-results"
+CHECK_RESULT_NAME = "{commit}.json"
+COMMIT_FORM = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+KEPT_STEP_RUN, KEPT_STEP_ANSWER, KEPT_STEP_MAIN = "run", "answer", "main branch"
+KEPT_STEP_VERDICT, KEPT_STEP_MERGE, KEPT_STEP_GROUP = "verdict", "merge", "group"
+# The field of the record of an answer and of the evidence record of the verdict: for each command that the step
+# checked, whether it ran or came from a kept result.
+RECORD_CHECK_SOURCES = "check_sources"
+CHECK_RAN, CHECK_KEPT = "ran", "kept"
+# The entry of the measure of a list for each command that a step took from a kept result.
+ENTRY_KEPT = "kept check"
+RESULT_PASS, RESULT_FAIL = "pass", "fail"
+MSG["kept_check"] = "check: {command}: pass on {commit}, kept from the step {step}; not run again"
+
+
+def tree_commit(root: Path) -> str | None:
+    """The commit of `HEAD` when the files of the work tree are its files: no changed, staged, or untracked file that
+    git sees. Else None, and a run of the check commands keeps no result."""
+    status = git(root, "status", "--porcelain", check=False)
+    if status.returncode != 0 or status.stdout.strip():
+        return None
+    head = git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False)
+    commit = head.stdout.strip()
+    return commit if head.returncode == 0 and COMMIT_FORM.match(commit) else None
+
+
+def check_result_path(start: Start, commit: str) -> Path:
+    return start.folder / CHECK_RESULTS_DIR / CHECK_RESULT_NAME.format(commit=commit)
+
+
+class KeptRun:
+    """One run of the check commands on the commit of the work tree, read before the first command; its result is
+    written into the folder of the person when the run ends, also when a command failed."""
+
+    def __init__(self, start: Start, step: str):
+        self.start, self.step = start, step
+        self.commit = tree_commit(start.root)
+        self.results: list[dict] = []
+
+    def add(self, command: str, code: int, began: float) -> None:
+        self.results.append({"command": command, "result": RESULT_PASS if code == 0 else RESULT_FAIL,
+                             "seconds": round(time.monotonic() - began, 3), "step": self.step, "time": utc_now()})
+
+    def keep(self) -> None:
+        """The result into `check-results/<commit>.json`, over an older one; a failed write changes no step."""
+        if self.commit is None or not self.results:
+            return
+        isolation = getattr(self.start, "isolation", None)
+        data = {"commit": self.commit, "commands": list(self.start.checks),
+                "isolation": isolation.kind if isolation else None, "results": self.results}
+        path = check_result_path(self.start, self.commit)
+        with contextlib.suppress(OSError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_atomic(path, json.dumps(data, indent=2) + "\n")
+
+
+def kept_result(start: Start, commit: str | None) -> dict | None:
+    """The kept result of the commit, when it may be used again: the same commit, the same list of the check commands
+    in the same order, the same kind of the isolation, and `pass` for each command. A file that cannot be read or does
+    not hold the form is no kept result."""
+    isolation = getattr(start, "isolation", None)
+    if not commit or not COMMIT_FORM.match(commit) or not start.checks or isolation is None:
+        return None
+    try:
+        data = json.loads(check_result_path(start, commit).read_text())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or data.get("commit") != commit or data.get("commands") != list(start.checks) \
+            or data.get("isolation") != isolation.kind:
+        return None
+    results = data.get("results")
+    if not isinstance(results, list) or len(results) != len(start.checks):
+        return None
+    for command, each in zip(start.checks, results):
+        if not isinstance(each, dict) or each.get("command") != command or each.get("result") != RESULT_PASS \
+                or not isinstance(each.get("step"), str):
+            return None
+    return data
+
+
+def kept_lines(kept: dict) -> list[str]:
+    """For each command of a kept result that a step uses: its line, which names the commit, the step that ran it, and
+    that it did not run again, and its entry of the measure of a list."""
+    lines = []
+    for each in kept["results"]:
+        lines.append(msg("kept_check", command=each["command"], commit=kept["commit"], step=each["step"]))
+        measure_entry(ENTRY_KEPT, command=each["command"], commit=kept["commit"], step=each["step"], at=utc_now())
+    return lines
+
+
+def checks(start: Start, step: str = KEPT_STEP_RUN, sources: dict[str, str] | None = None) -> None:
     """Each check command in a fresh step of the isolation with no token of Claude: the agent changed the code that it
     runs. The output of each command is one stream, the error output joined into the standard output, and each line is
-    printed when the command writes it, in the order of the events."""
+    printed when the command writes it, in the order of the events. The result is kept for the commit of the work
+    tree, also when a command failed. Each command that ran goes into `sources` with `ran`."""
+    kept = KeptRun(start, step)
+    sources = {} if sources is None else sources
     for command in start.checks:
         say(f"check: {command}")
+        began = time.monotonic()
         result = step_run(start, [CHECK_ARG, command], [], stream=sys.stdout)
+        kept.add(command, result.returncode, began)
+        sources[command] = CHECK_RAN
         if result.stdout and not result.stdout.endswith("\n"):
             print(flush=True)          # the next line of the run starts on a line of its own
         if result.returncode != 0:
+            kept.keep()
             failed = Ended(FAILED_CHECK, msg("check_failed", code=result.returncode, command=command))
             failed.command = command
             raise failed
+    kept.keep()
 
 
 # ---------------------------------------------------------------------------
@@ -2119,13 +2233,15 @@ class AnswerRecord(Record):
         self.kind, self.round, self.answered, self.url = kind, round_, answered, url
         self.by_person, self.word = by_person, word
         self.lines: list[str] = []
+        # For each command that the answer checked, `ran` or `kept`; None when the answer ended before its checks.
+        self.check_sources: dict[str, str] | None = None
 
     def write(self, outcome: str, reason: str) -> Path:
         path = super().write(outcome, reason)
         data = json.loads(path.read_text())
         data.update({"kind": self.kind, "round": self.round, "answered": self.answered, "answers": self.lines,
                      "started_by": cg.ANSWER_BY_PERSON if self.by_person else cg.ANSWER_BY_FACTORY,
-                     "word": self.word if self.by_person else None})
+                     "word": self.word if self.by_person else None, RECORD_CHECK_SOURCES: self.check_sources})
         if self.kind == KIND_SMALL:
             data["corrected"] = sum(1 for line in self.lines if cr.CORRECTED_LINE.match(line))
             data["dropped"] = sum(1 for line in self.lines if cr.DROPPED_LINE.match(line))
@@ -2187,7 +2303,16 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
         tidy(start.root)
         if failure:
             raise Ended(FAILED_AGENT, failure)
-        checks(start)
+        # An answer that changed no path leaves the head commit, whose kept result of the check commands holds when a
+        # step before passed them on it; else the commands run, and their result is kept.
+        kept = kept_result(start, head) if commit is None and tree_commit(start.root) == head else None
+        if kept is not None:
+            for line in kept_lines(kept):
+                answer_say(line)
+            record.check_sources = {command: CHECK_KEPT for command in start.checks}
+        else:
+            record.check_sources = {}
+            checks(start, KEPT_STEP_ANSWER, record.check_sources)
         tidy(start.root)
         changed = changed_paths(start.root, head)
         gate(start, changed)
@@ -2526,7 +2651,7 @@ def main_turn(start: Start, issue: dict, base_ref: str, tip: str, head: str,
         commit = git(root, "rev-parse", "HEAD").stdout.strip()
         tidy(root)
         try:
-            checks(start)
+            checks(start, KEPT_STEP_MAIN)
         except Ended as e:
             failed_command = e.command
             raise
@@ -2670,19 +2795,24 @@ def verdict_say(text: str) -> None:
     print(msg("verdict_step", text=text), flush=True)
 
 
-def check_results(start: Start) -> tuple[dict[str, str], str]:
+def check_results(start: Start, step: str) -> tuple[dict[str, str], str]:
     """Each command of `checks.quality` in a fresh step of the isolation with no token of Claude, on the commit of the clone:
     `pass` or `fail` by its exit code, named by its command, and the output of the checks, one line for each command
-    and the output of each failed one. A failed command does not stop the others."""
+    and the output of each failed one. A failed command does not stop the others. The result is kept for the commit of
+    the work tree, with the step."""
     results: dict[str, str] = {}
     lines: list[str] = []
+    kept = KeptRun(start, step)
     for command in start.checks:
+        began = time.monotonic()
         result = step_run(start, [CHECK_ARG, command], [], capture_output=True, text=True)
+        kept.add(command, result.returncode, began)
         results[command] = cg.CHECK_PASS if result.returncode == 0 else CHECK_FAIL
         lines.append(msg("verdict_step", text=f"check: {command}: {results[command]}"))
         if result.returncode != 0:
             lines += [f"    {line}" for line in (result.stdout + result.stderr).splitlines()[-cg.OUTPUT_TAIL_LINES:]]
         tidy(start.root)
+    kept.keep()
     return results, "".join(f"{line}\n" for line in lines)
 
 
@@ -2814,7 +2944,7 @@ def merge_change(start: Start, pr: dict, head: str, outcome: dict) -> None:
                 return
             target = git(root, "rev-parse", "HEAD").stdout.strip()
             outcome[RECORD_UPDATE] = target
-            results, output = check_results(start)
+            results, output = check_results(start, KEPT_STEP_MERGE)
             sys.stdout.write(output)
             outcome[RECORD_UPDATE_CHECKS] = results
             failed = [command for command, state in results.items() if state != cg.CHECK_PASS]
@@ -3070,7 +3200,7 @@ def verdict_group(contract: Path, root: Path, numbers: list[int]) -> int:
             pending = in_test
             if not pending:
                 break
-            results, output = check_results(first)
+            results, output = check_results(first, KEPT_STEP_GROUP)
             sys.stdout.write("".join(f"{GROUP_CHECK_PREFIX}{line}\n" for line in output.splitlines()))
             sys.stdout.flush()
             fields[GROUP_RECORD_CHECKS] = results
@@ -3115,7 +3245,15 @@ def verdict(contract: Path, root: Path, number: int, part: str | None = None) ->
         if part == PART_MERGE:
             return merge_part(start, pr, head, url)
         issue = issue_of(root, number)
-        results, output = check_results(start)
+        # The kept result of the head commit, when a step before passed the check commands on it; else they run.
+        kept = kept_result(start, head) if tree_commit(root) == head else None
+        if kept is not None:
+            results = {command: cg.CHECK_PASS for command in start.checks}
+            output = "".join(msg("verdict_step", text=line) + "\n" for line in kept_lines(kept))
+            sources = {command: CHECK_KEPT for command in start.checks}
+        else:
+            results, output = check_results(start, KEPT_STEP_VERDICT)
+            sources = {command: CHECK_RAN for command in results}
         facts = verdict_facts(start, pr, issue, base, head, results)
         e = start.effective
         passed, reasons, detail = cg.gate_verdict(facts, e)
@@ -3123,6 +3261,7 @@ def verdict(contract: Path, root: Path, number: int, part: str | None = None) ->
         name = cg.VERDICT_READY if passed else cg.VERDICT_WAITS if waits_for else cg.VERDICT_NOT_READY
         record = cg.build_record(facts, name, e.origin, reasons, detail, scripts_version(),
                                  datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+        record[RECORD_CHECK_SOURCES] = sources
         print(cg.msg("waits_for", names=", ".join(waits_for)) if waits_for else name)
         for reason in reasons:
             print(f"  {reason}")
@@ -3226,6 +3365,8 @@ GROUP_ENTRIES_NAME = "{stamp}-group-{numbers}-{step}.jsonl"
 MEASURE_GROUPS = "groups"
 MEASURE_FIELD = "measure"
 MEASURE_READY, MEASURE_MERGED, MEASURE_COST = "ready", "merged", "cost_usd"
+# The count of the kept results of the check commands that the steps used (work-item-307), apart from `checks`.
+MEASURE_KEPT = "kept_checks"
 # A record of an issue under `records/`: a run, `-review`, `-answer`, and `-main`.
 MEASURE_RECORD = re.compile(r"-issue-(\d+)(?:-[a-z]+)?\.json$")
 MEASURE_AT_STEP = "at a step"
@@ -3277,9 +3418,11 @@ MSG.update({
                     "alone or with these needs"),
     "queue_line_needs": "#{number}: waits for {needs}",
     "measure_issue": ("measure: #{number}: start to ready {ready}; ready to merged {merged}; checks {checks} in "
-                      "{check_seconds} s; turns on the main branch {turns}; agent starts {agents}; cost {cost} USD"),
+                      "{check_seconds} s; kept results {kept}; turns on the main branch {turns}; agent starts "
+                      "{agents}; cost {cost} USD"),
     "measure_list": ("measure: the list: work {work}; lines {lines}; {counts}; no issue on a line {idle}; checks {checks} "
-                     "in {check_seconds} s; turns on the main branch {turns}; agent starts {agents}; cost {cost} USD"),
+                     "in {check_seconds} s; kept results {kept}; turns on the main branch {turns}; agent starts "
+                     "{agents}; cost {cost} USD"),
     "measure_path": "measure: {path}",
     "measure_back": "; times back {times}",
     "measure_groups": "measure: groups: {groups}",
@@ -3680,7 +3823,8 @@ class Measure:
             "issues": list(numbers), "size": len(numbers), "line": line, "part": len(self.data["parts"]),
             "start": start, "end": end, "code": code, "stopped": stopped, "entries": str(entries),
             "checks": len(checks),
-            "check_seconds": round(sum(seconds_between(each["start"], each["end"]) for each in checks), 3)})
+            "check_seconds": round(sum(seconds_between(each["start"], each["end"]) for each in checks), 3),
+            MEASURE_KEPT: sum(1 for each in found if each.get("kind") == ENTRY_KEPT)})
         for each in found:
             if (each.get("kind") == ENTRY_MERGE and type(each.get("issue")) is int and each["issue"] in numbers
                     and isinstance(each.get("end"), str)):
@@ -3703,6 +3847,7 @@ class Measure:
                  "code": code, "stopped": stopped, "entries": str(entries),
                  "checks": len(checks),
                  "check_seconds": round(sum(seconds_between(each["start"], each["end"]) for each in checks), 3),
+                 MEASURE_KEPT: sum(1 for each in found if each.get("kind") == ENTRY_KEPT),
                  "main_turns": sum(1 for each in found if each.get("kind") == ENTRY_MAIN),
                  "agent_starts": sum(1 for each in found if each.get("kind") == ENTRY_AGENT),
                  MEASURE_MERGED: merges[-1] if merges else None,
@@ -3752,6 +3897,7 @@ class Measure:
                 "ready_to_merged_seconds": self.work(ready, merged) if ready and merged else None,
                 "checks": sum(each.get("checks") or 0 for each in steps),
                 "check_seconds": round(sum(each.get("check_seconds") or 0 for each in steps), 3),
+                MEASURE_KEPT: sum(each.get(MEASURE_KEPT) or 0 for each in steps),
                 "main_turns": sum(each.get("main_turns") or 0 for each in steps),
                 "agent_starts": sum(each.get("agent_starts") or 0 for each in steps),
                 MEASURE_COST: round(sum(each.get(MEASURE_COST) or 0 for each in steps), 6),
@@ -3773,6 +3919,9 @@ class Measure:
             "work_seconds": round(sum(max(0.0, seconds_between(each["start"], each["end"])) for each in parts), 3),
             "counts": counts, "idle_seconds": round(idle, 3), "issues": issues})
         groups = self.data.get(MEASURE_GROUPS)
+        # The kept results that the steps used, apart from the runs of the check commands.
+        self.data[MEASURE_KEPT] = (sum(each[MEASURE_KEPT] for each in issues)
+                                   + sum(g.get(MEASURE_KEPT) or 0 for g in groups or [] if isinstance(g, dict)))
         if groups:
             # The runs of the check commands of the list: each issue, and the test of each group once.
             self.data["checks"] = sum(each["checks"] for each in issues) + sum(g.get("checks") or 0 for g in groups)
@@ -3787,7 +3936,8 @@ class Measure:
             return "-" if value is None else f"{value:.1f} s"
 
         issues = {each["number"]: each for each in self.data.get("issues") or []}
-        sums = {"checks": 0, "check_seconds": 0.0, "main_turns": 0, "agent_starts": 0, MEASURE_COST: 0.0}
+        sums = {"checks": 0, "check_seconds": 0.0, MEASURE_KEPT: 0, "main_turns": 0, "agent_starts": 0,
+                MEASURE_COST: 0.0}
         for number in queue.numbers:
             each = issues.get(number)
             if each is None:
@@ -3797,17 +3947,20 @@ class Measure:
             back = msg("measure_back", times=each.get(BACK_FIELD) or 0) if self.merge_line else ""
             print(msg("measure_issue", number=number, ready=seconds(each["start_to_ready_seconds"]),
                       merged=seconds(each["ready_to_merged_seconds"]), checks=each["checks"],
-                      check_seconds=f"{each['check_seconds']:.1f}", turns=each["main_turns"],
+                      check_seconds=f"{each['check_seconds']:.1f}", kept=each.get(MEASURE_KEPT) or 0,
+                      turns=each["main_turns"],
                       agents=each["agent_starts"], cost=f"{each[MEASURE_COST]:.4f}") + back)
         groups = [each for each in self.data.get(MEASURE_GROUPS) or [] if isinstance(each, dict)]
         for each in groups:
             sums["checks"] += each.get("checks") or 0
             sums["check_seconds"] += each.get("check_seconds") or 0
+            sums[MEASURE_KEPT] += each.get(MEASURE_KEPT) or 0
         counts = self.data.get("counts") or {}
         print(msg("measure_list", work=seconds(self.data.get("work_seconds")), lines=self.data.get("lines"),
                   counts="; ".join(f"{name} {counts.get(name, 0)}" for name in MEASURE_STATES),
                   idle=seconds(self.data.get("idle_seconds")), checks=sums["checks"],
-                  check_seconds=f"{sums['check_seconds']:.1f}", turns=sums["main_turns"], agents=sums["agent_starts"],
+                  check_seconds=f"{sums['check_seconds']:.1f}", kept=sums[MEASURE_KEPT], turns=sums["main_turns"],
+                  agents=sums["agent_starts"],
                   cost=f"{sums[MEASURE_COST]:.4f}"))
         if groups:
             print(msg("measure_groups", groups="; ".join(

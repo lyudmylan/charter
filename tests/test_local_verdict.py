@@ -396,7 +396,7 @@ class Decision(Temp):
                 theirs = json.loads(out.read_text())
                 built = cg.build_record(facts, record["verdict"], e.origin, reasons, detail, "", "now")
                 local = {"time", "scripts_version", cl.RECORD_URL, cl.RECORD_MERGE, cl.RECORD_UPDATE,
-                         cl.RECORD_UPDATE_CHECKS}
+                         cl.RECORD_UPDATE_CHECKS, cl.RECORD_CHECK_SOURCES}
                 for each in (theirs, built):
                     self.assertEqual({k: v for k, v in record.items() if k not in local},
                                      {k: v for k, v in each.items() if k not in local})
