@@ -93,8 +93,12 @@ class Temp(tm.Temp):
         return {each["number"]: each for each in self.data()["issues"]}[number]
 
     def of(self, number: int) -> list[str]:
-        """The steps of one issue, in the order of their calls."""
-        return [c["step"] for c in self.steps() if c["issue"] == number]
+        """The steps of one issue, in the order of their calls. work-item-306: the step of a group of the merge line
+        that holds the issue is its step `merge`, unless the merge part of the issue alone follows it."""
+        found = [("merge" if c["step"] == "group" else c["step"], c["step"] == "group") for c in self.steps()
+                 if (number in c["group"] if c["step"] == "group" else c["issue"] == number)]
+        return [step for i, (step, group) in enumerate(found)
+                if not (group and i + 1 < len(found) and found[i + 1] == ("merge", False))]
 
     def merged_order(self) -> list[int]:
         """The issues in the order of their merges by the fake `gh`."""

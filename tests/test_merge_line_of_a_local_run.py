@@ -56,6 +56,9 @@ BACK_PREFIX = "merge: back to build: "
 FAKE_STEP = r'''#!/usr/bin/env python3
 import datetime, json, os, subprocess, sys, time
 args = sys.argv[1:]
+if "--group" in args:
+    exec(open(os.environ["FAKE_GROUP_STEP"]).read())
+    sys.exit(0)
 number = int(args[args.index("--issue") + 1])
 part = args[args.index("--part") + 1] if "--part" in args else None
 if "--answer" in args:
@@ -116,6 +119,72 @@ open(os.path.join(marks, f"ended-{number}-{step}"), "w").write("")
 sys.exit(code)
 '''
 
+# The fake step of a group of the merge line (work-item-306), `--verdict --part merge --group N N ...`, which the fake
+# step runs: it records its call with the step `group`, writes the mark `started-group-<N>-<M>`, holds while the plan
+# gives "group:<N>-<M>" a case with `hold` and no file `release-group-<N>-<M>` is there, and writes one check entry of
+# the measure (the one run of the check commands of the test). Then for each issue in the order of the group, its end
+# of the case (`ends`), else `alone` when the plan gives the step `merge` of the issue a case of its own or an earlier
+# issue of the group went alone (as the step of the group gives the rest of the group to the merge part), else
+# `merged`: `merged` calls `gh pr merge N --merge --match-head-commit <head>` and prints `#N: merge: merged at ...`, or
+# the line of a refusal; `back` prints `#N: merge: back to build: ...`; `alone` prints `#N: alone: ...`. After the merge
+# of an issue that the case names in `hold_after`, the mark `group-merged-<N>`, and a hold until `release-group-<N>`.
+FAKE_GROUP_STEP = r'''
+group = [int(n) for n in args[args.index("--group") + 1:args.index("--verdict")]]
+name = "-".join(str(n) for n in group)
+root = args[args.index("--root") + 1]
+marks = os.environ["FAKE_MARKS"]
+entries = os.environ.get("CHARTER_LOCAL_MEASURE")
+tokens = sorted(key for key in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN") if os.environ.get(key))
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds")
+
+path = os.environ["FAKE_HEADS"]
+heads = json.loads(open(path).read()) if os.path.exists(path) else {}
+with open(os.environ["FAKE_STEP_LOG"], "a") as log:
+    log.write(json.dumps({"issue": group[0], "group": group, "step": "group", "part": "merge", "root": root,
+                          "copy": os.environ.get("CHARTER_LOCAL_COPY"), "tokens": tokens, "start": now()}) + "\n")
+plan = json.loads(open(os.environ["FAKE_PLAN"]).read())
+case = plan.get("group:" + name, {})
+open(os.path.join(marks, "started-group-" + name), "w").write(str(os.getpid()))
+if case.get("hold"):
+    while not os.path.exists(os.path.join(marks, "release-group-" + name)):
+        time.sleep(0.02)
+began = now()
+if entries:
+    with open(entries, "a") as out:
+        out.write(json.dumps({"kind": "check", "command": "python3 -m unittest", "start": began, "end": now(),
+                              "code": 0}) + "\n")
+for line in case.get("lines", []):
+    print(line, flush=True)
+alone = False
+for number in group:
+    head = heads.get(str(number), "h%d" % number)
+    own = plan.get("%d:merge" % number)
+    end = case.get("ends", {}).get(str(number), "alone" if own or alone else "merged")
+    alone = alone or end == "alone"
+    if end == "merged":
+        merged = subprocess.run(["gh", "pr", "merge", str(number), "--merge", "--match-head-commit", head])
+        if merged.returncode != 0:
+            print("#%d: merge: a person merges: the code host refused the merge at %s: refused" % (number, head),
+                  flush=True)
+            continue
+        if entries:
+            with open(entries, "a") as out:
+                out.write(json.dumps({"kind": "merge", "end": now(), "commit": head, "issue": number}) + "\n")
+        print("#%d: merge: merged at %s; change request: u; evidence record: e" % (number, head), flush=True)
+        if number in case.get("hold_after", []):
+            open(os.path.join(marks, "group-merged-%d" % number), "w").write("")
+            while not os.path.exists(os.path.join(marks, "release-group-%d" % number)):
+                time.sleep(0.02)
+    elif end == "back":
+        print("#%d: merge: back to build: the head commit %s conflicts with the test of the group: app.py; "
+              "change request: u; evidence record: e" % (number, head), flush=True)
+    else:
+        print("#%d: alone: the test of the group failed the check python3 -m unittest" % number, flush=True)
+open(os.path.join(marks, "ended-group-" + name), "w").write("")
+'''
+
 # The fake gh: `pr view` gives the change request open with the head commit of `heads.json`; `pr merge` records its
 # start and its end with their times, its copy, and the tokens of Claude of its environment, into the file of
 # FAKE_MERGES, writes the mark `merging-<N>`, holds while the plan names the issue in `gh_hold` and no file
@@ -166,17 +235,18 @@ class Temp(tl.Temp):
 
     def setUp(self):
         super().setUp()
-        for name, text in (("step", FAKE_STEP), ("gh", FAKE_GH)):
+        for name, text in (("step", FAKE_STEP), ("gh", FAKE_GH), ("group-step", FAKE_GROUP_STEP)):
             (self.fake / name).write_text(text)
         self.heads = self.dir / "heads.json"
         self.merges_log = self.dir / "merges.log"
 
     def env(self, **extra: str) -> dict:
-        return super().env(FAKE_HEADS=str(self.dir / "heads.json"), FAKE_MERGES=str(self.dir / "merges.log"), **extra)
+        return super().env(FAKE_HEADS=str(self.dir / "heads.json"), FAKE_MERGES=str(self.dir / "merges.log"),
+                           FAKE_GROUP_STEP=str(self.dir / "fake" / "group-step"), **extra)
 
     def release_all(self) -> None:
         for number in range(1, 100):
-            for name in (f"release-merge-{number}",
+            for name in (f"release-merge-{number}", f"release-group-{number}",
                          *(f"release-{number}-{step}" for step in ("run", "answer", "verdict", "merge"))):
                 self.mark(name).write_text("")
 
@@ -299,7 +369,8 @@ class Handover(Temp):
         # Only the merge line merges: each step `merge` and each merge of the fake `gh` came from its copy.
         for each in self.steps():
             with self.subTest(step=each):
-                if each["step"] == "merge":
+                # work-item-306: #11 and #12 are ready at the same moment, so the merge line tests them as one group.
+                if each["step"] in ("merge", "group"):
                     self.assertEqual((each["root"], each["copy"], each["part"]), (merge_copy, merge_copy, "merge"))
                 else:
                     self.assertIn(each["root"], build_copies)
@@ -466,9 +537,12 @@ class Merge(tv.Temp):
                 code, out = world.queue(10, 11, more=TWO)
             self.assertEqual(code, 0, out)
             steps = world.steps()
-            self.assertEqual({tuple(c["tokens"]) for c in steps if c["step"] == "merge"}, {()})
-            self.assertEqual(len([c for c in steps if c["step"] == "merge"]), 2)
-            self.assertEqual({tuple(c["tokens"]) for c in steps if c["step"] != "merge"}, {(TOKEN,)},
+            # work-item-306: #10 and #11 can be ready at the same moment: the step of their group is a step of the
+            # merge line too.
+            merging = [c for c in steps if c["step"] in ("merge", "group")]
+            self.assertEqual({tuple(c["tokens"]) for c in merging}, {()})
+            self.assertEqual(sorted(n for c in merging for n in c.get("group", [c["issue"]])), [10, 11])
+            self.assertEqual({tuple(c["tokens"]) for c in steps if c not in merging}, {(TOKEN,)},
                              "only the merge line takes the token out")
             merges = [each for each in world.merges() if each["event"] == "start"]
             self.assertEqual(len(merges), 2)
@@ -514,7 +588,16 @@ class Needs(Temp):
 class Output(Temp):
     def test_each_merge_has_its_file_and_two_lines(self):
         """work-item-304, check 8."""
+        # work-item-306: #11 becomes ready only after the merge of #10 started, so no group forms: each merge alone.
+        self.set_plan({"11:answer": {"hold": True}})
+
+        def watch():
+            if self.wait_for(lambda: self.mark("merging-10").exists()):
+                self.mark("release-11-answer").write_text("")
+
+        watcher = self.in_thread(watch)
         code, out = self.queue(10, 11, more=TWO)
+        watcher.join()
         self.assertEqual(code, 0, out)
         outputs = self.folder.resolve() / cl.OUTPUTS_DIR
         files = sorted(outputs.glob("*-merge.log"))
@@ -671,7 +754,16 @@ class Copy(Temp):
 class Measure(Temp):
     def test_ready_and_merged_are_recorded_at_their_true_moments(self):
         """work-item-304, check 13."""
+        # work-item-306: #11 becomes ready only after the merge of #10 started, so each issue has its step `merge`.
+        self.set_plan({"11:answer": {"hold": True}})
+
+        def watch():
+            if self.wait_for(lambda: self.mark("merging-10").exists()):
+                self.mark("release-11-answer").write_text("")
+
+        watcher = self.in_thread(watch)
         code, out = self.queue(10, 11, more=TWO)
+        watcher.join()
         self.assertEqual(code, 0, out)
         measure = self.measure()
         for issue in measure["issues"]:

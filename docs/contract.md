@@ -2381,6 +2381,14 @@ local run"): `--part decision` or `--part merge` goes with `--verdict` only, and
   is the one above. A refused push, a refused merge, a closed change request, and a failed step keep the exit code 1
   and the line `merge: a person merges: ...`. The verdict without `--part` and `--part decision` keep their lines and
   their exit codes.
+- The step of a group of the merge line (version 0.5.18): `charter-local --verdict --part merge --group N N ...`, in
+  place of `--issue N`, with two numbers or more, each once; the parser refuses `--group` without `--verdict --part
+  merge`, and with `--issue`, `--queue`, `--add`, or `--stop`. It starts no agent and needs no token of Claude. It tests
+  the change requests of the group as one on the newest main branch, with one run of the check commands, and merges
+  each at its head commit; each issue ends with one line `#N: <end>`: a line of the merge part above (`merge: merged
+  at ...`, `merge: back to build: ...`, `merge: a person merges: ...`), a line `reason: ...`, or `alone: <why>`, which
+  the list merges by `--part merge` alone. The exit code: 0 each issue has its line; 1 a failed step; 2 cannot run. See
+  "The group of the merge line" of "The list of a local run".
 
 The tier of the contract of a person: the template writes one tier for each path, `[tiers.all]` with
 `paths = ["**"]`, `review = "deep"`, `approver = "leader"`, and `approvals = 1`, and `[review] code_blocks = false`.
@@ -2723,7 +2731,8 @@ isolation. With the flag of the lines off, no command reads `lines.merge_line`, 
    branch merged into the head commit when the main branch moved, each check command on that commit in the isolation
    of the contract, the push with no force, the wait until the code host can merge (row B15 of `docs/decisions.md`),
    and `gh pr merge --merge --match-head-commit`. Exit code 0 gives `merged`. Only the merge line merges, one change
-   request at a time.
+   request at a time. Since the version 0.5.18, the issues that are `ready` at the moment the merge line is free are
+   one group, see "The group of the merge line" below; a group of one is this merge.
 4. The merge line starts no agent: the environment of its step holds no token of Claude (`ANTHROPIC_API_KEY` and
    `CLAUDE_CODE_OAUTH_TOKEN` are taken out), so no process that the step starts gets one.
 5. A merge that the merge line cannot do because of a refusal of the code host that is no conflict and no failed
@@ -2797,6 +2806,76 @@ and each command does what it does above, with the same calls of `git`, of `gh`,
    each issue holds `times_back` (0 when it never went back), and the line `measure: #N: ...` ends with `; times back
    <n>`, both only with the flag of the merge line. `ready` stays the moment the issue first became ready, and
    `merged` the end of the merge command that succeeded, so `ready_to_merged_seconds` holds the way back.
+
+The group of the merge line (version 0.5.18). With the flags of the lines and of the merge line on, the merge line
+checks each change request that is ready at the same time as one group, with one run of the check commands, and
+merges the group. With the flag of the merge line off or absent, there is no merge line and no group, and each command
+does what it does above, with the same calls of `git`, of `gh`, and of the isolation.
+
+1. The group: when the merge line is free, it takes each issue that is `ready` at that moment, in the order in which
+   they became ready (`ready_at`, then the order of the list), as one group; there is no wait to fill a group and no
+   fixed size, and an issue that becomes ready after that moment goes into the next group. A merge line that is free
+   takes a ready issue at once. Each issue of the group is `at merge`; in a group of two or more, each names the group,
+   its issues in its order, in its field `group` of `queue.json`, only while it is `at merge`. A group of one has no
+   such field and is the merge of point 3 of "The merge line": the same step `merge`, the same calls, and the same ends.
+2. The test, for a group of two or more, in the copy of the merge line, by the step of the group,
+   `charter-local --verdict --part merge --group N N ...` (see "The verdict of a local run"): for each issue, its open
+   change request, the fetched `run/<N>` that is its head commit, and its newest evidence record that handed that head
+   commit to the merge line, else the issue leaves the group with the end of the merge part for that case; then the
+   base branch fetched, the copy detached at its tip, the base of the test, and the head commit of each change request
+   merged into it, one after the other, in the order of the group, with the identity of the clone. Each check command
+   of `checks.quality` runs one time on the result, in the isolation of the contract. The test pushes no commit: the
+   commit of the test stays in the copy, which goes back to where it was.
+3. The merges: when each merge into the test is clean and each check passes, the merge line merges each change request
+   of the group on the code host, in the order of the group: the base branch fetched again, the wait until the code
+   host can merge it (row B15 of `docs/decisions.md`), and `gh pr merge <N> --merge --match-head-commit <head>`, with no
+   further check command. The main branch counts as the base of the test when its tip is the base, or when each commit
+   on its first parent line since the base is a merge commit of the head commit of a change request of the group that
+   merged before; else one line `group: the main branch <base> moved to <tip> by a merge that is not of the group: the
+   test runs again for #N ...`, and the change requests that are not merged yet are tested again as a group.
+4. The proof and the limits: the one run of the check commands proves what one run for each change request after the
+   merge of the one before proves, that the files the main branch holds after the merges of the group passed the check
+   commands, as long as the main branch moves only by the merges of the group. The code host makes its own merge
+   commits, one for each change request, so the proof holds for their files, not for their commits; a main branch moved
+   by another merge ends the proof, and the test runs again. A refusal of the code host because the branch of a change
+   request is not up to date (a text with `not up to date`, `out of date`, or `out-of-date`) ends the group: one line
+   `merge line: the code host refused the merge of #N: its branch is not up to date: the rest of the group merges one
+   at a time: #N #M`, in the output of the group and on the screen, and the merge line merges the rest of the group,
+   that change request among them, one at a time by the merge part of point 3 of "The merge line". Each other refusal of the code
+   host ends that issue as `waits for a person` with its reason, as above, and the change requests after it are tested
+   again as a group, since the test held it.
+5. A conflict in the test: the change request whose merge into the test has a conflict leaves the group and goes `back
+   to build`, by "The way back" above, with its count and its limit, and the reason `verdict: merge: back to build: the
+   main branch <base> conflicts with the head commit <head>: <detail> (<files>); ...`; the test goes on with the others
+   of the group, from the main branch and the earlier change requests with no conflict.
+6. A failed check on the test: one line `group: the test <commit> of #N ... fails the check <command>: each change
+   request is tested alone`; the merge line tests each change request of the group alone, in the order of the group,
+   by the merge part of point 3 of "The merge line": it merges each one that passes and gives each one whose conflict or failed check
+   ends with the exit code 4 back to a build line.
+7. The evidence record: each change request that the step of the group ends (merged, back, or waits for a person) gets
+   a new evidence record, the one of the merge part with the outcome of its merge, and the fields `group` (the issues
+   of the group in its order), `group_commit` (the commit of the test), `group_base` (the tip of the main branch that
+   the test started from), and `group_checks` (each check command with `pass` or `fail`, null for a change request that
+   left the test by a conflict). A change request that goes to the merge part alone gets no record from the group.
+8. The output: the output of the step of the group goes into one file, `outputs/<stamp>-group-<N>-<M>-merge.log` of the
+   folder of the person, whose name names each issue of the group; the screen shows one line at its start, `merge line:
+   the group #N #M: the test starts: <path>`, and one at its end, `merge line: the group #N #M: the test ends with the
+   exit code <code>: <path>`, then the end of each issue, `#N: merged`, `#N: back to build: ...`, or `#N: waits for a
+   person: ...`; a change request merged alone has the file and the lines of point 7 of "The merge line".
+9. The measure: the step of the group is no step of an issue, but one entry of the list `groups` of the file of the
+   measure, with `issues`, `size`, `line` (`merge`), `part`, `start`, `end`, `code`, `stopped`, `entries`, `checks`, and
+   `check_seconds`. So the runs of the check commands of the test count one time, in the group, not once for each
+   issue. With a group, the file holds `checks` and `check_seconds` of the list, the issues and the groups, and the line
+   `measure: the list: ...` counts the groups too; one line `measure: groups: #N #M (size 2); ...` follows it.
+   `merged` of an issue of a group is the end of its own merge command that succeeded, and `ready` stays the moment it
+   first became ready.
+10. The stop, a Ctrl-C, and a SIGTERM end the step of the group as each step of the merge line. An issue that the code
+    host merged before the stop, whose line is in the output of the group, is `merged`; each other issue of the group
+    stays `at merge`, and the continue, the same command, gives it to the merge line again by point 8 of "The merge line", which
+    tests it again with the issues that are `ready` at that moment.
+
+Out of the group: a merge of a group as one commit, two tests at the same time, and a review of the group as a whole:
+the check commands are the proof, as for two change requests that merge one after the other.
 
 A command outside a list, `charter-local --verdict` among them, works as above with both flags on: it decides and
 merges in one step.
