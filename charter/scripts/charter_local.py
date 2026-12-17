@@ -4613,7 +4613,9 @@ def merge_line(queue: Queue, place: Place, lines: Lines) -> None:
             queue.readied.clear()
             group = queue.next_group()
             if not group:
-                queue.readied.wait(POLL_SECONDS)
+                # The end of the list sets `closed` before `readied`, so a wake cleared above is seen here.
+                if not lines.done():
+                    queue.readied.wait(POLL_SECONDS)
                 continue
             code = merge_taken(queue, group, place)
             if code is not None:
@@ -4684,6 +4686,8 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | No
                 if lines.done() or queue.close(lambda: lines.busy(queue)):
                     if merging:
                         lines.closed.set()
+                        # The merge line that waits for a ready issue wakes at the end, not at its next poll.
+                        queue.readied.set()
                     merged = [thread for thread in merging if thread.is_alive()]
                     if not merged:
                         break
@@ -4696,6 +4700,7 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | No
             interrupted = True
             lines.ended.set()
             lines.stop_with(cc.FAIL)
+            queue.readied.set()
     if lines.error is not None:
         raise lines.error
     if interrupted:
