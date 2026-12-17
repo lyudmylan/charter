@@ -162,6 +162,10 @@ With the flag of the merge line on too, the lines build and one merge line merge
 build line takes an issue to the decision of the verdict with no merge, hands a ready change request to the merge
 line, and takes the next issue; the merge line takes the ready change requests in the order in which they became
 ready, brings the newest main branch in, runs the checks again, and merges, with no agent and no token of Claude.
+A change request that meets a conflict with the moved main branch, or a check that fails on the merged commit, goes
+back to a build line, and the merge line takes the next one: there an agent takes the main branch in, the reviewer
+reads the new commit, the answers and the decision follow, and the change request comes back ready with no stop for a
+person, two times at most; a refusal of the code host still waits for a person.
 
 ## Who does the work
 

@@ -45,6 +45,7 @@ TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"
 MERGE_START = re.compile(r"^#(\d+): merge line: the merge starts: (\S+)$", re.MULTILINE)
 MERGE_END = re.compile(r"^#(\d+): merge line: the merge ends with the exit code (-?\d+): (\S+)$", re.MULTILINE)
 HASH = re.compile(r"\b[0-9a-f]{40}\b")
+BACK_PREFIX = "merge: back to build: "
 
 # The fake step: the plan of the test, a JSON object of "<issue>:<step>" and a case, gives what it prints, its exit
 # code, and whether it holds until the file `release-<issue>-<step>`. The step `verdict` with `--part decision` that
@@ -361,10 +362,11 @@ class Merge(tv.Temp):
         self.assertEqual((record["merge_outcome"], record["head_commit"], record["merge_by_verdict"]),
                          ("handed to the merge line", self.head, True))
 
-    def person_line(self, out: str) -> str:
-        lines = [line for line in out.splitlines() if line.startswith(tv.PERSON_PREFIX)]
+    def person_line(self, out: str, prefix: str = tv.PERSON_PREFIX) -> str:
+        """The cause of the end line with this prefix, the one such line, with each commit as H."""
+        lines = [line for line in out.splitlines() if line.startswith(prefix)]
         self.assertEqual(len(lines), 1, out)
-        return HASH.sub("H", lines[0].split("; change request: ")[0])
+        return HASH.sub("H", lines[0][len(prefix):].split("; change request: ")[0])
 
     def test_the_merge_line_takes_the_newest_main_branch_in_before_the_merge(self):
         """work-item-304, check 4."""
@@ -413,8 +415,11 @@ class Merge(tv.Temp):
                     extra = {"check": {"FAKE_FAIL_MERGE": "1"}, "refusal": {"FAKE_MERGE_CODE": "1"}}.get(case, {})
                     args = ("--part", "merge") if kind == "parts" else ()
                     result = self.verdict(*args, **extra)
-                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                    lines[kind] = self.person_line(result.stdout)
+                    # work-item-305: the merge part ends a conflict and a failed check with the exit code 4 and the
+                    # line `merge: back to build: <the cause of today>`; a refusal keeps its end.
+                    back = kind == "parts" and case != "refusal"
+                    self.assertEqual(result.returncode, 4 if back else 1, result.stdout + result.stderr)
+                    lines[kind] = self.person_line(result.stdout, BACK_PREFIX if back else tv.PERSON_PREFIX)
                     self.assertIn(cause, lines[kind])
                     self.assertEqual(self.origin_head(), self.head, "nothing merged, nothing pushed")
                     if case != "refusal":

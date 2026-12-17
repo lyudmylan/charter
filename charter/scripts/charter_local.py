@@ -150,7 +150,8 @@ merges. The two parts of the verdict, for the merge line of a list: `--verdict -
 6 with no merge, and a change request that the verdict merges is handed to the merge line: the evidence record holds
 `merge_outcome` `handed to the merge line`, one line `verdict: ready: ...`, and the exit code 0; `--verdict --part
 merge` does step 5 for a change request whose newest evidence record handed its head commit to the merge line, and
-writes a new evidence record with the outcome of the merge.
+writes a new evidence record with the outcome of the merge; a conflict or a failed check there ends with the exit
+code 4 and the line `merge: back to build: ...`, the end that the list gives back to a build line.
 
   charter-local --contract FILE --root CLONE --queue N [N ...] [--lines N] [--skill DIR]
 
@@ -265,6 +266,18 @@ names `#N: ready` and `#N: at merge`, and the continue gives such an issue to th
 commit of its change request is the commit of its evidence record, else to a new decision. The list ends after the
 last merge. The measure records `ready` at the end of the decision and `merged` at the merge of the merge line, whose
 step `merge` names the line `merge`.
+
+The way back of the merge line: a merge part that ends with a conflict of the newest main branch with the head commit,
+or with a check command that fails on the merged commit, merges and pushes nothing of it, and ends with the line
+`merge: back to build: <the cause>; ...` and the exit code 4; each other end of the merge part, a refused push or merge
+too, is as above. The list gives the issue the state `back to build`, with that reason and its count of the times back
+in the field `times_back` of `queue.json`, and the merge line takes the next ready issue. A free build line takes an
+issue `back to build` before an issue that is not started, through the steps `review` (the test of the main branch
+with its one turn of the agent, and the review of the new head commit), `answer`, and `verdict` (the decision); a
+decision that would merge gives `ready` again, at the end of the order of the merge line, and each other end waits for a
+person as above. Two times back at most: at the third such end the issue waits for a person, `back to build 3 times:
+<reason>`. The summary names `#N: back to build: <reason>`, the continue gives such an issue to a build line with its
+count, and the line `measure: #N: ...` ends with `; times back <n>`.
 """
 
 from __future__ import annotations
@@ -2582,6 +2595,13 @@ STATE_MERGEABLE, STATE_CONFLICTING = "MERGEABLE", "CONFLICTING"
 PART_DECISION, PART_MERGE = "decision", "merge"
 HANDED = "handed to the merge line"
 EVIDENCE_GLOB = "*-issue-{number}.json"
+# The end of the merge part that goes back to a build line (work-item-305): a conflict of the newest main branch with
+# the head commit, in the merge into the head commit or reported by the code host at the pushed commit, or a check
+# command that fails on the merged commit. `merge_change` marks it with the key BACK_KEY of its outcome; only the merge
+# part reads it, with the exit code BACK_TO_BUILD and the line `merge: back to build: ...`. A refused push, a refused
+# merge, and a failed step are no such end.
+BACK_KEY = "back"
+BACK_TO_BUILD = 4
 
 MSG.update({
     "verdict_step": "verdict: {text}",
@@ -2596,6 +2616,7 @@ MSG.update({
     "merge_wait": "the merge waits until the code host gives the state of {commit}, up to {seconds} seconds",
     "host_conflict": "the code host reports a conflict at {commit}",
     "handed": "verdict: ready: the merge line merges {url} at {commit}; evidence record: {path}",
+    "back": "merge: back to build: {cause}; change request: {url}; evidence record: {path}",
     "not_handed": ("the head commit {head} of the change request is not the commit of an evidence record that handed "
                    "it to the merge line: {found}"),
 })
@@ -2745,7 +2766,7 @@ def merge_change(start: Start, pr: dict, head: str, outcome: dict) -> None:
                 git(root, "merge", "--abort", check=False)
                 tidy(root)
                 outcome.update(outcome=UPDATE_FAILED, cause=msg("conflict", base=base_ref, head=head,
-                                                                 detail=detail_of(merged)))
+                                                                 detail=detail_of(merged)), **{BACK_KEY: True})
                 return
             target = git(root, "rev-parse", "HEAD").stdout.strip()
             outcome[RECORD_UPDATE] = target
@@ -2754,7 +2775,8 @@ def merge_change(start: Start, pr: dict, head: str, outcome: dict) -> None:
             outcome[RECORD_UPDATE_CHECKS] = results
             failed = [command for command, state in results.items() if state != cg.CHECK_PASS]
             if failed:
-                outcome.update(outcome=UPDATE_FAILED, cause=msg("update_check", commit=target, command=failed[0]))
+                outcome.update(outcome=UPDATE_FAILED, cause=msg("update_check", commit=target, command=failed[0]),
+                               **{BACK_KEY: True})
                 return
             pushed = git(root, "push", "--quiet", "--no-verify", REMOTE, f"{target}:refs/heads/{start.branch}", check=False)
             if pushed.returncode != 0:
@@ -2768,7 +2790,7 @@ def merge_change(start: Start, pr: dict, head: str, outcome: dict) -> None:
     if target != head:
         conflict = wait_mergeable(root, str(pr.get("number")), target)
         if conflict:
-            outcome.update(outcome=MERGE_REFUSED, cause=conflict)
+            outcome.update(outcome=MERGE_REFUSED, cause=conflict, **{BACK_KEY: True})
             return
     result = gh(root, "pr", "merge", str(pr.get("number")), "--merge", "--match-head-commit", target)
     if result.returncode != 0:
@@ -2804,9 +2826,11 @@ def handed_record(folder: Path, number: int) -> dict | None:
     return data
 
 
-def end_of_merge(start: Start, record: dict, outcome: dict, url: str, passed: bool, reasons: list[str]) -> int:
+def end_of_merge(start: Start, record: dict, outcome: dict, url: str, passed: bool, reasons: list[str],
+                 part: str | None = None) -> int:
     """The end of the verdict and of its merge part: the outcome of the merge into the evidence record, the record
-    written, and its lines. Returns the exit code."""
+    written, and its lines. Returns the exit code. For the merge part only, a conflict or a failed check gives the line
+    `merge: back to build: ...` and the exit code BACK_TO_BUILD; the verdict without a part ends as before."""
     record.update({RECORD_URL: url, RECORD_MERGE: outcome["outcome"], RECORD_UPDATE: outcome[RECORD_UPDATE],
                    RECORD_UPDATE_CHECKS: outcome[RECORD_UPDATE_CHECKS]})
     path = write_evidence(start, record)
@@ -2816,6 +2840,9 @@ def end_of_merge(start: Start, record: dict, outcome: dict, url: str, passed: bo
     if outcome["outcome"] == HANDED:
         print(msg("handed", url=url, commit=outcome["commit"], path=path))
         return cc.PASS
+    if part == PART_MERGE and outcome.get(BACK_KEY):
+        print(msg("back", cause=outcome["cause"], url=url, path=path))
+        return BACK_TO_BUILD
     line = PERSON_LINE.format(reason=outcome["cause"]) if outcome["cause"] else person_line(reasons)
     print(msg("person_merges", line=line, url=url, path=path))
     return PERSON_DECIDES if passed and outcome["outcome"] == PERSON_MERGES else cc.FAIL
@@ -2833,7 +2860,7 @@ def merge_part(start: Start, pr: dict, head: str, url: str) -> int:
     outcome: dict = {"outcome": PERSON_MERGES, "cause": None, "commit": None,
                      RECORD_UPDATE: None, RECORD_UPDATE_CHECKS: None}
     merge_change(start, pr, head, outcome)
-    return end_of_merge(start, record, outcome, url, True, list(record.get(cg.JSON_KEY_REASONS) or []))
+    return end_of_merge(start, record, outcome, url, True, list(record.get(cg.JSON_KEY_REASONS) or []), PART_MERGE)
 
 
 def verdict(contract: Path, root: Path, number: int, part: str | None = None) -> int:
@@ -2897,7 +2924,10 @@ QUEUE_FILE, STOP_FILE = "queue.json", "queue.stop"
 KEPT_FIELD = "kept"
 # The steps of an issue, in their order, and the options of `charter-local` for each.
 STEP_RUN, STEP_ANSWER, STEP_VERDICT = "run", "answer", "verdict"
-STEP_FLAGS = {STEP_RUN: (), STEP_ANSWER: ("--answer",), STEP_VERDICT: ("--verdict",)}
+# The step `review` runs only on the way back of the merge line (work-item-305): the test of the main branch with its
+# turn, and the review of the new head commit.
+STEP_REVIEW = "review"
+STEP_FLAGS = {STEP_RUN: (), STEP_ANSWER: ("--answer",), STEP_VERDICT: ("--verdict",), STEP_REVIEW: ("--review",)}
 # The states of an issue of a list.
 NOT_STARTED, IS_MERGED, WAITS = "not started", "merged", "waits for a person"
 AT_PREFIX = "at "
@@ -2911,7 +2941,14 @@ HANDED_STATES = (READY, AT_MERGE)
 READY_FIELD = "ready_at"
 MERGE_LINE = "merge"        # the line of the merge line, in `queue.json` and in the measure
 PART_FLAGS = {STEP_VERDICT: ("--part", PART_DECISION), STEP_MERGE: ("--verdict", "--part", PART_MERGE)}
-STATES = (NOT_STARTED, IS_MERGED, WAITS, *(AT_PREFIX + step for step in STEP_FLAGS), *HANDED_STATES)
+# The way back of the merge line (work-item-305): a merge part that ends with BACK_TO_BUILD gives the issue the state
+# `back to build`, and a free build line takes it before an issue that is not started, through the steps `review`,
+# `answer`, and `verdict` (the decision), to `ready` again. The field `times_back` of an issue of `queue.json` counts the
+# times it went back, only when it is 1 or more; at the end after BACK_LIMIT times back, the issue waits for a person.
+BACK = "back to build"
+BACK_FIELD = "times_back"
+BACK_LIMIT = 2
+STATES = (NOT_STARTED, IS_MERGED, WAITS, *(AT_PREFIX + step for step in STEP_FLAGS), *HANDED_STATES, BACK)
 ENDED_STATES = (IS_MERGED, WAITS)
 # The lines of a step that give the reason of an issue that waits for a person, and the line of the outcome of a run.
 REASON_PREFIXES = ("reason: ", "merge: ", "for the person: ")
@@ -2970,6 +3007,8 @@ MSG.update({
     "queue_line_merged": "#{number}: merged",
     "queue_line_waits": "#{number}: waits for a person: {reason}",
     "queue_line_other": "#{number}: {state}",
+    "queue_line_back": "#{number}: back to build: {reason}",
+    "back_limit": "back to build {times} times: {reason}",
     "queue_path": "queue: {path}",
     "lines_off": ("refused: --lines needs the flag of the lines of the contract, {field}: {path} has no [lines] on = "
                   "true"),
@@ -3003,6 +3042,7 @@ MSG.update({
     "measure_list": ("measure: the list: work {work}; lines {lines}; {counts}; no issue on a line {idle}; checks {checks} "
                      "in {check_seconds} s; turns on the main branch {turns}; agent starts {agents}; cost {cost} USD"),
     "measure_path": "measure: {path}",
+    "measure_back": "; times back {times}",
 })
 
 
@@ -3406,7 +3446,8 @@ class Measure:
         issue = self.issue(number)
         issue["steps"].append(entry)
         ready_step, merge_step = (STEP_VERDICT, STEP_MERGE) if self.merge_line else (STEP_ANSWER, STEP_VERDICT)
-        if not stopped and code == cc.PASS and step == ready_step:
+        if not stopped and code == cc.PASS and step == ready_step and not (self.merge_line and issue[MEASURE_READY]):
+            # With the merge line, `ready` is the moment the issue first became ready: the way back keeps it.
             issue[MEASURE_READY] = end
         if not stopped and code == cc.PASS and step == merge_step:
             issue[MEASURE_MERGED] = merges[-1] if merges else end
@@ -3450,6 +3491,7 @@ class Measure:
                 "main_turns": sum(each.get("main_turns") or 0 for each in steps),
                 "agent_starts": sum(each.get("agent_starts") or 0 for each in steps),
                 MEASURE_COST: round(sum(each.get(MEASURE_COST) or 0 for each in steps), 6),
+                **({BACK_FIELD: queue.states[number].get(BACK_FIELD, 0)} if self.merge_line else {}),
                 "steps": steps})
         counts = {name: 0 for name in MEASURE_STATES}
         for number in queue.numbers:
@@ -3482,10 +3524,11 @@ class Measure:
                 continue
             for key in sums:
                 sums[key] += each.get(key) or 0
+            back = msg("measure_back", times=each.get(BACK_FIELD) or 0) if self.merge_line else ""
             print(msg("measure_issue", number=number, ready=seconds(each["start_to_ready_seconds"]),
                       merged=seconds(each["ready_to_merged_seconds"]), checks=each["checks"],
                       check_seconds=f"{each['check_seconds']:.1f}", turns=each["main_turns"],
-                      agents=each["agent_starts"], cost=f"{each[MEASURE_COST]:.4f}"))
+                      agents=each["agent_starts"], cost=f"{each[MEASURE_COST]:.4f}") + back)
         counts = self.data.get("counts") or {}
         print(msg("measure_list", work=seconds(self.data.get("work_seconds")), lines=self.data.get("lines"),
                   counts="; ".join(f"{name} {counts.get(name, 0)}" for name in MEASURE_STATES),
@@ -3575,11 +3618,31 @@ class Queue:
 
     def startable(self, held: set[int] | frozenset = frozenset()) -> list[int]:
         """The issues in the order of the list that are not finished, that no line holds, and whose needs are each
-        closed, by the answers that the program has. An issue `ready` or `at merge` is the work of the merge line."""
+        closed, by the answers that the program has. An issue `ready` or `at merge` is the work of the merge line. An
+        issue on the way back of the merge line, `back to build` or at a step after it went back, comes first."""
         with self.lock:
-            return [number for number in self.numbers
-                    if self.states[number]["state"] not in (*ENDED_STATES, *HANDED_STATES)
-                    and number not in held and not self.waits_for(number)]
+            found = [number for number in self.numbers
+                     if self.states[number]["state"] not in (*ENDED_STATES, *HANDED_STATES)
+                     and number not in held and not self.waits_for(number)]
+            return sorted(found, key=lambda number: not self.on_way_back(number))
+
+    def on_way_back(self, number: int) -> bool:
+        """Whether an issue is on the way back of the merge line: `back to build`, or at a step after it went back."""
+        with self.lock:
+            state = self.states[number]
+            return state["state"] == BACK or (state["state"].startswith(AT_PREFIX) and bool(state.get(BACK_FIELD)))
+
+    def back(self, number: int, reason: str) -> str:
+        """The end of a merge with a conflict or a failed check: `back to build` with the reason and the count plus
+        one, while the issue went back fewer than BACK_LIMIT times; else `waits for a person` with a reason that names
+        the count. Returns the new state."""
+        with self.lock:
+            times = self.states[number].get(BACK_FIELD, 0)
+            if times >= BACK_LIMIT:
+                self.set(number, WAITS, msg("back_limit", times=times + 1, reason=reason))
+                return WAITS
+            self.set(number, BACK, reason, back=times + 1)
+            return BACK
 
     def handed(self) -> bool:
         """Whether the merge line has work: an issue `ready` or `at merge`."""
@@ -3707,11 +3770,12 @@ class Queue:
                 check_needs({**kept, **given})
                 queue.needs = kept
                 for each in data["issues"]:
-                    kept, ready = each.get(KEPT_FIELD), each.get(READY_FIELD)
+                    kept, ready, back = each.get(KEPT_FIELD), each.get(READY_FIELD), each.get(BACK_FIELD)
                     queue.states[each["number"]] = {
                         "state": each["state"], "reason": each.get("reason"),
                         **({KEPT_FIELD: kept} if isinstance(kept, str) and kept else {}),
-                        **({READY_FIELD: ready} if each["state"] in HANDED_STATES and isinstance(ready, str) else {})}
+                        **({READY_FIELD: ready} if each["state"] in HANDED_STATES and isinstance(ready, str) else {}),
+                        **({BACK_FIELD: back} if type(back) is int and back > 0 else {})}
                 label = data.get("label")
                 queue.label = label if isinstance(label, str) and label else None
                 queue.measure_named = data.get(MEASURE_FIELD)
@@ -3726,18 +3790,22 @@ class Queue:
             queue.label = f"{stamp}-{os.getpid()}"
         return queue
 
-    def set(self, number: int, state: str, reason: str | None = None, line: int | None = None) -> None:
+    def set(self, number: int, state: str, reason: str | None = None, line: int | None = None,
+            back: int | None = None) -> None:
         """The state of an issue, with the line that holds it while it is at work on a line. An issue that becomes
-        `ready` gets the time now in `ready_at`; `at merge` and a `ready` again keep it."""
+        `ready` gets the time now in `ready_at`; `at merge` and a `ready` again keep it. The count of the times back,
+        `times_back`, stays, or becomes `back`."""
         with self.lock:
             old = self.states.get(number, {})
             kept = old.get(KEPT_FIELD)
+            times = back if back is not None else old.get(BACK_FIELD)
             ready = None
             if state in HANDED_STATES:
                 ready = old.get(READY_FIELD) if old.get("state") in HANDED_STATES else None
                 ready = ready or utc_now()
             self.states[number] = {"state": state, "reason": reason, **({"line": line} if line is not None else {}),
-                                   **({KEPT_FIELD: kept} if kept else {}), **({READY_FIELD: ready} if ready else {})}
+                                   **({KEPT_FIELD: kept} if kept else {}), **({READY_FIELD: ready} if ready else {}),
+                                   **({BACK_FIELD: times} if times else {})}
             self.write()
 
     def keep(self, saved: list[tuple[int | None, str, Path]]) -> None:
@@ -3800,6 +3868,8 @@ class Queue:
                 line = msg("queue_line_merged", number=number)
             elif state == WAITS:
                 line = msg("queue_line_waits", number=number, reason=reason)
+            elif state == BACK:
+                line = msg("queue_line_back", number=number, reason=reason)
             else:
                 line = msg("queue_line_other", number=number, state=state)
             kept = self.states[number].get(KEPT_FIELD)
@@ -3874,7 +3944,7 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
     SIGTERM ended it (also a step that failed while the stop file was there), and its lines."""
     command = [*STEP_PROGRAM, "--contract", str(place.contract), "--root", str(place.root), "--issue", str(number),
                *step_flags(queue, step)]
-    if step == STEP_ANSWER and place.skill is not None:
+    if step in (STEP_ANSWER, STEP_REVIEW) and place.skill is not None:
         command += ["--skill", str(place.skill)]
     env = {**os.environ, QUEUE_VARIABLE: queue.label, **({COPY_VARIABLE: place.copy} if place.copy else {})}
     if step == STEP_MERGE:
@@ -4000,7 +4070,8 @@ def work_issue(queue: Queue, number: int, place: Place) -> int | None:
             else:
                 ended_issue(queue, number, WAITS, place, f"{STEP_RUN}: {msg('stopped_before_pr')}")
             continue
-        step = STEP_RUN if state == NOT_STARTED else state[len(AT_PREFIX):]
+        # The way back of the merge line starts with the step `review`: the test of the main branch with its turn.
+        step = STEP_RUN if state == NOT_STARTED else STEP_REVIEW if state == BACK else state[len(AT_PREFIX):]
         queue.set(number, AT_PREFIX + step, line=place.line)
         code, lines = run_step(queue, number, step, place)
         if code is None:
@@ -4023,6 +4094,8 @@ def work_issue(queue: Queue, number: int, place: Place) -> int | None:
                 queue.set(number, READY)
             elif step == STEP_VERDICT:
                 ended_issue(queue, number, IS_MERGED, place)
+            elif step == STEP_REVIEW:
+                queue.set(number, AT_PREFIX + STEP_ANSWER, line=place.line)
             else:
                 queue.set(number, AT_PREFIX + STEP_VERDICT, line=place.line)
         else:
@@ -4065,6 +4138,10 @@ class Lines:
         self.code: int | None = None
         self.error: BaseException | None = None
         self.ended, self.halt, self.closed = threading.Event(), threading.Event(), threading.Event()
+        # Set when a line ends. The program of the list waits on it, not on a join of a thread: a Ctrl-C or a SIGTERM
+        # that stops a join can leave a thread that still runs as one that ended, and the list then ends while a step
+        # still runs.
+        self.ending = threading.Event()
 
     def stop_with(self, code: int) -> None:
         if self.code is None:
@@ -4073,6 +4150,11 @@ class Lines:
 
     def done(self) -> bool:
         return self.halt.is_set() or self.ended.is_set() or self.closed.is_set()
+
+    def pause(self) -> None:
+        """The wait of the program of the list: until a line ends, at most POLL_SECONDS."""
+        if self.ending.wait(POLL_SECONDS):
+            self.ending.clear()
 
     def busy(self, queue: Queue) -> bool:
         """Whether the list has work: a build line at work, or, with the merge line, an issue `ready` or `at merge`."""
@@ -4111,6 +4193,8 @@ def work_line(queue: Queue, place: Place, lines: Lines) -> None:
                 queue.release(place.line)
                 with queue.lock:
                     lines.working -= 1
+                    # The line holds the issue no more: an issue that the merge line gives back is free to take again.
+                    lines.held.discard(number)
             if code is not None:
                 with queue.lock:
                     lines.stop_with(code)
@@ -4123,8 +4207,9 @@ def work_line(queue: Queue, place: Place, lines: Lines) -> None:
 
 
 def merge_issue(queue: Queue, number: int, place: Place) -> int | None:
-    """The merge of one issue `at merge` on the merge line, the step `merge`: exit code 0 gives `merged`; each other end
-    of the step gives `waits for a person` with the reason of the end of the verdict. A stop, a Ctrl-C, a SIGTERM, a
+    """The merge of one issue `at merge` on the merge line, the step `merge`: exit code 0 gives `merged`; the exit code
+    4, a conflict or a failed check, gives `back to build`, or after BACK_LIMIT times back `waits for a person`; each
+    other end of the step gives `waits for a person` with the reason of the end of the verdict. A stop, a Ctrl-C, a SIGTERM, a
     halt, or a step that cannot run return the exit code of the list, and the issue stays `at merge`."""
     if queue.stop.exists():
         shown(msg("queue_stopped", path=queue.stop))
@@ -4139,6 +4224,13 @@ def merge_issue(queue: Queue, number: int, place: Place) -> int | None:
         return cc.CANNOT_RUN
     if code == cc.PASS:
         ended_issue(queue, number, IS_MERGED, place)
+    elif code == BACK_TO_BUILD:
+        # A conflict or a failed check: back to a build line, up to the limit; the merge line takes the next issue.
+        reason = reason_of(STEP_VERDICT, code, lines)
+        if queue.back(number, reason) == BACK:
+            shown(msg("queue_line_back", number=number, reason=reason))
+        else:
+            shown(msg("queue_line_waits", number=number, reason=queue.states[number]["reason"]))
     else:
         ended_issue(queue, number, WAITS, place, reason_of(STEP_VERDICT, code, lines))
     return None
@@ -4188,15 +4280,21 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | No
     threads: list[threading.Thread] = []
     merging: list[threading.Thread] = []
 
+    def ending(target, place: Place) -> None:
+        try:
+            target(queue, place, lines)
+        finally:
+            lines.ending.set()
+
     def start(place: Place) -> None:
-        thread = threading.Thread(target=work_line, args=(queue, place, lines), daemon=True)
+        thread = threading.Thread(target=ending, args=(work_line, place), daemon=True)
         threads.append(thread)
         thread.start()
 
     for place in places:
         start(place)
     if merger is not None:
-        merging.append(threading.Thread(target=merge_line, args=(queue, merger, lines), daemon=True))
+        merging.append(threading.Thread(target=ending, args=(merge_line, merger), daemon=True))
         merging[0].start()
     interrupted = False
     while True:
@@ -4219,11 +4317,11 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | No
                     merged = [thread for thread in merging if thread.is_alive()]
                     if not merged:
                         break
-                    merged[0].join(POLL_SECONDS)
+                    lines.pause()
                     continue
                 time.sleep(POLL_SECONDS)
                 continue
-            living[0].join(POLL_SECONDS)
+            lines.pause()
         except KeyboardInterrupt:
             interrupted = True
             lines.ended.set()
@@ -4546,8 +4644,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="with --verdict, for the merge line of a list (lines.merge_line): decision, the verdict "
                              "with no merge, exit code 0 when the change request is ready and handed to the merge line; "
                              "merge, the merge part of the verdict for a change request whose newest evidence record "
-                             "handed its head commit to the merge line; without it, the verdict decides and merges "
-                             "in one step")
+                             "handed its head commit to the merge line, exit code 4 for a conflict or a failed check, "
+                             "which the list gives back to a build line (back to build, two times at most); without "
+                             "it, the verdict decides and merges in one step")
     parser.add_argument("--skill", type=Path, metavar="DIR",
                         help="with --review or --answer: the folder of the skill change-review; default: the one "
                              "beside the plugin")
