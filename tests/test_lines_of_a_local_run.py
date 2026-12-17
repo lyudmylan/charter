@@ -582,9 +582,17 @@ class Stop(Temp):
                 self.set_plan({"10:run": {"hold": True}, "11:run": case})
                 seen: dict = {}
 
+                def measured_11() -> bool:
+                    # The list measures the step of #11 before it halts: the release of #10 waits for that write.
+                    try:
+                        measure = json.loads(Path(self.data()["measure"]).read_text())
+                    except (KeyError, OSError, ValueError):
+                        return False
+                    return any(each.get("number") == 11 and each.get("steps") for each in measure.get("issues", []))
+
                 def watch():
                     if not self.wait_for(lambda: self.mark("ended-11-run").exists()
-                                         and self.states().get(11) == state):
+                                         and self.states().get(11) == state and measured_11()):
                         return
                     seen["copies"] = [each["path"] for each in self.data()["copies"]]
                     # The list does not end the step of the other line: it waits for it.

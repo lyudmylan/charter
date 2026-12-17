@@ -46,8 +46,8 @@ held an issue.
 
 The continue: `Queue.open` reads the field `measure` of `queue.json` for the same numbers; `Measure.open` reads that
 file when it is a file of `measures/` that holds a measure (`measure_data`: each part and each step with a `start` and
-an `end` of the form of a time), and adds a part; else it makes a new file and writes over none. A killed part ends at its last write, its `end`, and a line that it held counts as held until then. The time
-between two parts is no time of work: `Measure.work` counts only the seconds within the parts.
+an `end` of the form of a time), and adds a part; else it makes a new file and writes over none. A killed part ends
+at its last write, its `end`, and a line that it held counts as held until then. The time between two parts is no time of work: `Measure.work` counts only the seconds within the parts.
 
 `queue.json` holds `measure`, the path of the file, only with the flag on. `run_list` opens the measure after
 `Queue.open` with the flag on, and prints it after the summary with `Measure.show`: one line for each issue,
@@ -77,7 +77,9 @@ path in the environment of a step.
 - `tests/test_lines_of_a_local_run.py`, `tests/test_kept_work_of_a_local_run.py`, `tests/test_add_to_a_local_run.py`,
   `tests/test_needs_of_a_local_run.py`: the checks that read the last lines of the output of a list with the flag on
   read them without the lines `measure: `, which now come after the summary (check 8); each expected value stays as
-  it is (check 12).
+  it is (check 12). In `tests/test_lines_of_a_local_run.py`, the refused start of work-item-293, check 9, releases
+  the step of #10 only when the measure holds the ended step of #11: the measure is written before the list halts,
+  so an earlier release let #10 start its answer; its expected values stay as they are.
 
 ## The tests to add
 

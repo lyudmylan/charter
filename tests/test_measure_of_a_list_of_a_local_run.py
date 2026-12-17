@@ -276,6 +276,9 @@ class Lines(Temp):
         self.assertEqual(measure["lines"], 2)
         self.assertGreaterEqual(measure["idle_seconds"], 0)
         self.assertLessEqual(measure["idle_seconds"], measure["work_seconds"] * 2 + 0.001)
+        # A line holds its issue at least while each of its steps runs: no step time is idle.
+        stepped = sum(seconds(step["start"], step["end"]) for each in measure["issues"] for step in each["steps"])
+        self.assertLessEqual(measure["idle_seconds"], measure["work_seconds"] * 2 - stepped + 0.01)
         self.assertAlmostEqual(measure["work_seconds"], seconds(measure["start"], measure["end"]), places=2)
 
 
@@ -365,6 +368,8 @@ class Continue(Temp):
         last = killed["parts"][0]["end"]
         self.assertEqual([each["step"] for each in self.issues(killed)[10]["steps"]], ["run"])
         self.assertLessEqual(moment(self.issues(killed)[10]["steps"][0]["end"]), moment(last))
+        written = datetime.datetime.fromtimestamp(Path(path).stat().st_mtime, datetime.timezone.utc)
+        self.assertLess(abs((written - moment(last)).total_seconds()), 5, "the end is the time of the last write")
         self.set_plan({})
         code, out = self.queue(10, more=ONE_LINE)
         self.assertEqual(code, 0, out)
@@ -480,6 +485,7 @@ class Isolation(tl.Temp):
         entries.write_text("")
         review = self.dir / "review"
         review.mkdir()
+        self.addCleanup(os.environ.pop, cl.MEASURE_VARIABLE, None)
         os.environ[cl.MEASURE_VARIABLE] = str(entries)
 
         def inside(path: str) -> bool:
