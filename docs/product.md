@@ -149,6 +149,10 @@ on, a session adds issues to a list while it runs, with one command: a free line
 some seconds, and after a stop the command prints the command that continues the list with them. With the flag on,
 a session names the issues that an issue of a list needs: a free line starts that issue only when each of them is
 closed, merged in the list or closed on the code host, and the summary says which issue still waits for which.
+With the flag on, the work of a run that did not reach the code host stays for a person: before the program removes a
+copy, it keeps each branch that the code host does not hold in one file of the folder of the person, out of the reach
+of the agent, and prints the one git command that brings it into a clone; the person removes the file. A copy shares
+no file with the clone of the person.
 
 ## Who does the work
 

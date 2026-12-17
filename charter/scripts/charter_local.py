@@ -175,7 +175,8 @@ The flag of the lines, `[lines] on = true` in the contract of the person (withou
 works in the clone as above). With the flag on, `--root CLONE` names the source of each copy, and no command changes a
 file of the work tree, a local branch, `HEAD`, or the index of the clone. A copy is a folder of `copies/` of the folder
 of the person, named `<stamp>-<pid>` by the time of its start and the process id of the program that made it: `git
-clone --local` of the clone, with no network, its own `.git` folder and no alternates, the URL of `origin` of the
+clone --local --no-hardlinks` of the clone, with no network, its own object files with no hard link to a file of the
+clone, its own `.git` folder and no alternates, the URL of `origin` of the
 clone, and the git identity of the clone; one line `copy: <path>: made in <seconds> seconds`. A command alone (`--issue
 N`, `--review`, `--answer`, `--verdict`) makes its copy after the checks of the contract, the tools, and the token, runs
 the checks of git on the copy, and removes the copy at its end, also after a refusal, a failure, a Ctrl-C, or a
@@ -183,8 +184,15 @@ SIGTERM; a later step takes `run/<N>` from `origin`. `--queue` makes one copy at
 seconds into `queue.json`, gives each step `--root <copy>` and the path in `CHARTER_LOCAL_COPY`, so a step makes no copy
 of its own, and removes the copy at the end of the list, a stop, a refused start, a step that cannot run, a Ctrl-C, or a
 SIGTERM. Each command with the flag on removes first each copy of `copies/` whose program no longer lives, with one line
-that names its path; a copy of a living program stays. A local branch that a command keeps, such as the branch of a
-failed answer, is in the copy and goes with it.
+that names its path; a copy of a living program stays. The kept work: before the program removes a copy, it saves
+each local branch of the copy whose commit no ref of `refs/remotes/origin/` holds, such as `run/<N>` of a run that
+failed before its push or the branch of a failed answer, into one bundle of git, `kept/<stamp>-<pid>.bundle` of the
+folder of the person, which the agent does not reach; one line for each branch, `kept: #N: <branch>: <file>: git fetch
+<file> <branch>:<branch>`, whose command brings the branch into a clone with no network. A person removes the files of
+`kept/`; the program never does. A list names the file on the line of its issue in the summary, `; kept: <file>`, and
+in the field `kept` of the issue in `queue.json`. A copy with no such branch writes no file. When the save fails, the
+copy stays with one line that names it, and the next command tries it again. The removal changes the mode of no file,
+and of no folder outside the copy.
 
 The lines of a list, with the flag on: the number of lines is `--lines N` of the command, else `lines.count` of the
 contract of the person, else 3; with the flag off, `--lines` is refused with a line that names `lines.on`, and no
@@ -241,8 +249,10 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -599,7 +609,19 @@ MSG.update({
     "copy_removed": "copy: {path}: removed",
     "copy_left": "copy: {path}: could not be removed: {detail}",
     "copy_stale": "copy: {path}: its program {pid} no longer lives: removed",
+    "kept_line": "kept: #{number}: {branch}: {file}: git fetch {quoted} {refspec}",
+    "kept_line_bare": "kept: {branch}: {file}: git fetch {quoted} {refspec}",
+    "copy_unsaved": "copy: {path}: its work could not be saved, the copy stays: {detail}",
 })
+
+# The kept work of a copy: before the program removes a copy, each local branch whose commit no ref of
+# `refs/remotes/origin/` of the copy holds goes into one bundle of git, `kept/<name of the copy>.bundle` of the folder
+# of the person. A person reads it with `git fetch <file> <branch>:<branch>` and removes it; the program never does.
+KEPT_DIR = "kept"
+KEPT_SUFFIX = ".bundle"
+HEADS = "refs/heads/"
+# The issue of a kept branch: `run/<N>` of a run, `run/<N>-answer-<stamp>` of a failed answer.
+KEPT_ISSUE = re.compile(r"^run/(\d+)(?:-answer-.+)?$")
 
 # The copies that this program made: `main` removes each one at its end, also after a refusal, a failure, a Ctrl-C,
 # or a SIGTERM.
@@ -639,31 +661,104 @@ def copies_of(folder: Path) -> Path:
     return folder.resolve() / COPIES_DIR
 
 
+def opened(path: Path) -> None:
+    """Each folder of the tree of `path`, `path` too, open for its owner to read, write, and enter, so its entries can
+    go. A symbolic link and a file keep their mode: a file needs no mode of its own to be removed, and the mode of a
+    file with a hard link, or of the target of a link, is outside the copy."""
+    if path.is_symlink() or not path.is_dir():
+        return
+    with contextlib.suppress(OSError):
+        os.chmod(path, stat.S_IMODE(path.lstat().st_mode) | stat.S_IRWXU)
+    try:
+        children = list(path.iterdir())
+    except OSError:
+        return
+    for child in children:
+        opened(child)
+
+
 def remove_tree(path: Path) -> str | None:
-    """The folder and each file in it, a read-only one too. Returns the cause when something stays, else None."""
-    def again(function, name, _info):
-        with contextlib.suppress(OSError):
-            os.chmod(os.path.dirname(name), 0o700)
-            os.chmod(name, 0o700)
-            function(name)
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=again)
-    else:
-        shutil.rmtree(path, onerror=again)
+    """The folder and each file in it, a read-only one too. Returns the cause when something stays, else None. The
+    second try changes the mode of the folders of the tree only, never of a file, a link, or the folder above it."""
+    shutil.rmtree(path, ignore_errors=True)
+    if path.exists() or path.is_symlink():
+        opened(path)
+        shutil.rmtree(path, ignore_errors=True)
     return f"{path} still exists" if path.exists() else None
 
 
-def remove_copy(folder: Path, path: Path) -> None:
+def copy_git(path: Path, *args: str) -> subprocess.CompletedProcess:
+    """One git command on the `.git` folder of a copy, named, so a folder that is no repo never reaches a repo above."""
+    return subprocess.run([GIT, *GIT_SAFE, "--git-dir", str(path / cc.GIT_DIR), *args], capture_output=True, text=True,
+                          check=False, stdin=subprocess.DEVNULL)
+
+
+def unsaved_branches(path: Path) -> list[str]:
+    """Each local branch of the copy whose commit no ref of `refs/remotes/origin/` holds, after the fetches of the
+    steps. A copy whose `.git` is no repo, as a copy whose clone failed, holds none. Raises OSError on a failed git."""
+    git_dir = path / cc.GIT_DIR
+    if git_dir.is_symlink() or not (git_dir / "HEAD").is_file() or not (git_dir / "objects").is_dir():
+        return []
+    refs = copy_git(path, "for-each-ref", "--format=%(refname)", HEADS)
+    if refs.returncode != 0:
+        raise OSError(f"git for-each-ref: {detail_of(refs)}")
+    found = []
+    for ref in refs.stdout.splitlines():
+        ahead = copy_git(path, "rev-list", "-n", "1", ref, "--not", f"--glob=refs/remotes/{REMOTE}/*", "--")
+        if ahead.returncode != 0:
+            raise OSError(f"git rev-list {ref}: {detail_of(ahead)}")
+        if ahead.stdout.strip():
+            found.append(ref)
+    return found
+
+
+def save_copy(folder: Path, path: Path) -> list[tuple[int | None, str, Path]] | None:
+    """The save of the work of a copy before its removal: each local branch that origin does not hold, in one bundle of
+    git `kept/<name of the copy>.bundle` of the folder of the person, with one line for each branch: the issue, the
+    branch, the file, and the git command that brings the branch into a clone. Returns the saved branches, `(issue,
+    branch, file)`, none for a copy with no such branch, which writes no file; None when the save failed: one line names
+    the copy, and the copy stays."""
+    try:
+        refs = unsaved_branches(path)
+        if not refs:
+            return []
+        kept = folder.resolve() / KEPT_DIR
+        kept.mkdir(exist_ok=True)
+        file = kept / f"{path.name}{KEPT_SUFFIX}"
+        made = copy_git(path, "bundle", "create", "--quiet", str(file), *refs)
+        if made.returncode != 0 or not file.is_file():
+            raise OSError(f"git bundle create: {detail_of(made)}")
+    except OSError as e:
+        print(msg("copy_unsaved", path=path, detail=e), flush=True)
+        return None
+    saved = []
+    for ref in refs:
+        branch = ref[len(HEADS):]
+        found = KEPT_ISSUE.match(branch)
+        number = int(found.group(1)) if found else None
+        values = {"branch": branch, "file": file, "quoted": shlex.quote(str(file)),
+                  "refspec": shlex.quote(f"{branch}:{branch}")}
+        print(msg("kept_line", number=number, **values) if found else msg("kept_line_bare", **values), flush=True)
+        saved.append((number, branch, file))
+    return saved
+
+
+def remove_copy(folder: Path, path: Path) -> list[tuple[int | None, str, Path]]:
     """The removal of a copy that this program made: only a folder of `copies/` of the folder of the person, never a
-    folder that the caller gave. `copies/` goes when no other copy is in it."""
+    folder that the caller gave. Its work is saved first; a copy whose work could not be saved stays. `copies/` goes
+    when no other copy is in it. Returns the saved branches."""
     if path in MADE:
         MADE.remove(path)
     if path.parent != copies_of(folder) or not path.exists():
-        return
+        return []
+    saved = save_copy(folder, path)
+    if saved is None:
+        return []
     left = remove_tree(path)
     print(msg("copy_left", path=path, detail=left) if left else msg("copy_removed", path=path), flush=True)
     with contextlib.suppress(OSError):
         path.parent.rmdir()
+    return saved
 
 
 def remove_made() -> None:
@@ -674,7 +769,8 @@ def remove_made() -> None:
 
 def remove_stale(folder: Path) -> None:
     """Each copy of `copies/` whose program no longer lives, as after a kill or a restart of the computer, with one
-    line that names its path. A copy of a program that lives, and a folder of another name, stay."""
+    line that names its path, after the save of its work. A copy of a program that lives, a folder of another name,
+    and a copy whose work could not be saved stay."""
     parent = copies_of(folder)
     if not parent.is_dir():
         return
@@ -684,6 +780,8 @@ def remove_stale(folder: Path) -> None:
             continue
         pid = int(found.group(1))
         if pid == os.getpid() or alive(pid):
+            continue
+        if save_copy(folder, path) is None:
             continue
         left = remove_tree(path)
         print(msg("copy_left", path=path, detail=left) if left else msg("copy_stale", path=path, pid=pid), flush=True)
@@ -704,8 +802,8 @@ def origin_url(clone: Path) -> str:
 
 def make_copy(folder: Path, clone: Path) -> tuple[Path, float]:
     """A new copy of the repo under `copies/` of the folder of the person, from the local clone, with no network:
-    `git clone --local` (hard links of the object files on the same file system, else copies), its own `.git` folder
-    and no alternates, the URL of `origin` of the clone, and the git identity of the clone. The work tree of the clone
+    `git clone --local --no-hardlinks`, its own object files with no hard link to a file of the clone, its own `.git`
+    folder and no alternates, the URL of `origin` of the clone, and the git identity of the clone. The work tree of the clone
     and its index do not reach the copy. Prints one line with its path and its time in seconds; returns both."""
     if (clone / cc.GIT_DIR).is_symlink() or not (clone / cc.GIT_DIR).is_dir():
         raise Refused(msg("no_git", path=clone / cc.GIT_DIR))
@@ -716,7 +814,8 @@ def make_copy(folder: Path, clone: Path) -> tuple[Path, float]:
     parent.mkdir(parents=True, exist_ok=True)
     path = parent / f"{datetime.datetime.now(datetime.timezone.utc).strftime(COPY_STAMP)}-{os.getpid()}"
     MADE.append(path)
-    made = subprocess.run([GIT, *GIT_SAFE, "clone", "--quiet", "--local", "--", str(clone.resolve()), str(path)],
+    made = subprocess.run([GIT, *GIT_SAFE, "clone", "--quiet", "--local", "--no-hardlinks", "--",
+                           str(clone.resolve()), str(path)],
                           capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
     if made.returncode != 0:
         raise cc.CannotRun(msg("copy_failed", clone=clone, detail=detail_of(made)))
@@ -2658,6 +2757,8 @@ def verdict(contract: Path, root: Path, number: int) -> int:
 
 # The state of a list and its stop: two files of the folder of the person.
 QUEUE_FILE, STOP_FILE = "queue.json", "queue.stop"
+# The field of an issue of `queue.json` with the path of the file of `kept/` that holds its branch, only when one does.
+KEPT_FIELD = "kept"
 # The steps of an issue, in their order, and the options of `charter-local` for each.
 STEP_RUN, STEP_ANSWER, STEP_VERDICT = "run", "answer", "verdict"
 STEP_FLAGS = {STEP_RUN: (), STEP_ANSWER: ("--answer",), STEP_VERDICT: ("--verdict",)}
@@ -2721,6 +2822,7 @@ MSG.update({
     "stop_killed": "stop: {tool} kill: {ids}",
     "stop_none": "stop: no container of a list is running; the program of the list ends the process group of its step",
     "queue_added": "queue: {numbers}: added to the list",
+    "queue_kept": "; kept: {file}",
     "add_off": ("refused: --add needs the flag of the lines of the contract, {field}: {path} has no [lines] on = "
                 "true"),
     "add_no_list": ("refused: no list is open in {folder}: --add adds to a list that is not finished; start a list "
@@ -3153,7 +3255,9 @@ class Queue:
                 check_needs({**kept, **given})
                 queue.needs = kept
                 for each in data["issues"]:
-                    queue.states[each["number"]] = {"state": each["state"], "reason": each.get("reason")}
+                    kept = each.get(KEPT_FIELD)
+                    queue.states[each["number"]] = {"state": each["state"], "reason": each.get("reason"),
+                                                    **({KEPT_FIELD: kept} if isinstance(kept, str) and kept else {})}
                 label = data.get("label")
                 queue.label = label if isinstance(label, str) and label else None
             elif not all(each["state"] in ENDED_STATES for each in data["issues"]):
@@ -3170,8 +3274,17 @@ class Queue:
     def set(self, number: int, state: str, reason: str | None = None, line: int | None = None) -> None:
         """The state of an issue, with the line that holds it while it is at work on a line."""
         with self.lock:
-            self.states[number] = {"state": state, "reason": reason, **({"line": line} if line is not None else {})}
+            kept = self.states.get(number, {}).get(KEPT_FIELD)
+            self.states[number] = {"state": state, "reason": reason, **({"line": line} if line is not None else {}),
+                                   **({KEPT_FIELD: kept} if kept else {})}
             self.write()
+
+    def keep(self, saved: list[tuple[int | None, str, Path]]) -> None:
+        """The file of `kept/` on each issue of the list whose branch it holds, field `kept` of `queue.json`."""
+        with self.lock:
+            for number, _branch, file in saved:
+                if number in self.states:
+                    self.states[number][KEPT_FIELD] = str(file)
 
     def free(self) -> None:
         """No issue is at work: no issue names a line."""
@@ -3196,13 +3309,15 @@ class Queue:
             state, reason = self.states[number]["state"], self.states[number]["reason"]
             waits = self.waits_for(number)
             if waits:
-                print(msg("queue_line_needs", number=number, needs=numbers_text(waits)))
+                line = msg("queue_line_needs", number=number, needs=numbers_text(waits))
             elif state == IS_MERGED:
-                print(msg("queue_line_merged", number=number))
+                line = msg("queue_line_merged", number=number)
             elif state == WAITS:
-                print(msg("queue_line_waits", number=number, reason=reason))
+                line = msg("queue_line_waits", number=number, reason=reason)
             else:
-                print(msg("queue_line_other", number=number, state=state))
+                line = msg("queue_line_other", number=number, state=state)
+            kept = self.states[number].get(KEPT_FIELD)
+            print(line + msg("queue_kept", file=kept) if kept else line)
         print(msg("queue_path", path=self.path), flush=True)
 
 
@@ -3633,7 +3748,8 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
         if taker is not None and taker.is_alive():
             taker.join()
         for copy in made:
-            remove_copy(folder, copy)
+            # The saved branches of each copy: the summary and `queue.json` name the file on the issue of each.
+            queue.keep(remove_copy(folder, copy))
         remove_made()
         # The end under the lock of the folder: the adds once more, as `not started` for the continue, then no
         # program holds the list, so a later add writes `queue.json` itself.

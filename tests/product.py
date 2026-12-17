@@ -1029,6 +1029,11 @@ elif "--check" not in args:
     print(json.dumps({"type": "result", "subtype": os.environ.get("FAKE_SUBTYPE", "success"), "is_error": False,
                       "result": "The app greets.\n" + os.environ.get("FAKE_ANSWERS", ""),
                       "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}))
+    # With FAKE_FAIL_AT, the agent on the branch run/<FAKE_FAIL_AT> fails after its change.
+    branch = subprocess.run(["git", "-C", source, "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True,
+                            text=True).stdout.strip()
+    if os.environ.get("FAKE_FAIL_AT") and branch == "run/" + os.environ["FAKE_FAIL_AT"]:
+        sys.exit(1)
 '''
 
 
@@ -1780,6 +1785,63 @@ def needs_of_a_local_run(work: Path) -> bool:
     finally:
         contract.write_text(written)
         shutil.rmtree(outputs, ignore_errors=True)
+    return kept_work_of_a_local_run(work)
+
+
+def kept_work_of_a_local_run(work: Path) -> bool:
+    """The scenario "the kept work of a local run" (work-item-301): with the clone, the bare origin, and the folder of
+    the scenario "a local run", a contract of the person with `[lines] on = true` and the tier of the scenario "a list
+    of issues of a local run", and its fake `gh` and fake `docker`, `charter-local --queue 20 21`, where the agent of 21
+    fails after its change: 20 is merged, the summary names the file of `kept/` on the line of 21, no folder under
+    `copies/` stays, the clone stays on `main` with no change, and the printed `git fetch` command brings the branch
+    `run/21` with the work of the agent into a new clone of the origin."""
+    clone, folder, origin = work / "local-app", work / "local-person", work / "local-origin.git"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true") + "\n[lines]\non = true\n")
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{work / 'queue-fake'}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(work / "kept.log"), "FAKE_ORIGIN": str(origin), "FAKE_FAIL_AT": "21"}
+    copies, outputs, kept, fresh = folder / "copies", folder / "outputs", folder / "kept", work / "kept-clone"
+    try:
+        run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--queue",
+                              "20", "21"], cwd=work, capture_output=True, text=True, check=False, env=env)
+        summary = re.findall(r"^#21: waits for a person: .*; kept: (\S+)$", run.stdout, re.MULTILINE)
+        lines = re.findall(r"^kept: #21: run/21: (\S+): (git fetch \S+ run/21:run/21)$", run.stdout, re.MULTILINE)
+        files = sorted(str(path) for path in kept.iterdir()) if kept.is_dir() else []
+        if not step("the kept work of a local run, a list with one failed run", run, 3, "#20: merged\n",
+                    f"; kept: {kept}/", ": removed\n") or len(files) != 1 or summary != files \
+                or [file for file, _ in lines] != files:
+            print(f"  the files of kept/: {files}; the summary: {summary}; the lines: {lines}")
+            return False
+        left = subprocess.CompletedProcess([], 0 if not copies.exists() or not list(copies.iterdir()) else 1,
+                                           str(sorted(copies.iterdir()) if copies.exists() else []), "")
+        if not step("the kept work of a local run, no folder under copies/ after the list", left, 0):
+            return False
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
+                                capture_output=True, text=True)
+        if not step("the kept work of a local run, the clone has no change", status, 0, "## main",
+                    absent=("?", " M", "HEAD (no branch)")):
+            return False
+        branches = subprocess.run(["git", "branch", "--list", "run/*"], cwd=clone, capture_output=True, text=True)
+        if not step("the kept work of a local run, the clone has no branch of the list", branches, 0,
+                    absent=("run/20", "run/21")):
+            return False
+        subprocess.run(["git", "clone", "-q", str(origin), str(fresh)], capture_output=True, check=True)
+        fetch = subprocess.run(shlex.split(lines[0][1]), cwd=fresh, capture_output=True, text=True)
+        if not step("the kept work of a local run, the printed git fetch brings the branch into a new clone", fetch,
+                    0):
+            return False
+        shown = subprocess.run(["git", "show", "run/21:" + APP], cwd=fresh, capture_output=True, text=True)
+        if not step("the kept work of a local run, the branch holds the work of the agent", shown, 0,
+                    "hello from the sample product"):
+            return False
+    finally:
+        contract.write_text(written)
+        shutil.rmtree(outputs, ignore_errors=True)
+        shutil.rmtree(kept, ignore_errors=True)
+        shutil.rmtree(fresh, ignore_errors=True)
     return True
 
 

@@ -2434,8 +2434,10 @@ the clone. With the flag on:
    not reach a copy: the checks of a clean work tree and of an existing branch `run/<N>` of the start read the copy.
 2. A copy is a folder of `copies/` of the folder of the person, `copies/<stamp>-<pid>`: the time of its start and the
    process id of the program that made it. The program makes it from the local clone, with no network: `git clone
-   --local`, which makes hard links of the object files on the same file system and copies them on another one. The
-   copy is a whole repo of its own: its `.git` is a folder, with no `objects/info/alternates` (a clone that borrows
+   --local --no-hardlinks` (version 0.5.14), which copies the object files, so the copy holds its own object files
+   and no hard link to a file of the clone; a change of a file of the copy never shows in the clone. The copy costs
+   the time and the disk of the objects of the repo, and the line of the copy shows its seconds. The copy is a whole
+   repo of its own: its `.git` is a folder, with no `objects/info/alternates` (a clone that borrows
    objects gives them to the copy in a pack of its own) and no `.git` file that points to the clone, so git works in
    it when it is the one folder of the repo in the isolation. The URL of its `origin` is the URL of `origin` of the
    clone, so the push and each command of `gh` reach the same repo, and its git identity is the one of the clone. Its
@@ -2458,8 +2460,32 @@ the clone. With the flag on:
    copy of a program that lives is never removed by another program; a process id that the computer gives again to
    another program keeps the copy until that program ends. The program removes no folder that the caller gave, the
    clone among them.
-7. A local branch that a command keeps, the branch `run/<N>` of a run that publishes nothing and the branch
-   `run/<N>-answer-<stamp>` of a failed answer, is in the copy and goes with it.
+7. The kept work (version 0.5.14). A local branch that a command keeps, the branch `run/<N>` of a run that fails
+   after the agent (a failed check command, the gate of the boundary, a failed push) and the branch
+   `run/<N>-answer-<stamp>` of a failed answer, is in the copy. Before the program removes a copy, at each removal
+   of item 3, 4, or 6, it saves each local branch of the copy whose commit no ref of `refs/remotes/origin/` of the
+   copy holds, after the fetches of the steps, into one bundle of git for the copy, `kept/<stamp>-<pid>.bundle` of
+   the folder of the person, named by the copy (`git bundle create`, the whole history of each such branch, so plain
+   git reads it with no network). A branch that a step pushed, as the branch of an issue that the code host merged,
+   is held by `origin` and is not saved; a copy with no such branch writes no file. One line for each saved branch,
+   before the line of the removal: `kept: #N: <branch>: <file>: git fetch <file> <branch>:<branch>`, the file and the
+   refspec quoted for the shell when they need it, the issue read
+   from the name `run/<N>` or `run/<N>-answer-<stamp>`; a branch with no number of an issue is saved too, and its
+   line, `kept: <branch>: ...`, names no issue. A person reads the work with that command in a clone, `git fetch
+   <file> <branch>:<branch>`, and then `git log` or `git diff` of the branch. A person removes the files of `kept/`;
+   the program never does. The folder of the person stays closed to the agent: the settings of the sandbox runtime
+   do not open `kept/` again, and no mount of a container shows it. A list names the file on the line of each issue
+   whose branch it holds, the line of the summary then `; kept: <file>`, and `queue.json` holds its path in the
+   field `kept` of the issue; an issue with no saved branch has no such field. With two lines or more, each line has
+   its own copy and so its own file. The changes of an agent that a stop ended before the commit of the program go
+   with the copy.
+8. A failed save: when the save of a copy fails (a failed `git bundle`, a failed write into `kept/`), the copy stays,
+   one line `copy: <path>: its work could not be saved, the copy stays: <cause>` names it, and the program removes no
+   copy whose work it could not save. The exit code of the command stays the one of its work. The next command with
+   the flag on tries the save again, as for a copy whose program no longer lives (item 6), with the same lines.
+9. The removal of a copy changes the mode of no file: a file needs no mode of its own to be removed. When the first
+   try leaves something, the second try opens each folder of the copy for its owner, never a symbolic link, the
+   target of a link, a file with a hard link, or a folder outside the copy, `copies/` among them.
 
 The lines (version 0.5.11): with the flag on, the list works on a number of lines at the same time, from one common
 list. The number is `--lines N` of the command, for one start, else `lines.count` of the contract of the person, else 3.
