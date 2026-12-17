@@ -12,7 +12,8 @@ of the merge of the newest main branch into the head commit, a check command tha
 conflict that the code host reports at the pushed commit (the wait of B15). A refused push, a refused merge, a closed
 change request, and a failed step are no such end. The verdict without `--part` and `--verdict --part decision` read
 no such key and keep their output and their exit codes. The merge part (`--verdict --part merge`) tells the list
-this end by **the exit code 4** (`BACK_TO_BUILD`) and one line `merge: back to build: <the cause>; change request:
+this end, only with both flags on in the contract of the person (`end_of_merge` reads them), by **the exit code 4**
+(`BACK_TO_BUILD`) and one line `merge: back to build: <the cause>; change request:
 <url>; evidence record: <path>`, in place of the line `merge: a person merges: ...`; the evidence record is the one of
 today (`merge_outcome` `update failed` or `merge refused`). The cause is the cause of today: the base branch, the
 commits, and the detail of the conflict, or the merge commit and the failed command. Each other end of the merge part
@@ -59,7 +60,7 @@ The list, with both flags on:
 
 - `charter/scripts/charter_local.py`: `BACK_TO_BUILD`, the message `back`, the key `back` of the outcome in
   `merge_change`, `end_of_merge` (its `part`), `merge_part`; `STEP_REVIEW` in `STEP_FLAGS`, `BACK`, `BACK_FIELD`,
-  `BACK_LIMIT`, `STATES`, the messages `queue_line_back` and `back_limit`, and `measure_issue_back`; `Measure.step`
+  `BACK_LIMIT`, `STATES`, the messages `queue_line_back` and `back_limit`, and `measure_back`; `Measure.step`
   (`ready` once), `Measure.write` and `Measure.show` (`times_back`); `Queue.startable` (the order), `Queue.set`,
   `Queue.open`, `Queue.summary`, `Queue.back`; `run_step` (the skill of the step `review`); `work_issue`
   (`back to build` and the step `review`); `merge_issue` (the exit code 4 and the limit); `work_line` (a line that
@@ -69,7 +70,8 @@ The list, with both flags on:
   ended, and with one build line the list ended while the step of the way back still ran); `main` (the help of
   `--part`); the docstring (the help).
 - `docs/contract.md`: "The merge line" of "The list of a local run", a part on the way back (version 0.5.17), point 5
-  changed; the part of the two parts of the verdict names the exit code 4 of the merge part.
+  changed, the point 11 on the measure before that part; the part of the two parts of the verdict names the exit code 4
+  of the merge part, with both flags on.
 - `docs/decisions.md`: one row B32 in the group B.
 - `docs/product.md`: the way back of the merge line.
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`: version 0.5.17.

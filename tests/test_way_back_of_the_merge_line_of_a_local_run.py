@@ -486,6 +486,19 @@ class Alone(RealParts):
                 cause = HASH.sub("H", back[0][len(BACK_PREFIX):].split("; change request: ")[0])
                 self.assertEqual(cause, HASH.sub("H", today[0][len(tv.PERSON_PREFIX):].split("; change request: ")[0]))
 
+    def test_the_merge_part_with_the_flag_off_ends_as_today(self):
+        """work-item-305, the scope: with the flag of the merge line off, the merge part run by hand on a conflict
+        ends with the exit code 1 and the line `merge: a person merges: ...`, as before."""
+        self.decided()
+        self.move_main("app.py", "print('other')\n")
+        self.contract.write_text(self.contract.read_text().replace(FLAGS, ""))
+        result = self.verdict("--part", "merge")
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertNotIn("back to build", out)
+        self.assertIn(tv.PERSON_PREFIX, out)
+        self.assertEqual(self.origin_head(), self.head, "nothing merged, nothing pushed")
+
 
 class Off(Temp):
     def run_list(self, lines: str, more: tuple) -> dict:

@@ -2373,7 +2373,8 @@ local run"): `--part decision` or `--part merge` goes with `--verdict` only, and
   handed it to the merge line: <commit or none>` and the exit code 1. Else the merge of step 5, with no token of Claude
   and no agent, and a new evidence record with the outcome of the merge; the lines and the exit codes of the end above:
   0 merged, 1 `update failed` or `merge refused`, with its line `merge: a person merges: <the reason>; ...`. One end
-  differs, the end that the merge part reports for the list (version 0.5.17): a conflict of the newest main branch
+  differs, with both flags `lines.on` and `lines.merge_line` of the contract of the person on, the end that the merge
+  part reports for the list (version 0.5.17): a conflict of the newest main branch
   with the head commit, in the merge into the head commit or reported by the code host at the pushed commit, and a
   check command that fails on the merged commit, end with the exit code 4 and the line `merge: back to build: <the
   reason>; change request: <address>; evidence record: <path>`, with the reason of the end above; the evidence record
@@ -2746,6 +2747,10 @@ isolation. With the flag of the lines off, no command reads `lines.merge_line`, 
    the last issue to become ready is merged, or waits for a person, before the summary.
 10. The copy of the merge line goes with the other copies at the end of the list, at a stop, a Ctrl-C, and a SIGTERM,
     with the save of the work that is not on the code host into `kept/`, as the copy of a build line.
+11. The measure: with the flag, `ready` is the end of the decision step of the build line that gave the state
+    `ready`, the first such end when the issue went back (see "The way back" below), and `merged` is the end of the merge command of the merge line that succeeded, its merge entry, else the
+    end of its step `merge` with the exit code 0. The step `merge` is one more step of the issue, with the line
+    `merge`; the merge line holds no line of `held`, so `idle_seconds` counts the build lines.
 
 The way back of the merge line (version 0.5.17). With the flags of the lines and of the merge line on, a change
 request that the merge line cannot merge because of a conflict or a failed check goes back to a build line, and the
@@ -2792,10 +2797,6 @@ and each command does what it does above, with the same calls of `git`, of `gh`,
    each issue holds `times_back` (0 when it never went back), and the line `measure: #N: ...` ends with `; times back
    <n>`, both only with the flag of the merge line. `ready` stays the moment the issue first became ready, and
    `merged` the end of the merge command that succeeded, so `ready_to_merged_seconds` holds the way back.
-11. The measure: with the flag, `ready` is the end of the decision step of the build line that gave the state
-    `ready`, and `merged` is the end of the merge command of the merge line that succeeded, its merge entry, else the
-    end of its step `merge` with the exit code 0. The step `merge` is one more step of the issue, with the line
-    `merge`; the merge line holds no line of `held`, so `idle_seconds` counts the build lines.
 
 A command outside a list, `charter-local --verdict` among them, works as above with both flags on: it decides and
 merges in one step.

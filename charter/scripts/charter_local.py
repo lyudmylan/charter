@@ -2830,7 +2830,8 @@ def end_of_merge(start: Start, record: dict, outcome: dict, url: str, passed: bo
                  part: str | None = None) -> int:
     """The end of the verdict and of its merge part: the outcome of the merge into the evidence record, the record
     written, and its lines. Returns the exit code. For the merge part only, a conflict or a failed check gives the line
-    `merge: back to build: ...` and the exit code BACK_TO_BUILD; the verdict without a part ends as before."""
+    `merge: back to build: ...` and the exit code BACK_TO_BUILD, only with the flags `lines.on` and
+    `lines.merge_line` of the contract of the person; the verdict without a part ends as before."""
     record.update({RECORD_URL: url, RECORD_MERGE: outcome["outcome"], RECORD_UPDATE: outcome[RECORD_UPDATE],
                    RECORD_UPDATE_CHECKS: outcome[RECORD_UPDATE_CHECKS]})
     path = write_evidence(start, record)
@@ -2840,7 +2841,7 @@ def end_of_merge(start: Start, record: dict, outcome: dict, url: str, passed: bo
     if outcome["outcome"] == HANDED:
         print(msg("handed", url=url, commit=outcome["commit"], path=path))
         return cc.PASS
-    if part == PART_MERGE and outcome.get(BACK_KEY):
+    if part == PART_MERGE and outcome.get(BACK_KEY) and lines_on(start.contract) and merge_line_on(start.contract):
         print(msg("back", cause=outcome["cause"], url=url, path=path))
         return BACK_TO_BUILD
     line = PERSON_LINE.format(reason=outcome["cause"]) if outcome["cause"] else person_line(reasons)
