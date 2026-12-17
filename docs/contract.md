@@ -2372,7 +2372,15 @@ local run"): `--part decision` or `--part merge` goes with `--verdict` only, and
   line, one line `reason: the head commit <head> of the change request is not the commit of an evidence record that
   handed it to the merge line: <commit or none>` and the exit code 1. Else the merge of step 5, with no token of Claude
   and no agent, and a new evidence record with the outcome of the merge; the lines and the exit codes of the end above:
-  0 merged, 1 `update failed` or `merge refused`, with its line `merge: a person merges: <the reason>; ...`.
+  0 merged, 1 `update failed` or `merge refused`, with its line `merge: a person merges: <the reason>; ...`. One end
+  differs, with both flags `lines.on` and `lines.merge_line` of the contract of the person on, the end that the merge
+  part reports for the list (version 0.5.17): a conflict of the newest main branch
+  with the head commit, in the merge into the head commit or reported by the code host at the pushed commit, and a
+  check command that fails on the merged commit, end with the exit code 4 and the line `merge: back to build: <the
+  reason>; change request: <address>; evidence record: <path>`, with the reason of the end above; the evidence record
+  is the one above. A refused push, a refused merge, a closed change request, and a failed step keep the exit code 1
+  and the line `merge: a person merges: ...`. The verdict without `--part` and `--part decision` keep their lines and
+  their exit codes.
 
 The tier of the contract of a person: the template writes one tier for each path, `[tiers.all]` with
 `paths = ["**"]`, `review = "deep"`, `approver = "leader"`, and `approvals = 1`, and `[review] code_blocks = false`.
@@ -2718,10 +2726,11 @@ isolation. With the flag of the lines off, no command reads `lines.merge_line`, 
    request at a time.
 4. The merge line starts no agent: the environment of its step holds no token of Claude (`ANTHROPIC_API_KEY` and
    `CLAUDE_CODE_OAUTH_TOKEN` are taken out), so no process that the step starts gets one.
-5. A merge that the merge line cannot do, a conflict with the main branch, a failed check command, or a refusal of
-   the code host, ends the issue as `waits for a person` with the reason of the same end of the verdict, `verdict:
-   merge: a person merges: <the reason>; ...`; then the merge line takes the next ready issue. An exit code 2 of its
-   step stops the list as a step that cannot run.
+5. A merge that the merge line cannot do because of a refusal of the code host that is no conflict and no failed
+   check (a refused push, a rule of the branch, a closed change request, a refused merge) ends the issue as `waits for
+   a person` with the reason of the same end of the verdict, `verdict: merge: a person merges: <the reason>; ...`;
+   then the merge line takes the next ready issue. A conflict with the main branch and a failed check command go back
+   to a build line, see "The way back" below. An exit code 2 of its step stops the list as a step that cannot run.
 6. A need of an issue of the list is closed when that issue is `merged`; an issue `ready` or `at merge` closes no
    need.
 7. The output of each merge goes into a file of its own, `outputs/<stamp>-issue-<N>-merge.log` of the folder of the
@@ -2739,9 +2748,55 @@ isolation. With the flag of the lines off, no command reads `lines.merge_line`, 
 10. The copy of the merge line goes with the other copies at the end of the list, at a stop, a Ctrl-C, and a SIGTERM,
     with the save of the work that is not on the code host into `kept/`, as the copy of a build line.
 11. The measure: with the flag, `ready` is the end of the decision step of the build line that gave the state
-    `ready`, and `merged` is the end of the merge command of the merge line that succeeded, its merge entry, else the
+    `ready`, the first such end when the issue went back (see "The way back" below), and `merged` is the end of the merge command of the merge line that succeeded, its merge entry, else the
     end of its step `merge` with the exit code 0. The step `merge` is one more step of the issue, with the line
     `merge`; the merge line holds no line of `held`, so `idle_seconds` counts the build lines.
+
+The way back of the merge line (version 0.5.17). With the flags of the lines and of the merge line on, a change
+request that the merge line cannot merge because of a conflict or a failed check goes back to a build line, and the
+issue comes back `ready` with no stop for a person. With the flag of the merge line off or absent, nothing goes back,
+and each command does what it does above, with the same calls of `git`, of `gh`, and of the isolation.
+
+1. The end that goes back: the step `merge` ends with the exit code 4 of the merge part (see "The verdict of a local
+   run"): a conflict of the newest main branch with the head commit, in the merge into the head commit or one that the
+   code host reports at the pushed commit, or a check command that fails on the merged commit. The merge part merges
+   nothing of that change request and pushes no commit with a conflict or a failed check. The issue gets the new state
+   `back to build`, with the reason `verdict: merge: back to build: <the reason>; ...`, the base branch, the commits,
+   and the files of the conflict or the failed command, and the screen shows `#N: back to build: <reason>`. The merge
+   line takes the next ready issue at once, while a build line works on the issue that it gave back. Each other end
+   of the merge part waits for a person, as in point 5 above.
+2. The order: a free build line takes an issue `back to build`, or at a step of its way back, before an issue that is
+   not started; among them, the order of the list. Such an issue needs nothing new.
+3. The way back on a build line, in its copy, each a step of the list with its file under `outputs/`, its two lines on
+   the screen, the stop, the Ctrl-C, the SIGTERM, and its file of entries of the measure, in this order, to the first
+   end that is not a pass: the step `review`, `charter-local --issue N --review` (the state `at review`): the test of
+   the main branch with its one turn of the agent on the merge of the newest main branch into the head commit, the
+   checks, the gate `boundary`, the push with no force, and the review of the new head commit by the reviewer of the
+   code; a turn that does not resolve ends with the exit code 3 and its line `merge: a person merges: ...`, and the
+   issue waits for a person with the reason `review: merge: a person merges: ...`. Then the step `answer` of today,
+   which answers the findings up to the limit of rounds of the contract; then the step `verdict`, the decision with no
+   merge, `--verdict --part decision`. A decision that would merge gives `ready` again, with a new time in `ready_at`,
+   so the issue is at the end of the order of the merge line; each other end waits for a person with its reason, as
+   above.
+4. The limit: two times at most. At the third end of the merge part with a conflict or a failed check, the issue
+   waits for a person, with the reason `back to build 3 times: <reason>`. The limit is a constant of the program,
+   `BACK_LIMIT` of `charter_local.py`, not a field of a contract.
+5. The count: each issue of `queue.json` that went back holds the count in its field `times_back`, 1 or 2; an issue
+   that never went back has no such field, and a `queue.json` of an earlier version, with no such field, reads as
+   before. The continue keeps it.
+6. The needs: a need is closed only when its issue is `merged`; an issue `back to build`, or at a step of its way
+   back, closes no need.
+7. The summary names an issue in the new state `#N: back to build: <reason>`, and an issue at a step of its way back
+   `#N: at <step>`. The stop, a Ctrl-C, and a SIGTERM end a step of the way back as each other step of a build line;
+   the continue, the same command, gives an issue `back to build`, or at a step of its way back, to a build line again,
+   with its count kept. The list ends only when no issue is open, `back to build`, or at a step, no build line is at
+   work, and the merge line has no ready issue and no work. The exit codes are the ones above: 3 for a list that ends
+   with an issue that waits for a person, 1 for a list that a stop ends, also with an issue `back to build`.
+8. The measure: each step of the way back is one more step of the issue with its line; a turn on the main branch of
+   the way back counts in `main_turns` of its step and of its issue, as the turns of the review and of the answers;
+   each issue holds `times_back` (0 when it never went back), and the line `measure: #N: ...` ends with `; times back
+   <n>`, both only with the flag of the merge line. `ready` stays the moment the issue first became ready, and
+   `merged` the end of the merge command that succeeded, so `ready_to_merged_seconds` holds the way back.
 
 A command outside a list, `charter-local --verdict` among them, works as above with both flags on: it decides and
 merges in one step.
