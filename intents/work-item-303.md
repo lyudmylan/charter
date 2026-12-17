@@ -99,7 +99,8 @@ sum, not a value of the clock.
 1. With the flag on and one line, a list of two issues that are both merged: one file under `measures/`, named by
    `queue.json` in `measure`; each issue holds its three steps with start, end, line, and exit code 0 in UTC, in the
    order of the steps; `ready` is the end of its answer step, `merged` is at or after `ready` and at or before the end
-   of the verdict; the list holds its start, its end, one line, and two issues `merged`.
+   of the verdict, and the time from ready to merged of the issue is `merged` minus `ready`; the list holds its
+   start, its end, one line, and two issues `merged`.
    test: `tests/test_measure_of_a_list_of_a_local_run.py::Steps.test_each_step_of_each_issue_has_its_times_and_its_code`
 2. With the flag on, an issue whose answer step ends with 3: its entry has no `ready` and no `merged`, its steps hold
    the exit code 3, and the list counts it as `waits for a person`; an issue that the list did not start counts as
@@ -128,7 +129,7 @@ sum, not a value of the clock.
 8. At the end of a list with the flag on, after the summary and its line `queue: `: one line `measure: ` for each issue
    in the order of the list with the times, the count and seconds of the check runs, the turns on the main branch, the
    agent starts, and the cost, `-` for a time that does not exist; one line of the sums of the list; and the path of
-   the file; the same lines at a stop.
+   the file; the same lines at a stop and at a refused start.
    test: `tests/test_measure_of_a_list_of_a_local_run.py::Print.test_the_measure_is_printed_after_the_summary`
 9. With the kind `sandbox-runtime`, the settings of a step keep `measures/` and the files of the entries closed to the
    agent; with the kind `container`, no mount shows them.
@@ -144,7 +145,8 @@ sum, not a value of the clock.
     test: `tests/test_measure_of_a_list_of_a_local_run.py::Texts.test_the_version_and_the_documents`
 12. The existing tests still pass, among them the tests of the list, the lines, the add, the needs, the copies, and
     the kept work of a local run; no expected result changes, except that a check of a version that names 0.5.14
-    alone may take that version or a later one.
+    alone may take that version or a later one, and that a test that exists and runs a list with the flag on may drop
+    the lines `measure: ` before it reads the last lines of the output.
     command: `python3 -m unittest discover -s tests`
 13. The quality checks and the contract checks of this repo pass; `docs/product.md` holds no text of the text-checked
     patterns.
@@ -159,11 +161,24 @@ sum, not a value of the clock.
     run", "the lines of a local run", "an add to a local run", "the needs of a local run", and "the kept work of a
     local run" still pass.
     command: `python3 tests/product.py`
+15. With the flag on, a list is started and `--add` adds an issue: the issue added shows in the measure as
+    `not started` or with its steps, and `queue.json` and the measure name the same issues.
+    test: `tests/test_measure_of_a_list_of_a_local_run.py::Continue.test_an_add_puts_its_issues_into_the_measure`
+16. With the flag on, the program of a list is killed while a step runs, then the list is continued with the same
+    command: the file of the measure reads as JSON, it holds two parts, and the end of the first part is the time of
+    its last written entry.
+    test: `tests/test_measure_of_a_list_of_a_local_run.py::Continue.test_a_killed_part_ends_at_its_last_entry`
+17. With the flag on, a verdict step that ends with the exit code 0 and reports no merge: `merged` of the issue is
+    the end of that verdict step.
+    test: `tests/test_measure_of_a_list_of_a_local_run.py::Steps.test_merged_is_the_end_of_the_verdict_with_no_report`
+18. With the flag on, a `queue.json` of a stopped list with no field `measure`, continued with the same command: the
+    list reads it and continues each issue from its step as today.
+    test: `tests/test_measure_of_a_list_of_a_local_run.py::Continue.test_a_queue_with_no_measure_reads_as_today`
 
 ## Manual checks
 
-15. On a test repo of a person, with `[lines] on = true`, a list of some issues run to the merge: the file of
+19. On a test repo of a person, with `[lines] on = true`, a list of some issues run to the merge: the file of
     `measures/` and the printed lines give for each issue the times of its steps, from start to ready, and from ready
-    to merged, and these times match the times of the change requests on the code host within some seconds. who: the
+    to merged, and these times match the times of the change requests on the code host within 60 seconds. who: the
     leader, on a computer with the isolation of the contract of the person. Not automatic: the check needs a real code
     host, a network, a model, and the sandbox runtime or a container engine, which a run of an agent does not have.

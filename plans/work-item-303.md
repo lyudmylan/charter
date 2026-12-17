@@ -1,6 +1,6 @@
 # Plan: a session reads from the program how long each issue of a list took at each step, and how long it waited between ready and merged (#303)
 
-Intent: `intents/work-item-303.md`, checks 1 to 15.
+Intent: `intents/work-item-303.md`, checks 1 to 19.
 
 ## The design
 
@@ -45,8 +45,8 @@ entry of a verdict that ended with 0, else the end of that verdict. Times are UT
 held an issue.
 
 The continue: `Queue.open` reads the field `measure` of `queue.json` for the same numbers; `Measure.open` reads that
-file when it is a file of `measures/` that holds a measure, and adds a part; else it makes a new file and writes over
-none. A killed part ends at its last write, its `end`, and a line that it held counts as held until then. The time
+file when it is a file of `measures/` that holds a measure (`measure_data`: each part and each step with a `start` and
+an `end` of the form of a time), and adds a part; else it makes a new file and writes over none. A killed part ends at its last write, its `end`, and a line that it held counts as held until then. The time
 between two parts is no time of work: `Measure.work` counts only the seconds within the parts.
 
 `queue.json` holds `measure`, the path of the file, only with the flag on. `run_list` opens the measure after
@@ -65,14 +65,14 @@ path in the environment of a step.
 - `charter/scripts/charter_local.py`: `MEASURE_VARIABLE`, the kinds and roles of the entries, `utc_now`,
   `measure_entry`; `step_run`, `agent` (its role), `reviewer`, `main_turn`, `merge_change`, and the callers of `agent`
   with their role; `MEASURES_DIR`, `MEASURE_NAME`, `ENTRIES_NAME`, `MEASURE_FIELD`, the messages `measure_issue`,
-  `measure_list`, `measure_path`; `entries_of`, `record_names`, `cost_of`, the class `Measure`; `Queue` (`measure`,
+  `measure_list`, `measure_path`; `entries_of`, `record_names`, `cost_of`, `measure_data`, the class `Measure`; `Queue` (`measure`,
   `measure_named`, `open`, `write`, `measured`, `hold`, `release`); `run_step`, `work_list`, `work_line`, `run_list`;
   the docstring (the help) on the measure.
 - `docs/contract.md`: "The list of a local run", a part "The measure (version 0.5.15)".
 - `docs/decisions.md`: one row B30 in the group B.
 - `docs/product.md`: with the flag on, a session reads the times of each issue of a list from the program.
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`: version 0.5.15.
-- `tests/test_measure_of_a_list_of_a_local_run.py`: new, checks 1 to 11.
+- `tests/test_measure_of_a_list_of_a_local_run.py`: new, checks 1 to 11 and 15 to 18.
 - `tests/product.py`: the scenario "the measure of a list of a local run", after "the kept work of a local run".
 - `tests/test_lines_of_a_local_run.py`, `tests/test_kept_work_of_a_local_run.py`, `tests/test_add_to_a_local_run.py`,
   `tests/test_needs_of_a_local_run.py`: the checks that read the last lines of the output of a list with the flag on
@@ -96,5 +96,12 @@ records into `records/`, as a step does; and the world of `tests/test_copies_of_
 9. `Isolation.test_the_agent_reaches_no_file_of_the_measure`.
 10. `Off.test_with_the_flag_off_nothing_is_measured`.
 11. `Texts.test_the_version_and_the_documents`.
+15. `Continue.test_an_add_puts_its_issues_into_the_measure`.
+16. `Continue.test_a_killed_part_ends_at_its_last_entry`: the program of the list runs in a child process of the test,
+    which the test kills while a step holds.
+17. `Steps.test_merged_is_the_end_of_the_verdict_with_no_report`.
+18. `Continue.test_a_queue_with_no_measure_reads_as_today`.
 
-The product test: "the measure of a list of a local run" (check 14).
+Check 1 also compares `ready_to_merged_seconds` with `merged` minus `ready`; check 8 also runs a refused start.
+
+The product test: "the measure of a list of a local run" (check 14). Check 19 is manual, for the leader.

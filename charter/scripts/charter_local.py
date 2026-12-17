@@ -3202,6 +3202,25 @@ def cost_of(folder: Path, names: list[str]) -> float:
     return total
 
 
+def measure_data(data: object) -> bool:
+    """Whether a file of `measures/` holds a measure: a list of parts and a list of issues, each part and each step of
+    an issue with a `start` and an `end` of the form of a time, and each time that a part held a line too."""
+    if not isinstance(data, dict) or not isinstance(data.get("parts"), list) \
+            or not isinstance(data.get("issues", []), list):
+        return False
+    steps = [step for issue in data.get("issues", []) if isinstance(issue, dict)
+             for step in (issue.get("steps") if isinstance(issue.get("steps"), list) else [])]
+    for each in data["parts"] + steps:
+        if not isinstance(each, dict):
+            return False
+        try:
+            moment(each["start"]), moment(each["end"])
+            [moment(value) for value in (each.get("held") or {}).values()]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return False
+    return True
+
+
 class Measure:
     """The measure of a list, with the flag of the lines: one JSON file `measures/<stamp>-<pid>.json` of the folder of
     the person for each list, written atomic after each change. It holds a part for each program of the list, each step
@@ -3229,9 +3248,7 @@ class Measure:
                 data = json.loads(Path(named).read_text())
             except (OSError, json.JSONDecodeError):
                 data = None
-            if not isinstance(data, dict) or not isinstance(data.get("parts"), list) \
-                    or not all(isinstance(part, dict) and isinstance(part.get("start"), str)
-                               and isinstance(part.get("end"), str) for part in data["parts"]):
+            if not measure_data(data):
                 data = None
         if data is not None:
             path = Path(named)

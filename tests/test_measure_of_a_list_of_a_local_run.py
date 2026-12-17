@@ -158,6 +158,8 @@ class Steps(Temp):
                 self.assertLessEqual(moment(issues[number]["merged"]), moment(steps[2]["end"]))
                 self.assertEqual(issues[number]["state"], "merged")
                 self.assertGreaterEqual(issues[number]["ready_to_merged_seconds"], 0)
+                self.assertAlmostEqual(issues[number]["ready_to_merged_seconds"],
+                                       seconds(issues[number]["ready"], issues[number]["merged"]), delta=0.001)
                 self.assertGreaterEqual(issues[number]["start_to_ready_seconds"], 0)
         self.assertEqual(issues[10]["merged"], issues[10]["steps"][2]["end"], "no merge entry: the end of the verdict")
         self.assertEqual(issues[11]["merged"], issues[11]["steps"][2]["merged"], "the merge entry of the verdict")
@@ -186,6 +188,17 @@ class Steps(Temp):
         self.assertIsNone(issues[11]["start"])
         self.assertEqual(self.measure()["counts"],
                          {"merged": 0, "waits for a person": 1, "not started": 1, "at a step": 0})
+
+    def test_merged_is_the_end_of_the_verdict_with_no_report(self):
+        """work-item-303, check 17."""
+        code, out = self.queue(10, more=ONE_LINE)
+        self.assertEqual(code, 0, out)
+        issue = self.issues(self.measure())[10]
+        verdict = issue["steps"][2]
+        self.assertEqual((verdict["step"], verdict["code"], verdict["stopped"]), ("verdict", 0, False))
+        self.assertIsNone(verdict["merged"], "the verdict step reported no merge")
+        self.assertEqual(issue["merged"], verdict["end"])
+        self.assertEqual(issue["state"], "merged")
 
 
 class Counts(Temp):
@@ -302,6 +315,82 @@ class Continue(Temp):
         self.assertEqual(measure["start"], measure["parts"][0]["start"])
         self.assertEqual(measure["end"], measure["parts"][1]["end"])
 
+    def test_an_add_puts_its_issues_into_the_measure(self):
+        """work-item-303, check 15."""
+        self.set_plan({"10:run": {"lines": ["outcome: published"], "hold": True}})
+        seen: dict = {}
+
+        def watch():
+            if not self.wait_for(lambda: self.mark("started-10-run").exists()):
+                return
+            seen["add"] = subprocess.run([str(BIN / "charter-local"), "--contract", str(self.contract), "--add", "20"],
+                                         capture_output=True, text=True, check=False, env=dict(os.environ),
+                                         timeout=120)
+            seen["state"] = self.data()
+            seen["measure"] = self.measure()
+
+        watcher = self.in_thread(watch)
+        code, out = self.queue(10, more=ONE_LINE)
+        watcher.join()
+        self.assertEqual(code, 0, out)
+        self.assertIn("measure", seen, out)
+        self.assertEqual(seen["add"].returncode, 0, seen["add"].stdout + seen["add"].stderr)
+        self.assertEqual(seen["state"]["numbers"], [10, 20])
+        self.assertEqual([each["number"] for each in seen["measure"]["issues"]], seen["state"]["numbers"])
+        added = self.issues(seen["measure"])[20]
+        self.assertEqual((added["state"], added["steps"]), ("not started", []))
+        measure = self.measure()
+        self.assertEqual([each["number"] for each in measure["issues"]], self.data()["numbers"])
+        self.assertEqual([each["step"] for each in self.issues(measure)[20]["steps"]], STEPS)
+        self.assertEqual(self.issues(measure)[20]["state"], "merged")
+
+    def test_a_killed_part_ends_at_its_last_entry(self):
+        """work-item-303, check 16."""
+        self.set_plan({"10:answer": {"lines": ["decision: closed"], "hold": True}})
+        script = ("import sys; sys.path.insert(0, sys.argv[1]); import charter_local as cl; "
+                  "cl.STEP_PROGRAM = [sys.argv[2]]; cl.POLL_SECONDS = 0.1; sys.exit(cl.main(sys.argv[3:]))")
+        program = subprocess.Popen([sys.executable, "-c", script, str(ROOT / "charter" / "scripts"),
+                                    str(self.fake / "step"), "--contract", str(self.contract), "--root",
+                                    str(self.clone), "--queue", "10", *ONE_LINE],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+        self.addCleanup(lambda: program.poll() is None and program.kill())
+        self.assertTrue(self.wait_for(lambda: self.mark("started-10-answer").exists()))
+        program.kill()
+        program.wait(60)
+        self.mark("release-10").write_text("")
+        self.assertTrue(self.wait_for(lambda: self.mark("ended-10-answer").exists()))
+        path = self.data()["measure"]
+        killed = self.measure()
+        self.assertEqual(len(killed["parts"]), 1)
+        last = killed["parts"][0]["end"]
+        self.assertEqual([each["step"] for each in self.issues(killed)[10]["steps"]], ["run"])
+        self.assertLessEqual(moment(self.issues(killed)[10]["steps"][0]["end"]), moment(last))
+        self.set_plan({})
+        code, out = self.queue(10, more=ONE_LINE)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.data()["measure"], path)
+        measure = json.loads(Path(path).read_text())
+        self.assertEqual(len(measure["parts"]), 2)
+        self.assertEqual(measure["parts"][0]["end"], last, "the killed part ends at its last written entry")
+        self.assertLessEqual(moment(last), moment(measure["parts"][1]["start"]))
+        self.assertEqual([each["step"] for each in self.issues(measure)[10]["steps"]], STEPS)
+        self.assertEqual([each["part"] for each in self.issues(measure)[10]["steps"]], [1, 2, 2])
+
+    def test_a_queue_with_no_measure_reads_as_today(self):
+        """work-item-303, check 18."""
+        self.state.write_text(json.dumps({"numbers": [10, 11], "pid": None, "label": "the-label",
+                                          "issues": [{"number": 10, "state": "at answer", "reason": None},
+                                                     {"number": 11, "state": "not started", "reason": None}]}))
+        code, out = self.queue(10, 11, more=ONE_LINE)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.calls(), [(10, "answer"), (10, "verdict"), *tl.all_steps(11)])
+        self.assertEqual(self.states(), {10: "merged", 11: "merged"})
+        self.assertEqual(self.data()["label"], "the-label")
+        measure = self.measure()
+        self.assertEqual(self.files(), [Path(self.data()["measure"])])
+        self.assertEqual(len(measure["parts"]), 1)
+        self.assertEqual([each["step"] for each in self.issues(measure)[10]["steps"]], ["answer", "verdict"])
+
 
 class File(Temp):
     def test_each_list_writes_its_own_file(self):
@@ -361,6 +450,20 @@ class Print(Temp):
         self.assertEqual([ISSUE_LINE.match(line).group(1, 2, 3) for line in shown[:2]], [("20", "-", "-"),
                                                                                         ("21", "-", "-")])
         self.assertEqual(LIST_LINE.match(shown[2]).group(3, 4, 5, 6), ("0", "0", "1", "1"))
+        self.assertEqual(shown[3:], [f"measure: {self.data()['measure']}"])
+        # The same lines at a refused start.
+        self.reset()
+        self.set_plan({"30:run": {"lines": [], "code": 1}})
+        code, out = self.queue(30, 31, more=ONE_LINE)
+        self.assertEqual(code, 1, out)
+        self.assertIn("queue: the start of #30 was refused", out)
+        lines = out.splitlines()
+        at = lines.index(f"queue: {self.state}")
+        self.assertEqual(lines[at - 2:at], ["#30: not started", "#31: not started"])
+        shown = lines[at + 1:]
+        self.assertEqual([ISSUE_LINE.match(line).group(1, 2, 3) for line in shown[:2]], [("30", "-", "-"),
+                                                                                        ("31", "-", "-")])
+        self.assertEqual(LIST_LINE.match(shown[2]).group(3, 4, 5, 6), ("0", "0", "2", "0"))
         self.assertEqual(shown[3:], [f"measure: {self.data()['measure']}"])
 
 
