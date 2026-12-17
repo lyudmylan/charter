@@ -146,7 +146,11 @@ no token of Claude. The program does each step, in this order, and stops at the 
 
 It posts no check, no status, no comment, and no review. Exit codes: 0 the verdict merged, 1 not ready, refused, or a
 failed step, 2 the command could not run (no `gh`, no tool of the isolation), 3 the verdict is ready and a person
-merges.
+merges. The two parts of the verdict, for the merge line of a list: `--verdict --part decision` does steps 1 to 4 and
+6 with no merge, and a change request that the verdict merges is handed to the merge line: the evidence record holds
+`merge_outcome` `handed to the merge line`, one line `verdict: ready: ...`, and the exit code 0; `--verdict --part
+merge` does step 5 for a change request whose newest evidence record handed its head commit to the merge line, and
+writes a new evidence record with the outcome of the merge.
 
   charter-local --contract FILE --root CLONE --queue N [N ...] [--lines N] [--skill DIR]
 
@@ -246,6 +250,21 @@ and the cost of the records of the issue, which each step reports through a file
 `CHARTER_LOCAL_MEASURE`; and for the list its parts, its lines, the issues by state, and the seconds in which a line
 held no issue. A continue adds a part to the same file, and the time between two parts is no time of work. After the
 summary, one line `measure: #N: ...` for each issue, one line `measure: the list: ...`, and `measure: <file>`.
+
+The merge line of a list, with the flag of the lines and `[lines] merge_line = true` in the contract of the person
+(without a value: false, and each line merges as above; with the flag of the lines off, no command reads it): each
+line is a build line, which takes an issue through the run, the answers, and the decision of the verdict with no
+merge, `--verdict --part decision`; a change request that the verdict would merge becomes `ready`, each other end
+waits for a person as above, and the line takes the next issue. One merge line of the program of the list, in a copy
+of its own (`merge_copy` of `queue.json`), takes the `ready` issues in the order in which they became ready, one at a
+time, `at merge`, and runs the merge part, `--verdict --part merge`, with no token of Claude: `merged`, or `waits for
+a person` with the reason of the end of the verdict. Only the merge line merges. Its output goes into a file of
+`outputs/`, with the lines `#N: merge line: the merge starts: <path>` and `#N: merge line: the merge ends with the
+exit code <code>: <path>`. A need is closed when its issue is `merged`. The stop ends the merge line too; the summary
+names `#N: ready` and `#N: at merge`, and the continue gives such an issue to the merge line again when the head
+commit of its change request is the commit of its evidence record, else to a new decision. The list ends after the
+last merge. The measure records `ready` at the end of the decision and `merged` at the merge of the merge line, whose
+step `merge` names the line `merge`.
 """
 
 from __future__ import annotations
@@ -609,6 +628,8 @@ URL_FORM = re.compile(r"^[A-Za-z][\w+.-]*://|^[^/:]+:")
 # The number of lines of a list with the flag on: `--lines`, else `lines.count`, else 3.
 FIELD_LINES_COUNT = "lines.count"
 DEFAULT_LINES = 3
+# The flag of the merge line of a list with the flag of the lines on: the lines build, and one merge line merges.
+FIELD_MERGE_LINE = "lines.merge_line"
 
 MSG.update({
     "bad_lines": "refused: {path}: field {field}: expected true or false",
@@ -665,6 +686,16 @@ def lines_number(contract: Path, given: int | None = None) -> int:
     """The number of lines of a list with the flag on: `--lines`, else `lines.count`, else 3."""
     counted = lines_count(contract)
     return given or counted or DEFAULT_LINES
+
+
+def merge_line_on(contract: Path) -> bool:
+    """The flag `lines.merge_line` of the contract of a person: True only for `true`, False without a value. A value
+    that is not a flag is refused, and the line names the field. Only a list with the flag `lines.on` reads it."""
+    table = cc.load_toml(contract).get(FIELD_MERGE_LINE.split(".")[0])
+    value = table.get(FIELD_MERGE_LINE.split(".")[1], False) if isinstance(table, dict) else False
+    if not isinstance(value, bool):
+        raise Refused(msg("bad_lines", path=contract, field=FIELD_MERGE_LINE))
+    return value
 
 
 def copies_of(folder: Path) -> Path:
@@ -2545,6 +2576,12 @@ MERGE_WAIT_TRIES = 20
 MERGE_WAIT_SECONDS = 3.0
 MERGE_STATE_FIELDS = "headRefOid,mergeable"
 STATE_MERGEABLE, STATE_CONFLICTING = "MERGEABLE", "CONFLICTING"
+# The two parts of the verdict for the merge line of a list: `--part decision` decides and writes the evidence record
+# with no merge, so a change request that the verdict merges is handed to the merge line; `--part merge` merges a
+# change request whose newest evidence record handed its head commit to the merge line. Without `--part`, one step.
+PART_DECISION, PART_MERGE = "decision", "merge"
+HANDED = "handed to the merge line"
+EVIDENCE_GLOB = "*-issue-{number}.json"
 
 MSG.update({
     "verdict_step": "verdict: {text}",
@@ -2558,6 +2595,9 @@ MSG.update({
     "updated": "verdict: the main branch moved: the merge commit {commit} is pushed to {branch} of {remote}",
     "merge_wait": "the merge waits until the code host gives the state of {commit}, up to {seconds} seconds",
     "host_conflict": "the code host reports a conflict at {commit}",
+    "handed": "verdict: ready: the merge line merges {url} at {commit}; evidence record: {path}",
+    "not_handed": ("the head commit {head} of the change request is not the commit of an evidence record that handed "
+                   "it to the merge line: {found}"),
 })
 
 
@@ -2747,11 +2787,61 @@ def write_evidence(start: Start, record: dict) -> Path:
     return path
 
 
-def verdict(contract: Path, root: Path, number: int) -> int:
+def handed_record(folder: Path, number: int) -> dict | None:
+    """The newest evidence record of the issue in `evidence/` of the folder of the person, when it handed its change
+    request to the merge line (`merge_outcome` `handed to the merge line`); else None."""
+    evidence = folder / EVIDENCE_DIR
+    paths = sorted(evidence.glob(EVIDENCE_GLOB.format(number=number))) if evidence.is_dir() else []
+    if not paths:
+        return None
+    try:
+        data = json.loads(paths[-1].read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (not isinstance(data, dict) or data.get(RECORD_MERGE) != HANDED
+            or not isinstance(data.get(cg.FACT_HEAD_COMMIT), str)):
+        return None
+    return data
+
+
+def end_of_merge(start: Start, record: dict, outcome: dict, url: str, passed: bool, reasons: list[str]) -> int:
+    """The end of the verdict and of its merge part: the outcome of the merge into the evidence record, the record
+    written, and its lines. Returns the exit code."""
+    record.update({RECORD_URL: url, RECORD_MERGE: outcome["outcome"], RECORD_UPDATE: outcome[RECORD_UPDATE],
+                   RECORD_UPDATE_CHECKS: outcome[RECORD_UPDATE_CHECKS]})
+    path = write_evidence(start, record)
+    if outcome["outcome"] == MERGED:
+        print(msg("merged", commit=outcome["commit"], url=url, path=path))
+        return cc.PASS
+    if outcome["outcome"] == HANDED:
+        print(msg("handed", url=url, commit=outcome["commit"], path=path))
+        return cc.PASS
+    line = PERSON_LINE.format(reason=outcome["cause"]) if outcome["cause"] else person_line(reasons)
+    print(msg("person_merges", line=line, url=url, path=path))
+    return PERSON_DECIDES if passed and outcome["outcome"] == PERSON_MERGES else cc.FAIL
+
+
+def merge_part(start: Start, pr: dict, head: str, url: str) -> int:
+    """The merge part of the verdict, for the merge line of a list: the newest evidence record of the issue must have
+    handed this head commit to the merge line; then the merge of the verdict, `merge_change`, and a new evidence record
+    with its outcome. Starts no agent."""
+    record = handed_record(start.folder, start.number)
+    if record is None or record.get(cg.FACT_HEAD_COMMIT) != head:
+        found = record.get(cg.FACT_HEAD_COMMIT) if record else "none"
+        print(msg("reason", reason=msg("not_handed", head=head, found=found)))
+        return cc.FAIL
+    outcome: dict = {"outcome": PERSON_MERGES, "cause": None, "commit": None,
+                     RECORD_UPDATE: None, RECORD_UPDATE_CHECKS: None}
+    merge_change(start, pr, head, outcome)
+    return end_of_merge(start, record, outcome, url, True, list(record.get(cg.JSON_KEY_REASONS) or []))
+
+
+def verdict(contract: Path, root: Path, number: int, part: str | None = None) -> int:
     """The verdict of the change request of a local run: the checks on the head commit, the decision of the code
     host on facts from the local state, the evidence record in `evidence/` of the folder of the person, and the merge
-    under the login of the person when the record says that the verdict merges. Returns the exit code; a refusal
-    raises Refused."""
+    under the login of the person when the record says that the verdict merges. With `part` `decision`, no merge: a
+    change request that the verdict merges is handed to the merge line, exit code 0; with `part` `merge`, the merge
+    part only, `merge_part`. Returns the exit code; a refusal raises Refused."""
     start = check_start(contract, root, number, review=True, token=False)
     root = start.root          # the clone, or with the flag of the lines the copy
     pr = change_request(start)
@@ -2766,6 +2856,8 @@ def verdict(contract: Path, root: Path, number: int) -> int:
         base = git(root, "merge-base", base_tip, head).stdout.strip()
         original = current_ref(root)
         git(root, "checkout", "--quiet", "--detach", head)
+        if part == PART_MERGE:
+            return merge_part(start, pr, head, url)
         issue = issue_of(root, number)
         results, output = check_results(start)
         facts = verdict_facts(start, pr, issue, base, head, results)
@@ -2781,17 +2873,11 @@ def verdict(contract: Path, root: Path, number: int) -> int:
         sys.stdout.write(output)
         outcome: dict = {"outcome": PERSON_MERGES, "cause": None, "commit": None,
                          RECORD_UPDATE: None, RECORD_UPDATE_CHECKS: None}
-        if record[cg.RECORD_MERGE_BY_VERDICT]:
+        if record[cg.RECORD_MERGE_BY_VERDICT] and part == PART_DECISION:
+            outcome.update(outcome=HANDED, commit=head)
+        elif record[cg.RECORD_MERGE_BY_VERDICT]:
             merge_change(start, pr, head, outcome)
-        record.update({RECORD_URL: url, RECORD_MERGE: outcome["outcome"], RECORD_UPDATE: outcome[RECORD_UPDATE],
-                       RECORD_UPDATE_CHECKS: outcome[RECORD_UPDATE_CHECKS]})
-        path = write_evidence(start, record)
-        if outcome["outcome"] == MERGED:
-            print(msg("merged", commit=outcome["commit"], url=url, path=path))
-            return cc.PASS
-        line = PERSON_LINE.format(reason=outcome["cause"]) if outcome["cause"] else person_line(reasons)
-        print(msg("person_merges", line=line, url=url, path=path))
-        return PERSON_DECIDES if passed and outcome["outcome"] == PERSON_MERGES else cc.FAIL
+        return end_of_merge(start, record, outcome, url, passed, reasons)
     except Ended as e:
         print(msg("reason", reason=e.reason))
         return cc.FAIL
@@ -2815,7 +2901,17 @@ STEP_FLAGS = {STEP_RUN: (), STEP_ANSWER: ("--answer",), STEP_VERDICT: ("--verdic
 # The states of an issue of a list.
 NOT_STARTED, IS_MERGED, WAITS = "not started", "merged", "waits for a person"
 AT_PREFIX = "at "
-STATES = (NOT_STARTED, IS_MERGED, WAITS, *(AT_PREFIX + step for step in STEP_FLAGS))
+# With the flag of the merge line: the step of the merge line, the merge part of the verdict; the step `verdict` of a
+# build line is its decision part. A decision that would merge gives the state `ready`, the handover to the merge
+# line, which sets `at merge` while it merges. Each issue in one of these two states names, in its field `ready_at`,
+# the time it became ready: the merge line takes them in that order.
+STEP_MERGE = "merge"
+READY, AT_MERGE = "ready", AT_PREFIX + STEP_MERGE
+HANDED_STATES = (READY, AT_MERGE)
+READY_FIELD = "ready_at"
+MERGE_LINE = "merge"        # the line of the merge line, in `queue.json` and in the measure
+PART_FLAGS = {STEP_VERDICT: ("--part", PART_DECISION), STEP_MERGE: ("--verdict", "--part", PART_MERGE)}
+STATES = (NOT_STARTED, IS_MERGED, WAITS, *(AT_PREFIX + step for step in STEP_FLAGS), *HANDED_STATES)
 ENDED_STATES = (IS_MERGED, WAITS)
 # The lines of a step that give the reason of an issue that waits for a person, and the line of the outcome of a run.
 REASON_PREFIXES = ("reason: ", "merge: ", "for the person: ")
@@ -2879,7 +2975,8 @@ MSG.update({
                   "true"),
     "line_start": "#{number}: line {line}: the step {step} starts: {path}",
     "line_end": "#{number}: line {line}: the step {step} ends with the exit code {code}: {path}",
-    "stopped_before_pr": "the run was stopped before its change request",
+    "merge_start": "#{number}: merge line: the merge starts: {path}",
+    "merge_end": "#{number}: merge line: the merge ends with the exit code {code}: {path}",    "stopped_before_pr": "the run was stopped before its change request",
     "exit_code": "exit code {code}",
     "stop_written": "stop: written: {path}",
     "stop_killed": "stop: {tool} kill: {ids}",
@@ -3227,8 +3324,10 @@ class Measure:
     of each issue with its times, its line, and its exit code, the counts that the steps reported, and the times from a
     start to ready and from ready to merged within the parts. The caller holds the lock of the list."""
 
-    def __init__(self, folder: Path, path: Path, data: dict):
+    def __init__(self, folder: Path, path: Path, data: dict, merge_line: bool = False):
         self.folder, self.path, self.data = folder, path, data
+        # With the flag of the merge line: `ready` at the end of the decision, `merged` at the merge of the merge line.
+        self.merge_line = merge_line
         self.issues: dict[int, dict] = {}
         for each in data.get("issues") or []:
             if isinstance(each, dict) and type(each.get("number")) is int and isinstance(each.get("steps"), list):
@@ -3237,7 +3336,7 @@ class Measure:
                                                MEASURE_MERGED: each.get(MEASURE_MERGED)}
 
     @classmethod
-    def open(cls, folder: Path, named: object, lines: int) -> "Measure":
+    def open(cls, folder: Path, named: object, lines: int, merge_line: bool = False) -> "Measure":
         """The measure that `queue.json` names, for a continue, or a new file; then a new part for this program. A
         named file that is not under `measures/` or holds no measure gives a new file, and no file is written over."""
         folder = folder.resolve()
@@ -3266,7 +3365,7 @@ class Measure:
         data["parts"].append({"start": now, "end": now, "pid": os.getpid(), "lines": lines, "busy_seconds": 0.0,
                               "held": {}})
         data["lines"] = lines
-        return cls(folder, path, data)
+        return cls(folder, path, data, merge_line)
 
     def part(self) -> dict:
         return self.data["parts"][-1]
@@ -3286,7 +3385,9 @@ class Measure:
              entries: Path, before: set[str]) -> None:
         """One step that ended: its times, its line, its exit code, the counts of its entries, and the cost of the
         records of the issue that it wrote. An answer that ended with 0 makes the issue ready; a verdict that ended
-        with 0 merged it, at the time of its merge entry, else at its end."""
+        with 0 merged it, at the time of its merge entry, else at its end. With the flag of the merge line, the
+        decision, the step `verdict`, that ended with 0 makes the issue ready, and the step `merge` of the merge line
+        that ended with 0 merged it."""
         found = entries_of(entries)
         checks = [each for each in found if each.get("kind") == ENTRY_CHECK
                   and isinstance(each.get("start"), str) and isinstance(each.get("end"), str)]
@@ -3303,9 +3404,10 @@ class Measure:
                  "records": written, MEASURE_COST: round(cost_of(self.folder, written), 6)}
         issue = self.issue(number)
         issue["steps"].append(entry)
-        if not stopped and code == cc.PASS and step == STEP_ANSWER:
+        ready_step, merge_step = (STEP_VERDICT, STEP_MERGE) if self.merge_line else (STEP_ANSWER, STEP_VERDICT)
+        if not stopped and code == cc.PASS and step == ready_step:
             issue[MEASURE_READY] = end
-        if not stopped and code == cc.PASS and step == STEP_VERDICT:
+        if not stopped and code == cc.PASS and step == merge_step:
             issue[MEASURE_MERGED] = merges[-1] if merges else end
 
     def hold(self, line: int) -> None:
@@ -3426,6 +3528,10 @@ class Queue:
         # with the flag off None, and `queue.json` holds no field `measure`.
         self.measure: Measure | None = None
         self.measure_named: object = None
+        # With the flags of the lines and of the merge line: the lines build and hand over at `ready`, and the merge
+        # line merges, in its copy `{path, seconds}`; else False and None, and `queue.json` holds no such field.
+        self.merge_line = False
+        self.merge_copy: dict | None = None
 
     def waits_for(self, number: int) -> list[int]:
         """The needs of an issue `not started` that are not closed, in the order of its form: a need of the list is
@@ -3468,10 +3574,50 @@ class Queue:
 
     def startable(self, held: set[int] | frozenset = frozenset()) -> list[int]:
         """The issues in the order of the list that are not finished, that no line holds, and whose needs are each
-        closed, by the answers that the program has."""
+        closed, by the answers that the program has. An issue `ready` or `at merge` is the work of the merge line."""
         with self.lock:
-            return [number for number in self.numbers if self.states[number]["state"] not in ENDED_STATES
+            return [number for number in self.numbers
+                    if self.states[number]["state"] not in (*ENDED_STATES, *HANDED_STATES)
                     and number not in held and not self.waits_for(number)]
+
+    def handed(self) -> bool:
+        """Whether the merge line has work: an issue `ready` or `at merge`."""
+        with self.lock:
+            return any(self.states[number]["state"] in HANDED_STATES for number in self.numbers)
+
+    def next_ready(self) -> int | None:
+        """The issue `ready` that became ready first, now `at merge` on the merge line; or None."""
+        with self.lock:
+            found = [number for number in self.numbers if self.states[number]["state"] == READY]
+            if not found:
+                return None
+            number = min(found, key=lambda n: (str(self.states[n].get(READY_FIELD) or ""), self.numbers.index(n)))
+            self.set(number, AT_MERGE, line=MERGE_LINE)
+            return number
+
+    def pr_head(self, number: int) -> str | None:
+        """The head commit of the change request of `run/<N>`, `gh pr view` a read only; None when it gives none."""
+        result = gh(self.root or self.folder, "pr", "view", BRANCH_FORM.format(number=number), "--json", "headRefOid")
+        try:
+            data = json.loads(result.stdout) if result.returncode == 0 else None
+        except json.JSONDecodeError:
+            data = None
+        head = data.get("headRefOid") if isinstance(data, dict) else None
+        return head if isinstance(head, str) and head else None
+
+    def route(self) -> None:
+        """The continue of an issue `ready` or `at merge`: with the merge line, `ready` again with no new decision when
+        the head commit of its change request is the commit of its evidence record that handed it over, else `at
+        verdict`, a new decision on a build line; with the flag of the merge line off, `at verdict`, the verdict of
+        today. A list with no such issue asks nothing."""
+        for number in list(self.numbers):
+            if self.states[number]["state"] not in HANDED_STATES:
+                continue
+            record = handed_record(self.folder, number) if self.merge_line else None
+            if record is not None and self.pr_head(number) == record.get(cg.FACT_HEAD_COMMIT):
+                self.set(number, READY)
+            else:
+                self.set(number, AT_PREFIX + STEP_VERDICT)
 
     def locked(self):
         """The lock of the folder of the person with the flag of the lines; else nothing, as before the adds."""
@@ -3560,9 +3706,11 @@ class Queue:
                 check_needs({**kept, **given})
                 queue.needs = kept
                 for each in data["issues"]:
-                    kept = each.get(KEPT_FIELD)
-                    queue.states[each["number"]] = {"state": each["state"], "reason": each.get("reason"),
-                                                    **({KEPT_FIELD: kept} if isinstance(kept, str) and kept else {})}
+                    kept, ready = each.get(KEPT_FIELD), each.get(READY_FIELD)
+                    queue.states[each["number"]] = {
+                        "state": each["state"], "reason": each.get("reason"),
+                        **({KEPT_FIELD: kept} if isinstance(kept, str) and kept else {}),
+                        **({READY_FIELD: ready} if each["state"] in HANDED_STATES and isinstance(ready, str) else {})}
                 label = data.get("label")
                 queue.label = label if isinstance(label, str) and label else None
                 queue.measure_named = data.get(MEASURE_FIELD)
@@ -3578,11 +3726,17 @@ class Queue:
         return queue
 
     def set(self, number: int, state: str, reason: str | None = None, line: int | None = None) -> None:
-        """The state of an issue, with the line that holds it while it is at work on a line."""
+        """The state of an issue, with the line that holds it while it is at work on a line. An issue that becomes
+        `ready` gets the time now in `ready_at`; `at merge` and a `ready` again keep it."""
         with self.lock:
-            kept = self.states.get(number, {}).get(KEPT_FIELD)
+            old = self.states.get(number, {})
+            kept = old.get(KEPT_FIELD)
+            ready = None
+            if state in HANDED_STATES:
+                ready = old.get(READY_FIELD) if old.get("state") in HANDED_STATES else None
+                ready = ready or utc_now()
             self.states[number] = {"state": state, "reason": reason, **({"line": line} if line is not None else {}),
-                                   **({KEPT_FIELD: kept} if kept else {})}
+                                   **({KEPT_FIELD: kept} if kept else {}), **({READY_FIELD: ready} if ready else {})}
             self.write()
 
     def keep(self, saved: list[tuple[int | None, str, Path]]) -> None:
@@ -3608,6 +3762,8 @@ class Queue:
                 data.update({"copy": self.copy, "copy_seconds": self.copy_seconds})
             if self.copies is not None:
                 data["copies"] = self.copies
+            if self.merge_copy is not None:
+                data["merge_copy"] = self.merge_copy
             if self.measure is not None:
                 data[MEASURE_FIELD] = str(self.measure.path)
                 self.measure.write(self)
@@ -3716,10 +3872,14 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
     shows one line at its start and one at its end. Returns its exit code, or None when the stop, a Ctrl-C, or a
     SIGTERM ended it (also a step that failed while the stop file was there), and its lines."""
     command = [*STEP_PROGRAM, "--contract", str(place.contract), "--root", str(place.root), "--issue", str(number),
-               *STEP_FLAGS[step]]
+               *step_flags(queue, step)]
     if step == STEP_ANSWER and place.skill is not None:
         command += ["--skill", str(place.skill)]
     env = {**os.environ, QUEUE_VARIABLE: queue.label, **({COPY_VARIABLE: place.copy} if place.copy else {})}
+    if step == STEP_MERGE:
+        # The merge line starts no agent: no process of its step gets a token of Claude.
+        for name in ccont.CLAUDE_TOKENS:
+            env.pop(name, None)
     # With the measure of the list, the file of the entries of this step; else no such path in the environment.
     env.pop(MEASURE_VARIABLE, None)
     entries: Path | None = None
@@ -3741,7 +3901,8 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
                                        start_new_session=True)
         else:
             out = output_of(queue, number, step)
-            shown(msg("line_start", number=number, line=place.line, step=step, path=out))
+            shown(msg("merge_start", number=number, path=out) if step == STEP_MERGE
+                  else msg("line_start", number=number, line=place.line, step=step, path=out))
             with out.open("w") as handle:
                 process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT,
                                            env=env, start_new_session=True)
@@ -3780,8 +3941,19 @@ def run_step(queue: Queue, number: int, step: str, place: Place) -> tuple[int | 
             process.stdout.close()
         return code, list(lines)
     lines = out.read_text(errors="replace").splitlines()
-    shown(msg("line_end", number=number, line=place.line, step=step, code=process.returncode, path=out))
+    shown(msg("merge_end", number=number, code=process.returncode, path=out) if step == STEP_MERGE
+          else msg("line_end", number=number, line=place.line, step=step, code=process.returncode, path=out))
     return code, lines
+
+
+def step_flags(queue: Queue, step: str) -> tuple[str, ...]:
+    """The options of `charter-local` for a step: with the flag of the merge line, the verdict of a build line is its
+    decision part, and the step `merge` is the merge part; else the options of today."""
+    if step == STEP_MERGE:
+        return PART_FLAGS[STEP_MERGE]
+    if queue.merge_line and step == STEP_VERDICT:
+        return (*STEP_FLAGS[step], *PART_FLAGS[STEP_VERDICT])
+    return STEP_FLAGS[step]
 
 
 def reason_of(step: str, code: int, lines: list[str]) -> str:
@@ -3811,8 +3983,9 @@ def ended_issue(queue: Queue, number: int, state: str, place: Place, reason: str
 def work_issue(queue: Queue, number: int, place: Place) -> int | None:
     """One issue through its steps, from the state of the list, until it is merged or waits for a person: None. A
     stop, a Ctrl-C, a SIGTERM, a halt of the list by another line, a refused start, or a step that cannot run return the
-    exit code of the list, and the issue stays at its step."""
-    while queue.states[number]["state"] not in ENDED_STATES:
+    exit code of the list, and the issue stays at its step. With the flag of the merge line, an issue `ready` is handed
+    over to the merge line: None, and the build line takes the next issue."""
+    while queue.states[number]["state"] not in (*ENDED_STATES, *HANDED_STATES):
         state = queue.states[number]["state"]
         if queue.stop.exists():
             shown(msg("queue_stopped", path=queue.stop))
@@ -3845,7 +4018,9 @@ def work_issue(queue: Queue, number: int, place: Place) -> int | None:
             else:
                 ended_issue(queue, number, WAITS, place, reason_of(step, code, lines))
         elif code == cc.PASS:
-            if step == STEP_VERDICT:
+            if step == STEP_VERDICT and queue.merge_line:
+                queue.set(number, READY)
+            elif step == STEP_VERDICT:
                 ended_issue(queue, number, IS_MERGED, place)
             else:
                 queue.set(number, AT_PREFIX + STEP_VERDICT, line=place.line)
@@ -3898,6 +4073,10 @@ class Lines:
     def done(self) -> bool:
         return self.halt.is_set() or self.ended.is_set() or self.closed.is_set()
 
+    def busy(self, queue: Queue) -> bool:
+        """Whether the list has work: a build line at work, or, with the merge line, an issue `ready` or `at merge`."""
+        return self.working > 0 or (queue.merge_line and queue.handed())
+
 
 def next_issue(queue: Queue, lines: Lines) -> int | None:
     """The first issue in the order of the list that is not finished and that no line holds, now held by a line at
@@ -3919,7 +4098,7 @@ def work_line(queue: Queue, place: Place, lines: Lines) -> None:
         while not lines.done():
             number = next_issue(queue, lines)
             if number is None:
-                if queue.close(lambda: lines.working > 0):
+                if queue.close(lambda: lines.busy(queue)):
                     lines.closed.set()
                     return
                 lines.closed.wait(POLL_SECONDS)
@@ -3931,6 +4110,49 @@ def work_line(queue: Queue, place: Place, lines: Lines) -> None:
                 queue.release(place.line)
                 with queue.lock:
                     lines.working -= 1
+            if code is not None:
+                with queue.lock:
+                    lines.stop_with(code)
+                return
+    except BaseException as e:      # noqa: BLE001 - the program of the list raises it after each line ended
+        with queue.lock:
+            if lines.error is None:
+                lines.error = e
+            lines.stop_with(cc.FAIL)
+
+
+def merge_issue(queue: Queue, number: int, place: Place) -> int | None:
+    """The merge of one issue `at merge` on the merge line, the step `merge`: exit code 0 gives `merged`; each other end
+    of the step gives `waits for a person` with the reason of the end of the verdict. A stop, a Ctrl-C, a SIGTERM, a
+    halt, or a step that cannot run return the exit code of the list, and the issue stays `at merge`."""
+    if queue.stop.exists():
+        shown(msg("queue_stopped", path=queue.stop))
+        return cc.FAIL
+    if any(event is not None and event.is_set() for event in (place.ended, place.halt)):
+        return cc.FAIL
+    code, lines = run_step(queue, number, STEP_MERGE, place)
+    if code is None:
+        return cc.FAIL
+    if code == cc.CANNOT_RUN:
+        shown(msg("queue_cannot", step=STEP_MERGE, number=number))
+        return cc.CANNOT_RUN
+    if code == cc.PASS:
+        ended_issue(queue, number, IS_MERGED, place)
+    else:
+        ended_issue(queue, number, WAITS, place, reason_of(STEP_VERDICT, code, lines))
+    return None
+
+
+def merge_line(queue: Queue, place: Place, lines: Lines) -> None:
+    """The merge line: the issue `ready` that became ready first, merged, one at a time, then the next one. It waits
+    while no issue is ready, and ends with the list: its close, a stop, or a halt."""
+    try:
+        while not lines.done():
+            number = queue.next_ready()
+            if number is None:
+                lines.closed.wait(POLL_SECONDS)
+                continue
+            code = merge_issue(queue, number, place)
             if code is not None:
                 with queue.lock:
                     lines.stop_with(code)
@@ -3956,11 +4178,14 @@ def needs_line(queue: Queue, lines: Lines, threads: list[threading.Thread], numb
         return lines.working >= living and queue.open_issue(lines.held) is not None
 
 
-def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | None = None, grow=None) -> int:
+def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | None = None, grow=None,
+               merger: Place | None = None) -> int:
     """The lines of the list, each a thread of its own; this thread only waits, so a Ctrl-C and a SIGTERM reach it,
     and it ends the step of each line. A list that started with fewer lines than `number` gets the line of `grow(line)`
-    when an added issue finds no free line. Returns the exit code of the list."""
+    when an added issue finds no free line. With `merger`, the place of the merge line, one more thread merges the
+    ready issues, and the list ends after its last merge. Returns the exit code of the list."""
     threads: list[threading.Thread] = []
+    merging: list[threading.Thread] = []
 
     def start(place: Place) -> None:
         thread = threading.Thread(target=work_line, args=(queue, place, lines), daemon=True)
@@ -3969,6 +4194,9 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | No
 
     for place in places:
         start(place)
+    if merger is not None:
+        merging.append(threading.Thread(target=merge_line, args=(queue, merger, lines), daemon=True))
+        merging[0].start()
     interrupted = False
     while True:
         try:
@@ -3982,9 +4210,16 @@ def work_lines(queue: Queue, places: list[Place], lines: Lines, number: int | No
                         lines.stop_with(cc.CANNOT_RUN)
             living = [thread for thread in threads if thread.is_alive()]
             if not living:
-                # Each line ended: by the close, a stop, or a halt; a list with no line closes here.
-                if lines.done() or queue.close(lambda: lines.working > 0):
-                    break
+                # Each line ended: by the close, a stop, or a halt; a list with no line closes here. The merge line
+                # ends after its step.
+                if lines.done() or queue.close(lambda: lines.busy(queue)):
+                    if merging:
+                        lines.closed.set()
+                    merged = [thread for thread in merging if thread.is_alive()]
+                    if not merged:
+                        break
+                    merged[0].join(POLL_SECONDS)
+                    continue
                 time.sleep(POLL_SECONDS)
                 continue
             living[0].join(POLL_SECONDS)
@@ -4031,19 +4266,24 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
     if count is not None and not on:
         raise Refused(msg("lines_off", path=contract, field=FIELD_LINES_ON))
     number = lines_number(contract, count) if on else 1
+    # The flag of the merge line, read only with the flag of the lines, as `lines.count`.
+    merging = merge_line_on(contract) if on else False
     folder = contract.resolve().parent
     with folder_lock(folder) if on else contextlib.nullcontext():
         if on:
             fold_stale(folder)
         queue = Queue.open(folder, numbers, needs)
         queue.adds = on
+        queue.merge_line = merging
         queue.tool = stop_tool(isolation)
         queue.root = root
         queue.pid = os.getpid()
         if on:
             # The measure: the file that `queue.json` names for a continue, else a new one, and a part for this program.
-            queue.measure = Measure.open(folder, queue.measure_named, number)
+            queue.measure = Measure.open(folder, queue.measure_named, number, merging)
         queue.write()
+        # The continue of an issue `ready` or `at merge`: to the merge line again, or a new decision.
+        queue.route()
     previous = None
     if threading.current_thread() is threading.main_thread():
         # A SIGTERM of the program ends the step as a Ctrl-C does, so no agent works on after the program.
@@ -4057,9 +4297,9 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
         # With needs, the copies are for the issues that can start: a list with no such issue makes no copy and goes to
         # its end. A list with no needs makes its copies as before.
         queue.ask_due()
-        if on and queue.needs and queue.open_issue() is None and queue.close():
+        if on and queue.needs and queue.open_issue() is None and queue.close(lambda: merging and queue.handed()):
             code = list_code(queue)
-        elif on and number == 1:
+        elif on and number == 1 and not merging:
             # The flag of the lines with one line: one copy for the whole list, each step of each issue in it, and its
             # removal at the end of the list, also at a stop, a refused start, a step that cannot run, a Ctrl-C, or a
             # SIGTERM.
@@ -4087,7 +4327,17 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
                 return Place(contract, copy, skill, copy=str(copy), line=line, ended=lines.ended, halt=lines.halt)
 
             places = [grow(line) for line in range(1, min(number, len(open_issues)) + 1)]
-            code = work_lines(queue, places, lines, number, grow)
+            merger = None
+            if merging and any(queue.states[n]["state"] not in ENDED_STATES for n in queue.numbers):
+                # The merge line: one more line with a copy of its own, which goes with the copies of the build lines.
+                copy, seconds = make_copy(folder, root)
+                made.append(copy)
+                with queue.lock:
+                    queue.merge_copy = {"line": MERGE_LINE, "path": str(copy), "seconds": seconds}
+                    queue.write()
+                merger = Place(contract, copy, None, copy=str(copy), line=MERGE_LINE, ended=lines.ended,
+                               halt=lines.halt)
+            code = work_lines(queue, places, lines, number, grow, merger)
         else:
             code = work_list(queue, Place(contract, root, skill))
     except KeyboardInterrupt:
@@ -4291,6 +4541,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="the verdict of the change request of run/<N>: the checks on its head commit, the evidence "
                              "record in evidence/ of the folder of the person, and the merge when the tier gives it to "
                              "agent")
+    parser.add_argument("--part", choices=(PART_DECISION, PART_MERGE),
+                        help="with --verdict, for the merge line of a list (lines.merge_line): decision, the verdict "
+                             "with no merge, exit code 0 when the change request is ready and handed to the merge line; "
+                             "merge, the merge part of the verdict for a change request whose newest evidence record "
+                             "handed its head commit to the merge line; without it, the verdict decides and merges "
+                             "in one step")
     parser.add_argument("--skill", type=Path, metavar="DIR",
                         help="with --review or --answer: the folder of the skill change-review; default: the one "
                              "beside the plugin")
@@ -4339,6 +4595,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--skill needs --review, --answer, or --queue")
     if args.by is not None and not args.answer:
         parser.error("--by needs --answer")
+    if args.part is not None and not args.verdict:
+        parser.error("--part needs --verdict")
     if args.word is not None:
         if args.by != cg.ANSWER_BY_PERSON:
             parser.error("--word needs --by person")
@@ -4361,7 +4619,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.queue is not None:
             return run_list(args.contract, args.root, args.queue, args.skill, args.lines, needs)
         if args.verdict:
-            return verdict(args.contract, args.root, args.issue)
+            return verdict(args.contract, args.root, args.issue, args.part)
         if args.answer:
             return answer(args.contract, args.root, args.issue, args.skill, args.by == cg.ANSWER_BY_PERSON, args.word)
         if args.review:

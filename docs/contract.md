@@ -67,6 +67,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `isolation.read` | set | More folders that a run with the kind `sandbox-runtime` can read, each an absolute path or a path that starts with `~/`, such as the tools of the repo in the home folder of the person. A command of the local run refuses another path, and the field with the kind `container`. Needs the version 0.4.0 of the core |
 | `lines.on` | flag | The flag of the lines of a local run, in the contract of a person: with `true`, each command of `charter-local` works in a copy of the repo that the program makes under `copies/` of the folder of the person, from the clone of `--root`, and removes at its end; the clone gets no change. Without a value: `false`, and each command works in the clone as before; a contract with no table `[lines]` reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. See "The list of a local run". Needs the version 0.5.10 of the core |
 | `lines.count` | count | The number of lines of a list of a local run, in the contract of a person: a whole number of 1 or more. Only `charter-local --queue` with the flag `lines.on` reads it: the list works on that number of lines at the same time, each line in a copy of its own, from one common list; `--lines N` of the command wins over it for one start. Without a value: 3. A value of 0, a negative number, a number that is not whole, a text, or a flag fails the checks, and the message names the field; a contract with no value reads as before, and `charter-person` writes none. With the flag off, no command reads it. See "The list of a local run". Needs the version 0.5.11 of the core |
+| `lines.merge_line` | flag | The flag of the merge line of a list of a local run, in the contract of a person. Only `charter-local --queue` with the flag `lines.on` reads it. With `true`, each line of the list is a build line that takes an issue to `ready`, the decision of the verdict with no merge, and takes the next issue, and one merge line of the program of the list, in a copy of its own, merges the ready change requests one at a time, in the order in which they became ready; the merge line is not in the number of lines. Without a value: `false`, and each line merges as before; a contract with no value reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. With the flag `lines.on` off, no command reads it. See "The list of a local run". Needs the version 0.5.16 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
@@ -2358,6 +2359,21 @@ The exit code: 0 the verdict merged; 1 not ready (also a verdict that waits: no 
 the person), refused, `update failed`, `merge refused`, or a failed step; 2 cannot run (no `gh`, no tool of the isolation), with
 the tool named; 3 the verdict is ready and a person merges.
 
+The two parts of the verdict, for the merge line of a list (version 0.5.16; see "The merge line" of "The list of a
+local run"): `--part decision` or `--part merge` goes with `--verdict` only, and the parser refuses it without
+`--verdict`. Without `--part`, the verdict decides and merges in one step, as above.
+
+- `charter-local --verdict --part decision` does each step above but the merge: when the record says that the verdict
+  merges, it does not merge, the evidence record holds `merge_outcome` `handed to the merge line`, one line `verdict:
+  ready: the merge line merges <address> at <head commit>; evidence record: <path>` follows, and the exit code is 0.
+  Each other result has the lines and the exit code above.
+- `charter-local --verdict --part merge` does the start and reads the change request and its head commit as above,
+  then reads the newest evidence record of the issue in `evidence/`: when it did not hand that head commit to the merge
+  line, one line `reason: the head commit <head> of the change request is not the commit of an evidence record that
+  handed it to the merge line: <commit or none>` and the exit code 1. Else the merge of step 5, with no token of Claude
+  and no agent, and a new evidence record with the outcome of the merge; the lines and the exit codes of the end above:
+  0 merged, 1 `update failed` or `merge refused`, with its line `merge: a person merges: <the reason>; ...`.
+
 The tier of the contract of a person: the template writes one tier for each path, `[tiers.all]` with
 `paths = ["**"]`, `review = "deep"`, `approver = "leader"`, and `approvals = 1`, and `[review] code_blocks = false`.
 So the verdict of a local run merges nothing until the person sets the approver `agent` and the flag `code_blocks` to
@@ -2397,7 +2413,8 @@ the answers that stop for a person), or else its exit code, as `<step>: <line>`.
 The state of the list: `queue.json` in the folder of the person, written after each change to a temporary file of
 the same folder, flushed to the disk, and renamed, so a stop or a restart of the computer leaves either the old state
 or the new one. It holds `numbers`, the numbers in their order; `issues`, each with its `number`, its `state` (`not
-started`, `at run`, `at answer`, `at verdict`, `merged`, or `waits for a person`), and its `reason`; `pid`, the
+started`, `at run`, `at answer`, `at verdict`, `merged`, or `waits for a person`, and with the merge line `ready` and
+`at merge`, see "The merge line" below), and its `reason`; `pid`, the
 process id of the program that holds the list, null after its end; and `label`, the label of its containers.
 With the flag of the lines on, it also holds `measure`, the path of the file of the measure of the list (see "The
 measure" below). `--queue` refuses a contract whose isolation `charter-container` refuses, and needs `gh` and the tool
@@ -2674,12 +2691,67 @@ and no path of entries in the environment of a step.
    <n>; not started <n>; at a step <n>; no issue on a line <s> s; checks <n> in <s> s; turns on the main branch <n>;
    agent starts <n>; cost <usd> USD`; and one line `measure: <the path of the file>`.
 
+The merge line (version 0.5.16). With the flag of the lines on and `[lines] merge_line = true` in the contract of the
+person, field `lines.merge_line`, the lines of the list are build lines, and one merge line of the program of the list
+merges. Without a value the flag is false, and with the flag off or absent nothing of this part changes the list: each
+line takes its issue through the verdict to its merge, as above, with the same calls of `git`, of `gh`, and of the
+isolation. With the flag of the lines off, no command reads `lines.merge_line`, as no command reads `lines.count`.
+
+1. The build lines: their number is the number of lines above, `--lines N`, else `lines.count`, else 3; the merge line
+   is one more line and is not in that number. With the flag, the list takes the path of two lines or more also with
+   one build line: the output of each step in its file of `outputs/` and one line of the screen for each event. A
+   build line takes an issue through the run and the answers, as above, then through the decision of the verdict with
+   no merge, `charter-local --issue N --verdict --part decision` (see "The verdict of a local run"): the check
+   commands on the head commit, the facts, the gates, the decision `gate_verdict`, and the evidence record in
+   `evidence/` of the folder of the person. Its exit code 0, a change request that the verdict would merge, gives the
+   new state `ready`; each other end waits for a person with its reason, as above. Then the line takes the next issue.
+   No build line calls the merge of the code host.
+2. The handover: an issue `ready` names in its field `ready_at` of `queue.json` the moment it became ready. No build
+   line takes an issue `ready` or `at merge`.
+3. The merge line: a thread of the program of the list with a copy of its own, made with the copies of the build lines
+   and named in the field `merge_copy` of `queue.json` (`line` `merge`, `path`, and `seconds`). It takes the issues
+   `ready` in the order in which they became ready, one at a time; the issue is `at merge`, with the line `merge`, while
+   the merge line runs its step `merge`, `charter-local --issue N --verdict --part merge`, in its copy: the newest main
+   branch merged into the head commit when the main branch moved, each check command on that commit in the isolation
+   of the contract, the push with no force, the wait until the code host can merge (row B15 of `docs/decisions.md`),
+   and `gh pr merge --merge --match-head-commit`. Exit code 0 gives `merged`. Only the merge line merges, one change
+   request at a time.
+4. The merge line starts no agent: the environment of its step holds no token of Claude (`ANTHROPIC_API_KEY` and
+   `CLAUDE_CODE_OAUTH_TOKEN` are taken out), so no process that the step starts gets one.
+5. A merge that the merge line cannot do, a conflict with the main branch, a failed check command, or a refusal of
+   the code host, ends the issue as `waits for a person` with the reason of the same end of the verdict, `verdict:
+   merge: a person merges: <the reason>; ...`; then the merge line takes the next ready issue. An exit code 2 of its
+   step stops the list as a step that cannot run.
+6. A need of an issue of the list is closed when that issue is `merged`; an issue `ready` or `at merge` closes no
+   need.
+7. The output of each merge goes into a file of its own, `outputs/<stamp>-issue-<N>-merge.log` of the folder of the
+   person, and the screen shows one line at its start, `#N: merge line: the merge starts: <path>`, and one at its end,
+   `#N: merge line: the merge ends with the exit code <code>: <path>`, then `#N: merged` or `#N: waits for a person:
+   <reason>`.
+8. The stop, a Ctrl-C, and a SIGTERM end the step of the merge line with the steps of the build lines, as above; the
+   issue stays `at merge`, and the summary names `#N: ready` and `#N: at merge`. The continue, the same command, gives
+   an issue `ready` or `at merge` to the merge line again with no new decision when `gh pr view run/<N> --json
+   headRefOid` gives the commit of its newest evidence record that handed it to the merge line; else the issue is `at
+   verdict`, and a build line makes the decision again. With the flag of the merge line off, such an issue is `at
+   verdict`, and the verdict of today merges it.
+9. The list ends when no issue is open, no build line is at work, and the merge line has no ready issue and no work:
+   the last issue to become ready is merged, or waits for a person, before the summary.
+10. The copy of the merge line goes with the other copies at the end of the list, at a stop, a Ctrl-C, and a SIGTERM,
+    with the save of the work that is not on the code host into `kept/`, as the copy of a build line.
+11. The measure: with the flag, `ready` is the end of the decision step of the build line that gave the state
+    `ready`, and `merged` is the end of the merge command of the merge line that succeeded, its merge entry, else the
+    end of its step `merge` with the exit code 0. The step `merge` is one more step of the issue, with the line
+    `merge`; the merge line holds no line of `held`, so `idle_seconds` counts the build lines.
+
+A command outside a list, `charter-local --verdict` among them, works as above with both flags on: it decides and
+merges in one step.
+
 The label: the program gives each step the label of the list in the environment variable `CHARTER_LOCAL_QUEUE`, and
 each container that the step starts carries `--label charter-local-queue=<label>` after `<tool> run`. A container
 outside a list gets no label, and its command stays as it is.
 
 The summary, at the end of the list, at a stop, and at a refused start: one line for each issue, in the order of the
-list, `#N: merged`, `#N: waits for a person: <reason>`, `#N: at <step>`, `#N: not started`, or `#N: waits for #D` for an issue
+list, `#N: merged`, `#N: waits for a person: <reason>`, `#N: at <step>`, `#N: ready`, `#N: not started`, or `#N: waits for #D` for an issue
 whose need is not closed, then `queue: <the path of queue.json>`; with the flag of the lines on, then the lines
 `measure: ` of "The measure" above. The exit code: 0 each issue merged; 3 the list ended and at least one issue waits
 for a person; 1 a stop, a refused start, or a refused list; 2 cannot run (no `gh`, no tool of the isolation). The program writes
