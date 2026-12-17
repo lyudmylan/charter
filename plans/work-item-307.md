@@ -119,7 +119,9 @@ fake `docker`, and a fake check that writes one line into a file for each run, s
 1. `Use.test_the_answer_and_the_verdict_use_the_result_of_the_head_commit`.
 2. `Use.test_a_new_commit_runs_the_commands_and_the_verdict_uses_its_result`.
 3. `Use.test_a_failed_result_is_never_used_again`.
-4. `Key.test_another_list_or_isolation_or_a_bad_file_runs_the_commands`.
+4. `Key.test_another_list_or_isolation_or_a_bad_file_runs_the_commands`; also an untracked file in the work tree
+   when the check commands of the run step start (`checks`, after the start, which refuses a work tree with changes):
+   the commands run, and no file `check-results/<commit>.json` is written.
 5. `Place.test_the_result_is_kept_in_the_folder_of_the_person`.
 6. `New.test_the_merge_of_the_main_branch_runs_the_commands`.
 7. `Records.test_the_records_say_if_each_command_ran_or_was_kept`.

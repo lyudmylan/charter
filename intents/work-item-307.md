@@ -27,7 +27,8 @@ time on the same commit.
   hold the form, is no kept result: the commands run, and the program does not stop for it.
 - The program keeps a result only when the files of the work tree are the files of the commit when the commands run.
   The plan shows this for each place (the commit made, then `tidy`, then the commands; or the detached head commit);
-  at a place where the plan cannot show it, the result is not kept.
+  at a place where the plan cannot show it, the result is not kept. The test of a clean work tree is
+  `git status --porcelain`: a file that git ignores is not seen by it.
 - The use. The program uses a kept result again only when each of these holds: the commit is the same; the list of the
   check commands of the contract is the same, in the same order; the kind of the isolation is the same; and each
   command has the result `pass`. A result with one `fail` is never used again: the commands run, and their new result
@@ -100,7 +101,8 @@ that the stand-in check command writes, not by a time.
    test: `tests/test_kept_result_of_the_check_commands_of_a_local_run.py::Use.test_a_failed_result_is_never_used_again`
 4. A kept result of the same commit with another list of check commands, with the commands in another order, or with
    another kind of the isolation: the commands run. A kept file that cannot be read or does not hold the form: the
-   commands run, and the step ends as today.
+   commands run, and the step ends as today. An untracked file in the work tree at the start of the run step: the
+   commands run, and no result of the commit is kept (no file `check-results/<commit>.json`).
    test: `tests/test_kept_result_of_the_check_commands_of_a_local_run.py::Key.test_another_list_or_isolation_or_a_bad_file_runs_the_commands`
 5. The kept result is under the folder of the person, with the commit, each command with `pass` or `fail`, its
    seconds, the step, and the time; no file of it is under the clone or under a copy.

@@ -2427,7 +2427,8 @@ three of the four runs of the check commands were on the same commit.
 2. The files of the commit. The program keeps a result only when the files of the work tree are the files of the
    commit when the commands start: it reads the commit of `HEAD` before the first command, and only when `git status
    --porcelain` gives no line; else it keeps nothing. Each place makes its commit, then puts the work tree back at it
-   (`tidy`), or detaches the clone at the head commit, before the commands.
+   (`tidy`), or detaches the clone at the head commit, before the commands. A file that git ignores is not seen by
+   `git status --porcelain`, so such a file (a build output or a cache) does not stop the keep.
 3. The use. Only an answer that changed no path and the verdict (with no part, or `--part decision`) use a kept
    result, of the head commit, and only when each of these holds: the commit is the same; the list of the check
    commands of the contract is the same, in the same order; the kind of the isolation is the same; and each command

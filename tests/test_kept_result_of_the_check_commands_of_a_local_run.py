@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -345,6 +346,22 @@ class Key(Failed):
         self.set_contract(f'quality = ["{UNIT}", "{LINT}"]', f'quality = ["{LINT}", "{UNIT}"]')
         result = self.verdict()
         self.assertEqual(self.runs()[base:], [[LINT, head], [UNIT, head]], result.stdout + result.stderr)
+        self.untracked_file_keeps_no_result()
+
+    def untracked_file_keeps_no_result(self):
+        """An untracked file in the work tree when the run step starts its check commands: the commands run, and no
+        result of the commit is kept. The start refuses a work tree with changes, so the file comes after it."""
+        self.git("checkout", "-q", "main")
+        commit = self.git("rev-parse", "HEAD").strip()
+        self.assertFalse(self.kept_path(commit).exists())
+        with unittest.mock.patch.dict(os.environ, self.env(), clear=True):
+            start = cl.check_start(self.contract, self.clone, 8, token=False)
+            (self.clone / "notes.txt").write_text("not of the commit\n")
+            base = len(self.runs())
+            cl.checks(start)
+        self.assertEqual(self.runs()[base:], [[command, commit] for command in start.checks])
+        self.assertFalse(self.kept_path(commit).exists())
+        (self.clone / "notes.txt").unlink()
 
 
 class Place(Temp):
