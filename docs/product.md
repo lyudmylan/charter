@@ -158,6 +158,10 @@ step of each issue with its start, its end, its line, and its exit code, the tim
 wait between ready and merged, the runs of the check commands, the turns on the main branch, the starts of an agent,
 and the cost. The program writes one file for each list in the folder of the person, out of the reach of the agent,
 and prints the measure after the summary, so two lists give their numbers in the same form.
+With the flag of the merge line on too, the lines build and one merge line merges, one change request at a time: a
+build line takes an issue to the decision of the verdict with no merge, hands a ready change request to the merge
+line, and takes the next issue; the merge line takes the ready change requests in the order in which they became
+ready, brings the newest main branch in, runs the checks again, and merges, with no agent and no token of Claude.
 
 ## Who does the work
 

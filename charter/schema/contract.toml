@@ -143,6 +143,10 @@ note = "The flag of the lines of a local run, in the contract of a person. With 
 kind = "count"
 note = "The number of lines of a list of a local run, in the contract of a person: a whole number of 1 or more. Only a list with the flag lines.on reads it: the list works on that number of lines at the same time, each in a copy of its own, from one common list; charter-local --queue --lines N wins over it for one start. Without a value: 3."
 
+[fields."lines.merge_line"]
+kind = "flag"
+note = "The flag of the merge line of a list of a local run, in the contract of a person. Only a list with the flag lines.on reads it. With true, each line of the list is a build line that ends an issue at ready, the decision of the verdict with no merge, and takes the next issue; one merge line of the program of the list, in a copy of its own, merges the ready change requests one at a time, in the order in which they became ready. Without a value: false, and each line merges as before."
+
 [fields."request.title"]
 kind = "text"
 note = "The title of the change request of a local run, in the contract of a person. The places: {number}, the number of the issue; {title}, its title; {summary}, the summary of the agent. No other place in braces. Without a value: {title}."
