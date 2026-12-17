@@ -289,6 +289,23 @@ class Stale(tc.Temp):
         self.assertEqual(world.copies(), [])
 
 
+class Quoted(tc.Temp):
+    def test_the_command_of_a_branch_with_signs_of_the_shell_is_quoted(self):
+        """work-item-301, check 1: the printed command is one git command for any name of a branch."""
+        branch = "a;b$(c)"
+        path, commit = copy_with_work(self.world, f"20261217T000000000000Z-{dead_pid()}", branch)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            saved = cl.save_copy(self.world.folder, path)
+        file = self.world.folder.resolve() / cl.KEPT_DIR / f"{path.name}.bundle"
+        self.assertEqual(saved, [(None, branch, file)])
+        lines = [line for line in out.getvalue().splitlines() if line.startswith("kept: ")]
+        self.assertEqual(len(lines), 1, out.getvalue())
+        command = "git fetch " + lines[0].split(": git fetch ", 1)[1]
+        self.assertEqual(shlex.split(command), ["git", "fetch", str(file), f"{branch}:{branch}"])
+        self.assertEqual(heads(file), {f"refs/heads/{branch}": commit})
+
+
 class Failed(tc.Temp):
     def test_a_copy_whose_work_could_not_be_saved_stays(self):
         """work-item-301, check 6."""

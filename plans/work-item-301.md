@@ -18,9 +18,9 @@ that cannot run, a Ctrl-C, a SIGTERM) and in `remove_stale` (a copy whose progra
 - The file: `kept/<name of the copy>.bundle` of the folder of the person, `git bundle create <file> <ref> ...`, the
   whole history of each such branch, so plain git reads it with no network and with no prerequisite commit.
 - One line for each saved branch, before the line of the removal:
-  `kept: #<N>: <branch>: <file>: git fetch <file> <branch>:<branch>`; the issue is read from the name `run/<N>` or
-  `run/<N>-answer-<stamp>`; for a branch with no number: `kept: <branch>: <file>: git fetch ...`. The file is quoted
-  for the shell in the command when it needs it.
+  `kept: #<N>: <branch>: <file>: git fetch <file> <branch>:<branch>`, with the file and the refspec
+  `<branch>:<branch>` each quoted for the shell, since a branch name can hold signs of the shell; the issue is read
+  from the name `run/<N>` or `run/<N>-answer-<stamp>`; for a branch with no number: `kept: <branch>: <file>: git fetch ...`.
 - A failed save (the folder `kept/` cannot be made, a failed `git for-each-ref`, `git rev-list`, or `git bundle`): the
   copy stays, one line `copy: <path>: its work could not be saved, the copy stays: <cause>`, and no removal. The exit
   code of the command stays the one of its work. The copy belongs to a program that ended, so the next command with
@@ -51,11 +51,11 @@ container shows; the copy is opened again, `kept/` is not. No change of `charter
 ## The files to change
 
 - `charter/scripts/charter_local.py`: `KEPT_DIR`, the messages `kept_line`, `kept_line_bare`, `copy_unsaved`,
-  `queue_kept`; `save_copy`, `kept_lines`; `remove_tree`, `remove_copy`, `remove_stale`, `make_copy`; `Queue.set`,
+  `queue_kept`; `save_copy`; `remove_tree`, `remove_copy`, `remove_stale`, `make_copy`; `Queue.set`,
   `Queue.open`, `Queue.summary`; `run_list`; the docstring (the help) on the kept work and the copy with no shared file.
 - `docs/contract.md`: "The list of a local run", the paragraph of the flag of the lines: item 2 (`--no-hardlinks`) and
   item 7 (the kept work), with the version 0.5.14.
-- `docs/decisions.md`: one row B29 in the group B.
+- `docs/decisions.md`: one row B29 in the group B; the row B25 says that B29 replaces it in part.
 - `docs/product.md`: the work of a run that did not reach the code host stays for a person.
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`: version 0.5.14.
 - `tests/test_kept_work_of_a_local_run.py`: new, checks 1 to 11.
@@ -80,6 +80,8 @@ commit on `run/<N>` in its root:
 5. `Stale.test_a_stale_copy_is_saved_before_it_goes`.
 6. `Failed.test_a_copy_whose_work_could_not_be_saved_stays`: `kept` is a file; then removed, and the next command saves.
 7. `Isolation.test_the_agent_reaches_no_kept_file`: the settings of the sandbox runtime and the mounts of a container.
+7a. `Quoted.test_the_command_of_a_branch_with_signs_of_the_shell_is_quoted`: a branch `a;b$(c)`; `shlex.split`
+   of the printed command gives exactly `git`, `fetch`, the file, and `a;b$(c):a;b$(c)`.
 8. `Copy.test_a_copy_shares_no_file_with_the_clone`: link count 1 and no inode of the clone.
 9. `Removal.test_the_removal_changes_no_permission_outside_the_copy`.
 10. `Off.test_with_the_flag_off_nothing_is_kept_in_the_folder`.

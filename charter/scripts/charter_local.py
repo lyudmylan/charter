@@ -609,8 +609,8 @@ MSG.update({
     "copy_removed": "copy: {path}: removed",
     "copy_left": "copy: {path}: could not be removed: {detail}",
     "copy_stale": "copy: {path}: its program {pid} no longer lives: removed",
-    "kept_line": "kept: #{number}: {branch}: {file}: git fetch {quoted} {branch}:{branch}",
-    "kept_line_bare": "kept: {branch}: {file}: git fetch {quoted} {branch}:{branch}",
+    "kept_line": "kept: #{number}: {branch}: {file}: git fetch {quoted} {refspec}",
+    "kept_line_bare": "kept: {branch}: {file}: git fetch {quoted} {refspec}",
     "copy_unsaved": "copy: {path}: its work could not be saved, the copy stays: {detail}",
 })
 
@@ -736,7 +736,8 @@ def save_copy(folder: Path, path: Path) -> list[tuple[int | None, str, Path]] | 
         branch = ref[len(HEADS):]
         found = KEPT_ISSUE.match(branch)
         number = int(found.group(1)) if found else None
-        values = {"branch": branch, "file": file, "quoted": shlex.quote(str(file))}
+        values = {"branch": branch, "file": file, "quoted": shlex.quote(str(file)),
+                  "refspec": shlex.quote(f"{branch}:{branch}")}
         print(msg("kept_line", number=number, **values) if found else msg("kept_line_bare", **values), flush=True)
         saved.append((number, branch, file))
     return saved
