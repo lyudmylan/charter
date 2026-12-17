@@ -38,10 +38,12 @@ VERSION = (0, 5, 15)
 STEPS = ["run", "answer", "verdict"]
 ONE_LINE = ("--lines", "1")
 ISSUE_LINE = re.compile(r"^measure: #(\d+): start to ready (-|\d+\.\d s); ready to merged (-|\d+\.\d s); checks (\d+) "
-                        r"in (\d+\.\d) s; turns on the main branch (\d+); agent starts (\d+); cost (\d+\.\d{4}) USD$")
+                        r"in (\d+\.\d) s; (?:kept results \d+; )?turns on the main branch (\d+); agent starts (\d+); "
+                        r"cost (\d+\.\d{4}) USD$")
 LIST_LINE = re.compile(r"^measure: the list: work (\d+\.\d) s; lines (\d+); merged (\d+); waits for a person (\d+); "
                        r"not started (\d+); at a step (\d+); no issue on a line (\d+\.\d) s; checks (\d+) in "
-                       r"(\d+\.\d) s; turns on the main branch (\d+); agent starts (\d+); cost (\d+\.\d{4}) USD$")
+                       r"(\d+\.\d) s; (?:kept results \d+; )?turns on the main branch (\d+); agent starts (\d+); "
+                       r"cost (\d+\.\d{4}) USD$")
 
 # The fake step of `tests/test_lines_of_a_local_run.py`, which also writes, as a step of `charter-local` does, one entry
 # for each check run, agent start, turn on the main branch, and merge of its case into the file of the path of its

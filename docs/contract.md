@@ -2246,7 +2246,11 @@ The program, not the agent, does each step, and stops at the first step that fai
    `commit` of `[request]` gives the message of the first commit only. Then `git push` of the commit to `run/<N>` of
    `origin`, with no force and no hook. The local branch `run/<N>` moves to the new commit when that is a fast
    forward; else it stays, and the program says so. An answer with no changed path makes no commit and pushes
-   nothing: its record has `outcome: answered` and `commit: null`, and the head commit stays.
+   nothing: its record has `outcome: answered` and `commit: null`, and the head commit stays. Since the version
+   0.5.19, such an answer runs no check command when the kept result of the head commit holds (see "The kept result of
+   the check commands of a local run"): one line `answer: check: <command>: pass on <commit>, kept from the step
+   <step>; not run again` for each command, in place of its run; the gate and the rest of the answer run as before.
+   An answer with a new commit runs the check commands on it, and keeps their result.
 6. The review of the new head commit, as in step 2, and the next decision; after an answer with no changed path, the
    review of the same head commit once more, so the reviewer reads the dropped findings of the answer in
    `answers.md`. Before each such review, the test of the main branch of `--review` runs, with its turn on a
@@ -2274,7 +2278,9 @@ path), `outcome` (`answered`, `failed agent`,
 `failed check`, `failed gate`, or `failed step`), `reason`, `answers` (the lines of the answers of the final text of
 the agent), for the small points `corrected` and `dropped` (the counts), `turns`, `duration_seconds`, `cost_usd`,
 `url`, and `started`; `started_by`, `person` or `factory`, and `word`, the text of `--word` for an answer that a
-person started with one, else `null` (version 0.5.4). Nothing of the record goes into the clone or the change request.
+person started with one, else `null` (version 0.5.4); `check_sources`, for each command that the answer checked, `ran`
+or `kept` (a kept result), or `null` for an answer that ended before its checks (version 0.5.19; a record with no such
+field reads as before). Nothing of the record goes into the clone or the change request.
 
 The exit code: 0 the loops closed (no open finding at the threshold or above, and no answer on the small points left
 to run, and, since the version 0.5.4, the limit of rounds with only small points open, whose line names the next
@@ -2309,7 +2315,10 @@ The program, not an agent, does each step, and stops at the first step that fail
 2. The quality checks on the head commit: the clone detached at the head commit, each command of `checks.quality` in
    a fresh step of the isolation with no token of Claude. Each command gives one result,
    `pass` or `fail`, in the fact `checks`, named by its command. A failed command does not stop the verdict: the
-   verdict is then not ready.
+   verdict is then not ready. Since the version 0.5.19, when the kept result of the head commit holds (see "The kept
+   result of the check commands of a local run"), no command runs: the fact `checks` holds `pass` for each command,
+   and the line of each check is `verdict: check: <command>: pass on <commit>, kept from the step <step>; not run
+   again`. The check commands on a new commit, the merge commit of step 5, run as before.
 3. The facts, from the local state, in the form of the facts of the code host: the change request, from no fork, its
    branch `run/<N>`, the open issue `N` linked, the head commit, the changed paths against the merge base and their
    details (the status, the count of the deleted lines; no rename is read), the results of step 2, no unresolved
@@ -2346,8 +2355,9 @@ The program, not an agent, does each step, and stops at the first step that fail
    `evidence/<stamp>-issue-<N>.json`, also when the verdict is not ready, in the form of the evidence record (see
    "The evidence record"), with the head commit that the verdict read in `head_commit`, and the fields of the local run: `change_request_url`, the address of the
    change request; `merge_outcome`, one of `merged`, `a person merges`, `update failed`, and `merge refused`;
-   `update_commit`, the merge commit when the main branch moved, also when it was not pushed, else null; and `update_checks`, the results of the
-   checks on it, else null. Nothing of it goes into the clone or the change request, and `records/` does not hold it.
+   `update_commit`, the merge commit when the main branch moved, also when it was not pushed, else null; `update_checks`, the results of the
+   checks on it, else null; and `check_sources`, for each command of step 2, `ran` or `kept` (version 0.5.19; a record
+   with no such field reads as before). Nothing of it goes into the clone or the change request, and `records/` does not hold it.
 
 The first line names the verdict: `ready`, `not ready`, or `waits for: <names>`. When a person merges, one line
 `merge: a person merges: <the reason>; change request: <address>; evidence record: <path>`; after a merge, one line
@@ -2396,6 +2406,46 @@ The tier of the contract of a person: the template writes one tier for each path
 `paths = ["**"]`, `review = "deep"`, `approver = "leader"`, and `approvals = 1`, and `[review] code_blocks = false`.
 So the verdict of a local run merges nothing until the person sets the approver `agent` and the flag `code_blocks` to
 true.
+
+### The kept result of the check commands of a local run
+
+A local run does not run the check commands a second time on a commit that passed them (version 0.5.19). The files of
+a commit do not change, so a second run on the same commit proves nothing new; in a measured cycle of a real repo,
+three of the four runs of the check commands were on the same commit.
+
+1. The keep. Each time `charter-local` runs the commands of `checks.quality` on a commit, in the run step and its turn
+   of the private material (the step `run`), an answer (`answer`), the turn on the main branch (`main branch`), the
+   verdict (`verdict`), the merge on a moved main branch (`merge`), and the test of a group of the merge line
+   (`group`), it keeps the result in one JSON file of the folder of the person, `check-results/<commit>.json`, written
+   atomic over an older result of the same commit: `commit`; `commands`, the list of the check commands of the
+   contract in its order; `isolation`, the kind of the isolation; and `results`, for each command that ran, `command`,
+   `result` (`pass` or `fail`), `seconds`, `step`, and `time` (UTC). The folder of the person is closed to the agent,
+   so an agent cannot write a result; no file of it is in the clone or in a copy, so with the flag of the lines a
+   result of one copy holds in another copy of the same folder. A person removes the files of `check-results/`; the
+   program never does. The test of the main branch before a review runs on a merge commit of a temporary repo that no
+   later step reads, and keeps no result.
+2. The files of the commit. The program keeps a result only when the files of the work tree are the files of the
+   commit when the commands start: it reads the commit of `HEAD` before the first command, and only when `git status
+   --porcelain` gives no line; else it keeps nothing. Each place makes its commit, then puts the work tree back at it
+   (`tidy`), or detaches the clone at the head commit, before the commands. A file that git ignores is not seen by
+   `git status --porcelain`, so such a file (a build output or a cache) does not stop the keep.
+3. The use. Only an answer that changed no path and the verdict (with no part, or `--part decision`) use a kept
+   result, of the head commit, and only when each of these holds: the commit is the same; the list of the check
+   commands of the contract is the same, in the same order; the kind of the isolation is the same; and each command
+   has the result `pass`. A result with one `fail` is never used again: the commands run, and their new result is
+   written over it. A file that cannot be read or does not hold the form is no kept result: the commands run, and the
+   step does not stop for it. The check commands on a new commit, as the merge of the main branch into the head commit
+   in the merge part or in a group, run as before. No field of the contract turns the kept result off.
+4. The line. Each place that uses a kept result prints, in place of the line of the run of each command, one line
+   `<answer or verdict>: check: <command>: pass on <commit>, kept from the step <step>; not run again`. The record of
+   the answer and the evidence record of the verdict hold `check_sources`, each command with `ran` or `kept`.
+5. The measure of a list: each command that a step took from a kept result is one entry of the kind `kept check`
+   (`command`, `commit`, `step`, `at`); the runs that ran stay the entries `check`. Each step, each issue, and the list
+   hold `kept_checks`, and the lines `measure: #N: ...` and `measure: the list: ...` say `kept results <n>` after
+   `checks <n> in <s> s`.
+
+The run on the code host keeps no such result: there the workflow `tests` runs the check commands one time for each
+pushed commit, and the verdict reads that result.
 
 ### The list of a local run
 
@@ -2668,7 +2718,8 @@ and no path of entries in the environment of a step.
    `measures/<stamp>-<pid>/<stamp>-issue-<N>-<step>.jsonl`, in the environment variable `CHARTER_LOCAL_MEASURE`, and
    `charter-local`, not the agent, writes into it one JSON line for each run of a check command (`kind` `check`, its
    `command`, `start`, `end`, and exit `code`), the check commands of the run, of an answer, of the test of the main
-   branch, and of the verdict; for each start of an agent (`kind` `agent`, its `role` and `start`), each try of the
+   branch, and of the verdict; for each command that a step took from a kept result (`kind` `kept check`, its
+   `command`, `commit`, `step`, and `at`; version 0.5.19, see "The kept result of the check commands of a local run"); for each start of an agent (`kind` `agent`, its `role` and `start`), each try of the
    developer, of a correction of private material, of the reviewer, of an answer, and of a turn on the main branch;
    for each turn on the main branch (`kind` `main branch`, `start`); and for the merge of the verdict (`kind` `merge`,
    `end`, `commit`). The environment of the agent holds no such variable. A command alone, outside a list, gets no such
@@ -2704,10 +2755,12 @@ and no path of entries in the environment of a step.
    when the list takes them, as into `queue.json`.
 9. The print, at the end of a list, at a stop, and at a refused start, after the summary and its line `queue: <path>`:
    one line for each issue in the order of the list, `measure: #N: start to ready <s> s; ready to merged <s> s; checks
-   <n> in <s> s; turns on the main branch <n>; agent starts <n>; cost <usd> USD`, with `-` for a time that does not
-   exist; one line of the sums of the list, `measure: the list: work <s> s; lines <n>; merged <n>; waits for a person
-   <n>; not started <n>; at a step <n>; no issue on a line <s> s; checks <n> in <s> s; turns on the main branch <n>;
-   agent starts <n>; cost <usd> USD`; and one line `measure: <the path of the file>`.
+   <n> in <s> s; kept results <n>; turns on the main branch <n>; agent starts <n>; cost <usd> USD`, with `-` for a time
+   that does not exist; one line of the sums of the list, `measure: the list: work <s> s; lines <n>; merged <n>; waits
+   for a person <n>; not started <n>; at a step <n>; no issue on a line <s> s; checks <n> in <s> s; kept results <n>;
+   turns on the main branch <n>; agent starts <n>; cost <usd> USD`; and one line `measure: <the path of the file>`.
+   The words `kept results <n>` (version 0.5.19) count the kept results that the steps used, apart from the runs of
+   the check commands; the file holds them as `kept_checks` of each step, each issue, and the list.
 
 The merge line (version 0.5.16). With the flag of the lines on and `[lines] merge_line = true` in the contract of the
 person, field `lines.merge_line`, the lines of the list are build lines, and one merge line of the program of the list

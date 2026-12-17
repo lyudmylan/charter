@@ -267,6 +267,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not verdict_of_a_local_run(work):
         return False
+    if not kept_result_of_a_local_run(work):
+        return False
     if not one_rule_on_both_sides(work):
         return False
     if not list_of_a_local_run(work):
@@ -1410,6 +1412,56 @@ def verdict_of_a_local_run(work: Path) -> bool:
                 absent=("?", " M", "evidence", "HEAD (no branch)"))
 
 
+def kept_result_of_a_local_run(work: Path) -> bool:
+    """The scenario "the kept result of the check commands of a local run" (work-item-307): with the clone, the bare
+    origin, and the folder of the scenario "a local run", and its fake `gh` and fake `docker` on the path, a run of
+    issue 47, an answer that changes no path, and the verdict of that issue: the check commands run one time, in the run;
+    the answer and the verdict print the line of the kept result; the evidence record says that each command came from
+    a kept result; and the clone stays on `main` with no change."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    contract = folder / CONTRACT
+    log = work / "kept.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token", "FAKE_LOG": str(log)}
+    local = [str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--issue", "47"]
+    run = subprocess.run(local, cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the kept result of the check commands of a local run, the run", run, 0, "outcome: published",
+                f"local run: check: {PRODUCT_COMMAND}\n"):
+        return False
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/47"], capture_output=True, text=True).stdout.strip()
+    kept = folder / "check-results" / f"{head}.json"
+    if not step("the kept result of the check commands of a local run, the file of the folder of the person", file(kept),
+                0, f'"commit": "{head}"', '"result": "pass"', '"step": "run"'):
+        return False
+    line = f"check: {PRODUCT_COMMAND}: pass on {head}, kept from the step run; not run again"
+    # The fake agent of an answer with no FAKE_ANSWERS writes the text of the run again: the answer changes no path.
+    answer = subprocess.run([*local, "--answer"], cwd=work, capture_output=True, text=True, check=False,
+                            env={**env, "FAKE_HEAD": head, "FAKE_SEVERITY": "medium"})
+    if not step("the kept result of the check commands of a local run, the answer with no commit", answer, 3,
+                "answer: the answer changed no path", f"answer: {line}\n",
+                absent=(f"local run: check: {PRODUCT_COMMAND}", "refused")):
+        return False
+    verdict = subprocess.run([*local, "--verdict"], cwd=work, capture_output=True, text=True, check=False,
+                             env={**env, "FAKE_HEAD": head})
+    if not step("the kept result of the check commands of a local run, the verdict", verdict, 3, f"verdict: {line}\n",
+                f"evidence record: {folder / 'evidence'}", absent=(f"verdict: check: {PRODUCT_COMMAND}: pass\n",)):
+        return False
+    calls = [json.loads(each) for each in log.read_text().splitlines()]
+    runs = [c for c in calls if c[:1] == ["docker"] and "--check" in c]
+    shown = subprocess.CompletedProcess([], 0 if len(runs) == 1 else 1, json.dumps(runs), "")
+    if not step("the kept result of the check commands of a local run, one run of the check commands", shown, 0):
+        return False
+    records = sorted((folder / "evidence").glob("*-issue-47.json"))
+    sources = json.loads(records[0].read_text()).get("check_sources") if len(records) == 1 else None
+    shown = subprocess.CompletedProcess([], 0 if sources == {PRODUCT_COMMAND: "kept"} else 1, json.dumps(sources), "")
+    if not step("the kept result of the check commands of a local run, the evidence record", shown, 0):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("the kept result of the check commands of a local run, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "check-results", "HEAD (no branch)"))
+
+
 def one_rule_on_both_sides(work: Path) -> bool:
     """The scenario "one rule on both sides": with the clone, the bare origin, and the folder of the scenario "a local
     run", the fake `gh` and the fake `docker` of that scenario on the path, the rules that the local run and a run on
@@ -1936,7 +1988,10 @@ def measure_of_a_list_of_a_local_run(work: Path) -> bool:
             and all(each["code"] == 0 and each["start"] <= each["end"] and each["line"] in (1, 2)
                     and each["start"].endswith("+00:00") for each in issues[n]["steps"])
             and issues[n]["ready"] and issues[n]["merged"] and issues[n]["ready"] <= issues[n]["merged"]
-            and issues[n]["checks"] >= 2 and issues[n]["agent_starts"] >= 2
+            # Since work-item-307 the answer with no commit and the verdict take the kept result of the head commit:
+            # the runs and the kept results count apart.
+            and issues[n]["checks"] >= 1 and issues[n]["checks"] + issues[n]["kept_checks"] >= 2
+            and issues[n]["agent_starts"] >= 2
             for n in (22, 23))
         if not step("the measure of a list of a local run, the file holds each step with its times and its code",
                     subprocess.CompletedProcess([], 0 if whole and data.get("lines") == 2 else 1,
