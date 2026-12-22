@@ -54,6 +54,11 @@ out_of_scope = %{out_of_scope_heading}
 # of the code. Set "person" to start none.
 [run]
 answer_start = "factory"
+# The mode of a local run: "product", or "prototype" to check an idea fast. In the prototype mode each issue names one
+# command on a line "Command: <command>", the program runs it after the agent with the check commands, one reviewer
+# looks for cheating only, only a high finding gets an answer, one time, and each other point goes into
+# known-faults.md of this folder. Without a value: "product".
+# mode = "prototype"
 
 # The limit of rounds of the review loop: at the limit, a person decides.
 [limits]

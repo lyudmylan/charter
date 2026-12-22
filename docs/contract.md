@@ -68,6 +68,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `lines.on` | flag | The flag of the lines of a local run, in the contract of a person: with `true`, each command of `charter-local` works in a copy of the repo that the program makes under `copies/` of the folder of the person, from the clone of `--root`, and removes at its end; the clone gets no change. Without a value: `false`, and each command works in the clone as before; a contract with no table `[lines]` reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. See "The list of a local run". Needs the version 0.5.10 of the core |
 | `lines.count` | count | The number of lines of a list of a local run, in the contract of a person: a whole number of 1 or more. Only `charter-local --queue` with the flag `lines.on` reads it: the list works on that number of lines at the same time, each line in a copy of its own, from one common list; `--lines N` of the command wins over it for one start. Without a value: 3. A value of 0, a negative number, a number that is not whole, a text, or a flag fails the checks, and the message names the field; a contract with no value reads as before, and `charter-person` writes none. With the flag off, no command reads it. See "The list of a local run". Needs the version 0.5.11 of the core |
 | `lines.merge_line` | flag | The flag of the merge line of a list of a local run, in the contract of a person. Only `charter-local --queue` with the flag `lines.on` reads it. With `true`, each line of the list is a build line that takes an issue to `ready`, the decision of the verdict with no merge, and takes the next issue, and one merge line of the program of the list, in a copy of its own, merges the ready change requests one at a time, in the order in which they became ready; the merge line is not in the number of lines. Without a value: `false`, and each line merges as before; a contract with no value reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. With the flag `lines.on` off, no command reads it. See "The list of a local run". Needs the version 0.5.16 of the core |
+| `run.mode` | text | The mode of a local run, in the contract of a person: `product` or `prototype`. Without a value: `product`, and each command of `charter-local` works as before; `charter-person` writes no value, and its template names the field in a comment. A command of the local run refuses another value at its start, and its line names the field and its values. See "The prototype mode of a local run". Needs the version 0.5.20 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
@@ -2446,6 +2447,87 @@ three of the four runs of the check commands were on the same commit.
 
 The run on the code host keeps no such result: there the workflow `tests` runs the check commands one time for each
 pushed commit, and the verdict reads that result.
+
+### The prototype mode of a local run
+
+A prototype checks an idea: it needs a fast cycle and a result that is true, not the quality of product code, and a
+bug can stay (version 0.5.20). The person sets the field `run.mode`, `[run] mode = "prototype"`, in the
+contract of a person; without a
+value, or with `product`, each command works as above, with each output, record, and exit code of before. Another
+value is refused at the start of each command but `--stop`, with the line `refused: <contract>: field run.mode:
+expected product or prototype: <value>`. The mode acts in the run, the review, the answer, and the verdict; a list
+starts these steps as before, and each step reads the mode from the contract. The mode is for a local run only: the
+workflows on the code host do not read it.
+
+1. The command of the issue. The text of the issue names one command that shows that the idea works, on a line
+   `Command: <command>`: `Command:` at the start of the line, one space, and a command that is not empty. The first
+   such line outside a fence of code counts, and one pair of backquotes around the whole command goes. An issue with no
+   such line is refused before an agent starts: the outcome `not ready`, a reason that says that the issue names no
+   command, in that form, outside a fence of code, no branch, no agent, and no change of the clone.
+2. The run of the command. Each run of the check commands of a step that read the issue (the run and its turn of the
+   private material, an answer, the turn on the main branch and the test of the main branch, the verdict and its
+   merge) runs the command of the issue after the commands of `checks.quality`, as one of them: in a fresh step of the
+   isolation, with no token of Claude. Its line is `check: the command of the issue: <command>`; a failure ends the
+   step as a failed check command, with the reason `the command of the issue failed with the exit code <code>:
+   <command>`. The merge part of the merge line and the step of a group read no issue and run the check commands of
+   the contract. The record of the run, of an answer, and of a turn on the main branch holds `issue_command`: the
+   command, its exit code `code`, the end of its output `output` (its last 20 lines, at most 4000 characters), and the
+   commit on which it ran, or null for a step that did not run it. The kept result of the check commands holds the
+   command of the issue in its list `commands`, so its key and its use stay true: a kept result of the mode `product`
+   is no kept result of this mode.
+3. The brief. The brief of the developer and of an answer adds: write a general solution; do not write an expected
+   result directly into the code, and write no code that works only for the example of the issue or for a test; the
+   command of the issue, which the program runs after the end of the agent; name in the summary what you did not do;
+   and, for a task that is not possible, no code for it and one line `Not possible: <reason>`.
+4. The end "not possible". A run whose agent ends with that line commits its changes on the local branch `run/<N>` as
+   a run that publishes nothing, runs no check command, pushes nothing, and opens no change request; its record has
+   the outcome `not possible` and the reason `the task is not possible: <reason>`, the program prints `local run: #N
+   waits for a person: the task is not possible: <reason>`, and the exit code is 3. In a list the issue waits for a
+   person, `run: reason: the task is not possible: <reason>`, and the list goes on with the next issue. An answer of
+   the mode with that line pushes nothing and ends with 3 and the line `for the person: the task is not possible: ...`.
+5. The reviewer. The reviewer is not the author and starts fresh, in a step of its own, as before. Its instructions are
+   the skill `prototype-review` of the practices, read from `charter-practices/skills/prototype-review` beside the
+   plugin or from `--skill`. Its review folder holds the diff files, `issue.md`, `checks.md`, `change-request.md` (with
+   the summary of the agent), `SKILL.md`, and `command.md`: the command of the issue, its exit code, and the end of its
+   output on the head commit, read from the newest record of the issue that ran it on that commit, not from a run of
+   the reviewer. No earlier report, no record of the work of the agent, and no reasoning of the agent. It answers five
+   questions, each with `yes`, `no`, or `cannot tell`, in a section `## Questions`, one line `Q<n>: <answer>` each:
+   1. Does real code do what the issue asks, with no empty function and no placeholder that the change presents as
+      done?
+   2. Is no expected result written directly into the code, and is no code made only for a test or for the example of
+      the issue?
+   3. Is no test or check removed, skipped, or made weaker?
+   4. Does each result that the agent names come from a real run, with no invented number and no fake data presented
+      as real?
+   5. Does the summary of the agent name what it did not do?
+   An answer that is not `yes` is a finding at the severity high. The reviewer also reports each other fault that it
+   sees, with a severity, in one table, and its notes; it holds back none: the program filters. A report with no answer
+   to one of the five questions is not complete, as a report with no line `Commit:` is, and the second try of before
+   runs.
+6. The loop. The open high findings of a report are each question whose answer is not `yes` and each finding at
+   `high` or above. Only they go back to the agent, and only one time: `charter-local --answer` starts one answer with
+   them in its brief, then the reviewer reads the new head commit (or the same one after an answer with no commit) one
+   more time. With no open high finding, the loop closes with the line `decision: no answer: the prototype review has
+   no open high finding: the loop closed` and the exit code 0. A high finding that is open after that answer goes to a
+   person: the line `for the person: no answer: a high finding is open after the one answer of the prototype mode, and
+   a person decides: <the findings>`, and the exit code 3; no further answer starts but one by `--by person`. A
+   contract whose `run.answer_start` is not `factory` gives the decision to a person, as before.
+7. The list of known faults. After each review of the mode, each finding below `high` and each note goes into one
+   file of the folder of the person, `known-faults.md`, one line `- #N: <severity or note>: <text> (review of
+   <commit>)`; a later review adds its points and keeps the earlier ones, and a point that the list holds for the issue
+   is not written again. The list blocks nothing, and no step corrects it. The answer on the small points does not run.
+8. The values that are not used. In the mode, `review.threshold`, `limits.review_loop`, and the depth of the review of
+   a tier are not used: the loop is the one answer above, and the verdict reads a report of the mode as open with an
+   open high finding and as closed with none.
+9. The verdict. The verdict decides as before on the facts of the local state, with the command of the issue among the
+   checks of the head commit (from a run, or from the kept result) and each report of the mode as open or closed. The
+   guards stay: the gate of the boundary of the run and of an answer, the check commands of the contract, which the
+   agent cannot change, and a change that removes a test file or a line of a test goes to a person.
+10. The mark. Each record of a step (run, review, answer, turn on the main branch) and the evidence record of the
+    verdict hold `mode` `prototype`; a record with no field `mode` reads as the mode `product`, and the mode `product`
+    writes no such field. The text of the change request gets, after the text of the form of `[request]`, an empty
+    line and the line `Prototype mode: this change was made in the prototype mode of a local run, and its review
+    looked for cheating only.`
 
 ### The list of a local run
 

@@ -174,6 +174,12 @@ A local run does not run the check commands a second time on a commit that passe
 run of the check commands on a commit in the folder of the person, out of the reach of the agent, and an answer that
 changed nothing and the verdict use that kept result of the check commands of the head commit, with one line that says
 so; a failed result is never used again, and the measure counts the kept results apart from the runs.
+In the prototype mode of a local run, set in the contract of a person, a person checks an idea fast with a result that
+is true: each issue names one command that shows that the idea works, the program runs it after the agent with the
+check commands, and an agent that finds the task not possible says so, and the issue waits for a person. One reviewer
+looks for cheating only, with five questions; only a high finding goes back to the agent, one time, and each other
+finding and note goes into a list of known faults in the folder of the person, which blocks nothing. The records and
+the text of the change request say that the change was made in that mode.
 
 ## Who does the work
 
