@@ -225,6 +225,10 @@ class Measured(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assert_measured(records[0], 1)
         self.assertEqual(records[0]["tries"], 1)
+        # The turns: the first part and the result of the sample of the reviewer, one-report.json.
+        sample = json.loads((lrv.SAMPLES / "one-report.json").read_text())
+        reported = [m for m in (sample if isinstance(sample, list) else [sample]) if m.get("type") == "result"]
+        self.assertEqual(records[0]["turns"], FIRST_PART["num_turns"] + sum(m["num_turns"] for m in reported))
         # The answer: one answer of the developer, and the reviewer after it.
         answer = fixture(self, la.Container, "test_the_answer_runs_in_a_fresh_container_with_the_report_as_data")
         result = answer.answer(env=answer.env(FAKE_FIRST=json.dumps(FIRST_PART), FAKE_WAIT=str(WAIT),
@@ -234,6 +238,7 @@ class Measured(unittest.TestCase):
         answers = answer.records()
         self.assertTrue(answers)
         self.assert_measured(answers[0], 1)
+        self.assertEqual(answers[0]["turns"], FIRST_PART["num_turns"] + 4)
         # The turn of the main branch: a conflict with the main branch, one turn of the agent, its sum of turns.
         main = fixture(self, lmb.Record, "test_the_record_names_the_turn_and_its_cost")
         main.move_main({"app.py": "print('main')\n"})

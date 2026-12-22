@@ -85,7 +85,8 @@ object, a JSON list of messages, and lines of `stream-json`.
   - `Sum.test_the_numbers_are_the_sums_over_each_part_of_the_work` (check 1),
   - `Local.test_a_run_of_two_parts_holds_the_sum` (check 2),
   - `Measured.test_the_record_holds_the_measured_time_of_the_step` (check 3: the run, the review, the answer, and the
-    turn of the main branch, with the fixture of `tests/test_local_main_branch.py`),
+    turn of the main branch, with the fixture of `tests/test_local_main_branch.py`; the review, the answer, and
+    the turn of the main branch also hold the sum of the turns of their two parts),
   - `Texts.test_the_version_and_the_documents` (check 4).
 - `tests/product.py`: a new scenario "the real numbers of a run of an agent" (check 7).
 - Existing tests whose expected arguments of claude change to the new form: `tests/test_local_run.py`,
