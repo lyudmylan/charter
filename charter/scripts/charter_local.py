@@ -370,8 +370,10 @@ RECORDS_DIR = "records"
 AGENT_FILE = "agent.json"
 CHECK_ARG = ccont.CHECK_ARG
 # The arguments of claude in the isolation of the contract: the isolation is the boundary of a local run, so no
-# question stops it.
-CLAUDE_ARGS = ("--output-format", "json", "--dangerously-skip-permissions")
+# question stops it. The form `stream-json` (with `--verbose`, which it needs with `-p`) prints each message, so each
+# result of each part of the work of the agent reaches the reader (work-item-315); the form `json` prints the last only.
+OUTPUT_ARGS = ("--output-format", "stream-json", "--verbose")
+CLAUDE_ARGS = (*OUTPUT_ARGS, "--dangerously-skip-permissions")
 # The model of the agent of a local run: `--model` with the model of the developer of the contract of the person; with
 # no value, no option, and `claude` runs on the default model of the person, not on the default of Charter.
 MODEL_OPTION = "--model"
@@ -500,7 +502,7 @@ REVIEW_TOOLS = ("Read(//workspace/**),Read(//review/**),Glob(//workspace/**),Glo
                 "Grep(//review/**),Bash(git diff:*),Bash(git log:*)")
 REVIEW_DENIED = ("Read(//proc/**),Read(//workspace/.git/**),Bash(git diff*--ou*),Bash(git log*--ou*),"
                  "Bash(git diff*--no-i*)")
-REVIEW_ARGS = ("--output-format", "json")
+REVIEW_ARGS = OUTPUT_ARGS
 REVIEW_PERMISSION = ("--permission-mode", "dontAsk")
 
 # The brief of the reviewer. It holds no text of the issue: the issue is a file of the review folder, read as data.
@@ -1306,13 +1308,26 @@ def model_args(start: Start) -> list[str]:
     return [MODEL_OPTION, model] if model else []
 
 
-def agent(start: Start, text: str, out: Path, role: str = ROLE_DEVELOPER) -> tuple[dict | None, str | None]:
+def measured_step(measured: list[float] | None, began: float) -> None:
+    """Add the seconds since `began`, a time of the clock that does not go back, to the measured times of a record."""
+    if measured is not None:
+        measured.append(time.monotonic() - began)
+
+
+def agent(start: Start, text: str, out: Path, role: str = ROLE_DEVELOPER,
+          measured: list[float] | None = None) -> tuple[dict | None, str | None]:
     """The agent in the isolation of the contract, on the model of the contract; its output, the result of claude, goes
     into `out`. The agent of a run, the turn of a correction, and each answer start here; each start is an entry of
-    the measure of a list, with its role. Returns the result and the reason of a failure, or None."""
+    the measure of a list, with its role. The time of the step, from before the isolation starts to after its process
+    ends, goes into `measured`. Returns the result and the reason of a failure, or None."""
     measure_entry(ENTRY_AGENT, role=role, start=utc_now())
-    with out.open("w") as handle:
-        code = step_run(start, ["-p", text, *model_args(start), *CLAUDE_ARGS], start.tokens, stdout=handle).returncode
+    began = time.monotonic()
+    try:
+        with out.open("w") as handle:
+            code = step_run(start, ["-p", text, *model_args(start), *CLAUDE_ARGS], start.tokens,
+                            stdout=handle).returncode
+    finally:
+        measured_step(measured, began)
     result = cr.agent_result(out)
     if code != 0:
         return result, msg("agent_failed", code=code)
@@ -1851,6 +1866,17 @@ def current_ref(root: Path) -> str:
 # ---------------------------------------------------------------------------
 
 
+# The field of a record of a local step beside `duration_seconds`: the time of the step that the program measured
+# itself, the sum over each start of an agent of the step (work-item-315). `duration_seconds` is the sum that the agent
+# reports. A record of before has no such field.
+RECORD_MEASURED = "measured_seconds"
+
+
+def measured_seconds(measured: list[float]) -> float | None:
+    """The sum of the measured times, with the rounding of `duration_seconds`; None when no agent started."""
+    return round(sum(measured), 3) if measured else None
+
+
 class Record:
     def __init__(self, start: Start):
         self.start = start
@@ -1863,6 +1889,8 @@ class Record:
         # The counts of the hits of private material before and after the correction, when the contract holds a
         # text pattern; never a value.
         self.private: dict | None = None
+        # The measured time of each start of an agent of the step, in seconds (work-item-315).
+        self.measured: list[float] = []
 
     def number(self, key: str) -> float | None:
         """A number of the results of the agent: the sum over its turns, or None when no turn reports it."""
@@ -1880,6 +1908,7 @@ class Record:
             "reason": reason,
             "turns": int(turns) if turns is not None else None,
             "duration_seconds": round(duration / 1000, 3) if duration is not None else None,
+            RECORD_MEASURED: measured_seconds(self.measured),
             "cost_usd": self.number(cr.AGENT_COST),
             "commit": self.commit,
             "url": self.url,
@@ -1945,7 +1974,8 @@ def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict
     for hit in hits:
         say(msg("private_found", hit=hit))
     say(msg("private_turn", count=len(hits)))
-    result, failure = agent(start, private_brief(start, issue, hits), work / SECOND_AGENT_FILE, ROLE_PRIVATE)
+    result, failure = agent(start, private_brief(start, issue, hits), work / SECOND_AGENT_FILE, ROLE_PRIVATE,
+                            record.measured)
     record.second = result
     message = filled[FIELD_COMMIT]
     filled = {**texts(start, issue, summary_of(result)), FIELD_COMMIT: message}
@@ -1984,7 +2014,7 @@ def steps(start: Start, record: Record, work: Path) -> str:
     committed = False
     try:
         say(f"the agent works on the branch {start.branch}")
-        result, failure = agent(start, text, work / AGENT_FILE)
+        result, failure = agent(start, text, work / AGENT_FILE, measured=record.measured)
         record.result = result
         filled = texts(start, issue, summary_of(result))
         record.commit = commit_changes(start, filled[FIELD_COMMIT])
@@ -2202,12 +2232,16 @@ def reviewer_command(start: Start, folder: Path, text: str, model: str, turns: i
     return review_container(start, folder, reviewer_args(start, folder, text, model, turns))
 
 
-def reviewer(start: Start, folder: Path, args: list[str], out: Path) -> None:
+def reviewer(start: Start, folder: Path, args: list[str], out: Path, measured: list[float] | None = None) -> None:
     """One reviewer in a fresh step of the isolation; its output, the result of claude, goes into `out`. Each start
-    is an entry of the measure of a list."""
+    is an entry of the measure of a list; the time of the step goes into `measured`."""
     measure_entry(ENTRY_AGENT, role=ROLE_REVIEWER, start=utc_now())
-    with out.open("w") as handle:
-        code = step_run(start, args, start.tokens, review=folder, stdout=handle).returncode
+    began = time.monotonic()
+    try:
+        with out.open("w") as handle:
+            code = step_run(start, args, start.tokens, review=folder, stdout=handle).returncode
+    finally:
+        measured_step(measured, began)
     if code != 0:
         review_say(msg("reviewer_code", code=code))
 
@@ -2243,7 +2277,8 @@ def first_read(start: Start, folder: Path, work: Path, args: list[str], changed:
     of the isolation; a second report that is not complete ends the review with both reasons. One second try at
     most; a result with no report starts none."""
     questions = prototype(start)
-    reviewer(start, folder, args, work / FIRST_RESULT)
+    measured = record.measured if record is not None else None
+    reviewer(start, folder, args, work / FIRST_RESULT, measured)
     try:
         return complete(work / FIRST_RESULT, work / "first.md", changed, head, questions)
     except Incomplete as first:
@@ -2252,7 +2287,7 @@ def first_read(start: Start, folder: Path, work: Path, args: list[str], changed:
             (work / FIRST_RESULT).replace(work / FIRST_TRY_RESULT)
         if record is not None:
             record.first_reason = first.reason
-        reviewer(start, folder, args, work / FIRST_RESULT)
+        reviewer(start, folder, args, work / FIRST_RESULT, measured)
         try:
             return complete(work / FIRST_RESULT, work / "first.md", changed, head, questions)
         except Ended as second:
@@ -2278,7 +2313,7 @@ def reviewed(start: Start, folder: Path, work: Path, base: str, head: str, found
     shutil.copyfile(work / "first.md", folder / FIRST_REPORT)
     (folder / NOT_READ_FILE).write_text("".join(f"{line}\n" for line in lines))
     reviewer(start, folder, reviewer_args(start, folder, second_brief(start, head, folder), model, turns),
-             work / SECOND_RESULT)
+             work / SECOND_RESULT, record.measured if record is not None else None)
     written, message = rv.round_report(work / FIRST_RESULT, work / SECOND_RESULT, work / "round.json")
     review_say(message)
     if not written:
@@ -2326,6 +2361,7 @@ class ReviewRecord(Record):
             "reason": self.first_reason,
             "turns": int(turns) if turns is not None else None,
             "duration_seconds": round(duration / 1000, 3) if duration is not None else None,
+            RECORD_MEASURED: measured_seconds(self.measured[:1]),
             "cost_usd": cr.number_of(self.first_try, cr.AGENT_COST),
         }}
 
@@ -2341,6 +2377,7 @@ class ReviewRecord(Record):
             "reason": reason,
             "turns": int(turns) if turns is not None else None,
             "duration_seconds": round(duration / 1000, 3) if duration is not None else None,
+            RECORD_MEASURED: measured_seconds(self.measured),
             "cost_usd": self.number(cr.AGENT_COST),
             **self.tries(),
             "report": str(self.report) if self.report else None,
@@ -2721,7 +2758,7 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
     start.issue_result = None
     try:
         answer_say(f"the {kind} of round {record.round} starts on {head}{BY_PERSON_MARK if by_person else ''}")
-        result, failure = agent(start, text, work / AGENT_FILE, ROLE_ANSWER)
+        result, failure = agent(start, text, work / AGENT_FILE, ROLE_ANSWER, record.measured)
         record.result = result
         record.lines = answer_lines(result)
         commit = commit_changes(start, answer_message(issue, record.round, small))
@@ -3072,6 +3109,7 @@ class MainRecord(Record):
             "reason": reason,
             "turns": int(turns) if turns is not None else None,
             "duration_seconds": round(duration / 1000, 3) if duration is not None else None,
+            RECORD_MEASURED: measured_seconds(self.measured),
             "cost_usd": self.number(cr.AGENT_COST),
             RECORD_MODEL: getattr(self.start, "model", None),
             **isolation_fields(self.start),
@@ -3120,7 +3158,7 @@ def main_turn(start: Start, issue: dict, base_ref: str, tip: str, head: str,
         git(root, "add", "--all")
         before = git(root, "write-tree").stdout.strip()
         text = main_brief(start, issue, base_ref, tip, cause, files, command, tail)
-        result, failure = agent(start, text, work / MAIN_AGENT_FILE, ROLE_MAIN)
+        result, failure = agent(start, text, work / MAIN_AGENT_FILE, ROLE_MAIN, record.measured)
         record.result = result
         if failure:
             raise Ended(FAILED_AGENT, failure)

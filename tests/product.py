@@ -281,6 +281,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not numbers_of_a_local_run(work):
         return False
+    if not real_numbers_of_a_run(work):
+        return False
     if not private_before_publish(work):
         return False
     if not gate_of_private_material(repo, work):
@@ -1047,6 +1049,75 @@ elif "--check" not in args:
     if os.environ.get("FAKE_FAIL_AT") and branch == "run/" + os.environ["FAKE_FAIL_AT"]:
         sys.exit(1)
 '''
+
+# The scenario "the real numbers of a run of an agent" (work-item-315): the output of an agent whose work has two
+# parts, as the lines of `stream-json`: a message of type `system`, the result of the first part, and the result of the
+# second part, which is the result of the agent of the scenario "a local run".
+FIRST_PART = {"type": "result", "subtype": "success", "is_error": False, "result": "The first part.", "num_turns": 2,
+              "duration_ms": 100, "total_cost_usd": 0.05}
+SECOND_PART = {"type": "result", "subtype": "success", "is_error": False, "result": "The app greets.\n",
+               "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}
+TWO_PARTS = [{"type": "system", "subtype": "init"}, FIRST_PART, SECOND_PART]
+TWO_PARTS_WAIT = 0.5   # the seconds that the agent waits before its end
+# The fake docker of that scenario: the one of the local run, whose agent waits and prints the two parts.
+TWO_PARTS_DOCKER = LOCAL_DOCKER.replace(
+    '    print(json.dumps({"type": "result", "subtype": os.environ.get("FAKE_SUBTYPE", "success"), "is_error": False,\n'
+    '                      "result": "The app greets.\\n" + os.environ.get("FAKE_ANSWERS", ""),\n'
+    '                      "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}))\n',
+    "    import time\n"
+    f"    time.sleep({TWO_PARTS_WAIT})\n"
+    f"    for message in {TWO_PARTS!r}:\n"
+    "        print(json.dumps(message))\n", 1)
+
+
+def real_numbers_of_a_run(work: Path) -> bool:
+    """The scenario "the real numbers of a run of an agent" (work-item-315): on a clone with a bare origin and a folder
+    of a person of its own, with the fake `gh` and the fake `docker` of the scenario "a local run" on the path, whose
+    agent waits a known time and prints an output with two results, `charter-local --issue` writes a record whose turns,
+    duration, and cost are the sums of both results and that holds the measured time of the step, at least the wait;
+    and `charter-run record` on the same output prints the line `Run:` with the same sums."""
+    clone, folder, origin = work / "parts-app", work / "parts-person", work / "parts-origin.git"
+    fake = work / "fake-parts"
+    (clone / "src").mkdir(parents=True)
+    fake.mkdir()
+    (clone / APP).write_text(APP_TEXT)
+    for args in (["init", "-q", "-b", "main"], ["config", "user.name", "bob"],
+                 ["config", "user.email", "bob@example.invalid"], ["add", "."], ["commit", "-q", "-m", "one"],
+                 ["init", "-q", "--bare", str(origin)], ["remote", "add", "origin", str(origin)],
+                 ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
+    shown = subprocess.CompletedProcess([], 0 if TWO_PARTS_DOCKER != LOCAL_DOCKER else 1, "", "the fake did not change")
+    if not step("the real numbers of a run of an agent, the fake agent", shown, 0):
+        return False
+    if not step("the real numbers of a run of an agent, the folder", command(
+            "charter-person", "--folder", str(folder), "--target", str(clone), "--repo", "sample-app", "--person",
+            "bob", "--quality", PRODUCT_COMMAND, "--isolation", "container", cwd=work), 0, "written:"):
+        return False
+    record_of_a_build(folder)
+    for name, text in (("gh", LOCAL_GH), ("docker", TWO_PARTS_DOCKER)):
+        (fake / name).write_text(text)
+        (fake / name).chmod(0o755)
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(work / "parts.log")}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone),
+                          "--issue", "7"], cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the real numbers of a run of an agent, the run", run, 0, "outcome: published"):
+        return False
+    records = sorted((folder / "records").glob("*.json"))
+    data = json.loads(records[0].read_text()) if len(records) == 1 else {}
+    measured = data.get("measured_seconds")
+    good = (data.get("turns") == 5 and data.get("duration_seconds") == 9.1 and data.get("cost_usd") == 0.3
+            and isinstance(measured, (int, float)) and measured >= TWO_PARTS_WAIT)
+    shown = subprocess.CompletedProcess([], 0 if good else 1, json.dumps(data), "")
+    if not step("the real numbers of a run of an agent, the record", shown, 0, '"turns": 5', '"measured_seconds": '):
+        return False
+    # The same output through `charter-run record`, as the run on the code host calls it.
+    output = work / "parts-agent.json"
+    output.write_text("".join(json.dumps(message) + "\n" for message in TWO_PARTS))
+    return step("the real numbers of a run of an agent, the line Run:",
+                command("charter-run", "record", "--agent", str(output), "--commit", "a" * 40, cwd=work), 0,
+                f"Run: commit={'a' * 40} turns=5 duration_seconds=9 cost_usd=0.30")
 
 
 def local_run(work: Path) -> bool:

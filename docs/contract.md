@@ -815,6 +815,19 @@ the one of the last block. Each number is the sum of the blocks that hold it, an
 commit that is no identifier gives no run, and the collection goes on. A change request without the block
 has no fact `run`.
 
+The numbers of the line `Run:`, of the comment of the outcome, and of each record of a local run are the sums over
+each part of the work of the agent (version 0.5.21). The work of an agent can have more than one part, and the output of
+`claude -p` holds one result for each part: the reader of the result of an agent (`agent_result` of `charter-run`)
+takes each result of the output and gives the turns, the duration, and the cost as the sums over each result, and
+the models as the union of the models of each result; a failure and the final text are those of the last result.
+The reader accepts three forms: one JSON object (`--output-format json`, the last result only), a JSON list of
+messages (`json` with `--verbose`), and the lines of `stream-json` (one message on each line, which needs `--verbose`
+with `-p`), where a line that is no JSON counts for nothing. An output with one result gives the numbers of before. A
+file that is missing, is no JSON, or holds no result counts for nothing. With more than one `--agent`, each number is
+the sum over the files too. The workflow of a run calls `claude` with `--output-format json`, which prints the last
+result only, so its line `Run:` names the last part until a person changes the form of the workflow; the local run
+calls `claude` with `--output-format stream-json --verbose`, which prints each part.
+
 The verdict decides the outcome, one of four:
 
 | Outcome | When |
@@ -1354,7 +1367,8 @@ the version of the contract, which `charter-update` moves with the workflows; so
 line that a person changed apart reach this case. The commands (version 0.3.65):
 
 - `extract --result <file> --out <file>`: the report taken out of the output of the agent, the JSON of
-  `claude --output-format json`, a single object or a list: the text of the last entry of type `result`, from the
+  `claude --output-format json`, a single object or a list, or the lines of `stream-json` (version 0.5.21): the
+  text of the last entry of type `result`, from the
   marker line that a line `Commit:` follows directly (the last such line), else from the first line with the
   marker, in each case from the last marker of that line, to the end of the text. With no marker, or a file that is
   no such JSON, it writes no report, names the cause, and exits with 1.
@@ -1950,8 +1964,9 @@ The program, not the agent, does each step, in this order, and stops at the firs
    container with the command of `charter-container run` and one more mount, the `.git` folder of the clone, read
    only, over `/workspace/.git`; with the kind `sandbox-runtime`: `srt` with the settings of the step, which close
    `.git` of the clone for writes. So the agent cannot change the git config, the hooks,
-   or the branches that the program runs git on afterwards. `claude` gets `-p`, the brief, `--output-format json`,
-   and `--dangerously-skip-permissions`: the isolation is the boundary of a local run. It also gets `--model` with the
+   or the branches that the program runs git on afterwards. `claude` gets `-p`, the brief, `--output-format
+   stream-json` with `--verbose` (version 0.5.21; before, `--output-format json`, which printed the last part of the
+   work only), and `--dangerously-skip-permissions`: the isolation is the boundary of a local run. It also gets `--model` with the
    value of `models.developer` of the contract of the person, as the run on the code host passes the model of the
    developer; with no value, `claude` gets no `--model` and runs on the default model of Claude Code of the person,
    since the person did not choose `claude-opus-5-5`, the default of Charter. The arguments are the same for both kinds
@@ -2027,6 +2042,14 @@ a review does not. The record of an answer also holds `started_by` and `word`, w
 person (version 0.5.4); see "The answers of a local run". The record of a turn on the main branch, of the kind
 `main branch`, holds `model` too (version 0.5.5); see "The review of a local run". The record of a review holds
 `tries` and `first_try`, the tries of the reviewer of the code (version 0.5.7); see "The review of a local run".
+The numbers `turns`, `duration_seconds`, and `cost_usd` of each record are the sums over each part of the work of the
+agent (version 0.5.21; see "The record of a run"). Since that version, each record of a local step that names
+`duration_seconds` (the run, the review and its `first_try`, the answer, and the record of the kind `main branch`) holds
+beside it `measured_seconds`. It is the time of the step that the program measured itself, with a clock of the
+computer that does not go back, from before the isolation of each start of an agent of the step starts to after its process ends, summed over
+each start and rounded as `duration_seconds`, or `null` when no agent started. `duration_seconds` stays the sum that
+the agent reports. A record with no `measured_seconds` reads as before; the measure of a list reads only `cost_usd`
+of the records.
 Nothing of the record goes into the clone or the change request.
 
 ### The review of a local run
@@ -2116,7 +2139,7 @@ The program, not the agent, does each step, in this order, and stops at the firs
    only at `/review`, and no other mount. With the kind `sandbox-runtime`: `srt` with the clone and the review folder
    open for reads only, and the folder of the step the one open write; the brief, the second brief, and both lists
    of tools name their real places in the place of `/workspace` and `/review` (version 0.4.0). The reviewer writes
-   no file that outlives the step: its report is its final answer, the output of the step. `claude` gets the brief with `-p`, `--output-format json`, the model of
+   no file that outlives the step: its report is its final answer, the output of the step. `claude` gets the brief with `-p`, `--output-format stream-json --verbose` (version 0.5.21), the model of
    `models.code_reviewer` or its default, `--max-turns` of `charter-review turns`, `--permission-mode dontAsk`, and
    the closed list of the workflow: `Read`, `Glob`, and `Grep` of `/workspace` and `/review`, `Bash(git diff:*)`, and
    `Bash(git log:*)`, with the refused patterns of the workflow, no command of `gh`, and no
@@ -2222,7 +2245,7 @@ The program, not the agent, does each step, and stops at the first step that fai
 4. A start: one answer of the developer in a fresh step of the isolation, with the command line of the developer of
    a local run (in a container, the clone at `/workspace`, its `.git` read only over `/workspace/.git`; with the
    sandbox runtime, the settings of an agent, the token of Claude by its name only,
-   `-p`, the brief, `--output-format json`, `--dangerously-skip-permissions`). Each answer runs on the same model as
+   `-p`, the brief, `--output-format stream-json --verbose`, `--dangerously-skip-permissions`). Each answer runs on the same model as
    the agent of the run, `--model` with `models.developer`, or no `--model` with no value (version 0.5.3). The brief is a fixed text with the
    instruction files, the threshold, the check commands, and the three headings of the contract of the person, with
    the part under the heading of the checks as the acceptance checks, then the newest report, the text of the issue, and

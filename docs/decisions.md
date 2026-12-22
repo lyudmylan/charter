@@ -181,6 +181,7 @@ A decision changes only through a reviewed change to this file.
 | H1 | Official guidance from Anthropic and OpenAI first. Community sources fill gaps. Where the official sources differ, the record states the difference and the choice. | | 2026-09-28 |
 | H2 | Cost is measured. The cost of each change goes into the evidence record. | Token use is a real cost of an organization. | 2026-09-29 |
 | H3 | Decisions live in the repository, not in session logs. | Review, history, and access for people and agents. | 2026-09-29 |
+| H4 | The turns, the duration, and the cost of a run of an agent are the sums over each result of its output, one result for each part of its work; a local run asks `claude` for each part (`stream-json`), and each local record holds the measured time of the step beside the duration that the agent reports. | A comparison of the records of 56 issues with the times of a log showed lower turns and durations when the work of the agent had more than one part: the reader took the last result only. The measure of a list and the cost report of a milestone rest on these numbers. | 2026-12-22 |
 
 ## P. Proposed
 

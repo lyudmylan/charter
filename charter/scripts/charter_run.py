@@ -211,7 +211,7 @@ CHANGED_OUT = "changed"        # the file of --out with the changed paths
 GIT_FOLDER = ".git"
 REASON_LIMIT = 2000            # characters of a reason that the agent wrote
 
-# The result of `claude -p --output-format json`.
+# The result of `claude -p`: `--output-format json`, a list of messages, or `stream-json`; see `agent_results`.
 AGENT_TYPE, AGENT_TYPE_RESULT = "type", "result"
 AGENT_IS_ERROR, AGENT_SUBTYPE, AGENT_SUBTYPE_SUCCESS = "is_error", "subtype", "success"
 AGENT_TURNS, AGENT_DURATION, AGENT_COST = "num_turns", "duration_ms", "total_cost_usd"
@@ -622,17 +622,51 @@ def load_object(path: Path) -> dict:
     return data
 
 
-def agent_result(path: Path) -> dict | None:
-    """The result object of the agent, or None when the file is missing, is no JSON, or holds no object.
-    A list of messages gives its last result message."""
+def agent_results(path: Path) -> list[dict]:
+    """Each result of the output of an agent, in order: the parts of its work. The output of `claude -p` is one JSON
+    object (`--output-format json`, the result itself), a JSON list of messages (`json` with `--verbose`), or one JSON
+    message on each line (`stream-json`); of a list and of lines, each message of type `result`. A line that is no JSON,
+    such as a cut last line, counts for nothing. Empty when the file is missing or holds no result."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return None
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = []
+        for line in text.splitlines():
+            try:
+                data.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    if isinstance(data, dict):
+        return [data]
     if isinstance(data, list):
-        results = [m for m in data if isinstance(m, dict) and m.get(AGENT_TYPE) == AGENT_TYPE_RESULT]
-        data = results[-1] if results else None
-    return data if isinstance(data, dict) else None
+        return [m for m in data if isinstance(m, dict) and m.get(AGENT_TYPE) == AGENT_TYPE_RESULT]
+    return []
+
+
+def agent_result(path: Path) -> dict | None:
+    """The result of the whole output of an agent, or None when the file is missing, is no JSON, or holds no result.
+    One result is given as it is. With more than one, each a part of the work: the last result, so a failure and the
+    final text are those of the last part, with the turns, the duration, and the cost the sums over each result that
+    holds them, and the models the union of the models of each result. The run on the code host and the local run
+    both call it."""
+    results = agent_results(path)
+    if len(results) <= 1:
+        return results[0] if results else None
+    whole = dict(results[-1])
+    for key in (AGENT_TURNS, AGENT_DURATION, AGENT_COST):
+        values = [value for value in (number_of(data, key) for data in results) if value is not None]
+        if values:
+            whole[key] = sum(values)
+        else:
+            whole.pop(key, None)
+    usage = [data.get(AGENT_MODELS) for data in results if isinstance(data.get(AGENT_MODELS), dict)]
+    if usage:
+        whole[AGENT_MODELS] = {name: value for each in usage for name, value in each.items()}
+    return whole
 
 
 def regular_text(path: Path) -> str | None:

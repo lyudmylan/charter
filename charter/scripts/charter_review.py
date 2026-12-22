@@ -770,14 +770,26 @@ def flattened(value: object) -> list:
     return [item for each in value for item in flattened(each)]
 
 
+def json_line(line: str) -> object:
+    """The JSON value of one line, or None when the line is no JSON."""
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
+
+
 def result_text(text: str) -> str | None:
     """The text of the last entry of type `result` of the output of the agent, as
     `[.] | flatten | map(select(.type? == "result")) | last | .result // ""` of jq gives it; None for a text that is
-    no JSON. A JSON value with no such entry, or with no text in it, gives an empty text."""
+    no JSON. A JSON value with no such entry, or with no text in it, gives an empty text. A text that is no one JSON
+    value is read as the lines of `stream-json`, one message on each line: each line that is a JSON object; with no
+    such line, the text is no JSON."""
     try:
         data = json.loads(text)
     except ValueError:
-        return None
+        data = [line for line in (json_line(each) for each in text.splitlines()) if isinstance(line, dict)]
+        if not data:
+            return None
     results = [item for item in flattened(data) if isinstance(item, dict) and item.get("type") == RESULT_TYPE]
     value = results[-1].get(RESULT_TYPE) if results else None
     return value if isinstance(value, str) else ""

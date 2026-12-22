@@ -296,6 +296,9 @@ class Record(Temp):
         record = records[0]
         self.assertEqual(record["outcome"], cl.REVIEWED)
         self.assertEqual(record["tries"], 2)
+        measured = record["first_try"].pop("measured_seconds")
+        self.assertIsInstance(measured, float)
+        self.assertLessEqual(measured, record["measured_seconds"])
         self.assertEqual(record["first_try"], {"reason": CAUSES["no_unread"], "turns": 10, "duration_seconds": 1.0,
                                                "cost_usd": 0.25})
         self.assertEqual(record["turns"], 33)
