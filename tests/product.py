@@ -269,6 +269,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not kept_result_of_a_local_run(work):
         return False
+    if not prototype_mode_of_a_local_run(work):
+        return False
     if not one_rule_on_both_sides(work):
         return False
     if not list_of_a_local_run(work):
@@ -981,7 +983,8 @@ if args[:2] == ["api", "user"]:
     print("bob")
 elif args[:2] == ["issue", "view"]:
     print(json.dumps({"number": 7, "title": "The app greets", "state": "OPEN",
-                      "body": "## Goal\n\nA greeting.\n\n## Acceptance checks\n\n1. It greets.\n\n## Out of scope\n\nNone.\n"}))
+                      "body": os.environ.get("FAKE_ISSUE_BODY") or
+                      "## Goal\n\nA greeting.\n\n## Acceptance checks\n\n1. It greets.\n\n## Out of scope\n\nNone.\n"}))
 elif args[:2] == ["pr", "create"]:
     print("https://github.com/bob/sample-app/pull/1")
 elif args[:2] == ["pr", "view"]:
@@ -992,7 +995,8 @@ elif args[:2] == ["pr", "view"]:
 # a report of the head commit of the clone as its final answer, at the severity FAKE_SEVERITY, `low` by default. An
 # agent of an answer, with FAKE_ANSWERS, ends with those lines. With FAKE_NO_SEVERITY the report has no line of the
 # highest open severity, and FAKE_SUBTYPE is the subtype of the result of an agent, `success` by default. With
-# FAKE_CHANGE_REQUEST, the reviewer copies the file `change-request.md` of its review folder to that path.
+# FAKE_CHANGE_REQUEST, the reviewer copies the file `change-request.md` of its review folder to that path. With
+# FAKE_ISSUE_BODY, the fake `gh` gives that text of the issue.
 LOCAL_DOCKER = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
 args = sys.argv[1:]
@@ -1014,12 +1018,17 @@ if any(a.endswith(",target=/review,readonly") for a in args):
     incomplete = bool(flag) and not os.path.exists(flag)
     if incomplete:
         open(flag, "w").close()
-    report = ("The review is done.\n<!-- charter-code-review -->\nCommit: " + head +
+    # With FAKE_QUESTIONS, the report holds the five answers of the prototype review, each `yes`.
+    questions = "".join("\nQ%d: yes" % n for n in range(1, 6)) if os.environ.get("FAKE_QUESTIONS") else ""
+    report = ("The review is done.\n<!-- charter-code-review -->\nCommit: " + head + questions +
               "\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | src/app.py:1 | The greeting has no test. | "
               + severity + " |" + ("" if incomplete else "\n\nFiles not read: none") +
               ("" if os.environ.get("FAKE_NO_SEVERITY") else "\n\nHighest open severity: " + severity))
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": report,
                       "num_turns": 5, "duration_ms": 20000, "total_cost_usd": 0.08}))
+elif "--check" in args and os.environ.get("FAKE_RUN_CHECKS"):
+    # With FAKE_RUN_CHECKS, a check runs its command with sh -c in the folder of the mount.
+    sys.exit(subprocess.run(["sh", "-c", args[args.index("--check") + 1]], cwd=source).returncode)
 elif "--check" not in args:
     with open(os.path.join(source, "src", "app.py"), "w") as app:
         if os.environ.get("FAKE_HEADING"):
@@ -1460,6 +1469,82 @@ def kept_result_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the kept result of the check commands of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "check-results", "HEAD (no branch)"))
+
+
+PROTOTYPE_COMMAND = "python3 src/app.py | grep hello"
+PROTOTYPE_BODY = ("## Goal\n\nA greeting.\n\nCommand: `" + PROTOTYPE_COMMAND + "`\n\n## Acceptance checks\n\n1. It "
+                  "greets.\n\n## Out of scope\n\nNone.\n")
+
+
+def prototype_mode_of_a_local_run(work: Path) -> bool:
+    """The scenario "the prototype mode of a local run" (work-item-314): with the clone, the bare origin, and the folder
+    of the scenario "a local run", its fake `gh` and fake `docker` on the path, and the contract of the person with
+    `run.mode = "prototype"`: an issue with no line `Command:` is refused before an agent; an issue with the line
+    `Command: <command>` gets a run in which the command of the issue runs and passes, a change request whose text holds
+    the line of the prototype mode, a review whose report with only a low finding adds it to the list of known faults
+    and starts no answer, and a verdict whose evidence record names the mode `prototype`; the clone stays on `main` with
+    no change. The contract of the scenario "a local run" is written back at the end."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace('answer_start = "factory"\n', 'answer_start = "factory"\nmode = "prototype"\n', 1))
+    try:
+        return prototype_steps(work, clone, folder, origin, fake, contract)
+    finally:
+        contract.write_text(written)
+
+
+def prototype_steps(work: Path, clone: Path, folder: Path, origin: Path, fake: Path, contract: Path) -> bool:
+    log = work / "prototype.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token", "FAKE_LOG": str(log),
+           "FAKE_RUN_CHECKS": "1", "FAKE_QUESTIONS": "1"}
+    local = [str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--issue", "48"]
+    refused = subprocess.run(local, cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the prototype mode of a local run, an issue with no command", refused, 1, "outcome: not ready",
+                "reason: the issue names no command"):
+        return False
+    calls = [json.loads(each) for each in log.read_text().splitlines()] if log.exists() else []
+    shown = subprocess.CompletedProcess([], 0 if not [c for c in calls if c[:1] == ["docker"]] else 1, json.dumps(calls), "")
+    if not step("the prototype mode of a local run, no agent for an issue with no command", shown, 0):
+        return False
+    env["FAKE_ISSUE_BODY"] = PROTOTYPE_BODY
+    run = subprocess.run(local, cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the prototype mode of a local run, the run", run, 0, "outcome: published",
+                f"local run: check: the command of the issue: {PROTOTYPE_COMMAND}\nhello from the sample product\n"):
+        return False
+    calls = [json.loads(each) for each in log.read_text().splitlines()]
+    created = json.dumps([c for c in calls if c[:3] == ["gh", "pr", "create"]])
+    shown = subprocess.CompletedProcess([], 0, created, "")
+    if not step("the prototype mode of a local run, the line of the mode in the change request", shown, 0,
+                "Prototype mode: this change was made in the prototype mode of a local run, and its review looked for "
+                "cheating only."):
+        return False
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/48"], capture_output=True, text=True).stdout.strip()
+    answer = subprocess.run([*local, "--answer"], cwd=work, capture_output=True, text=True, check=False,
+                            env={**env, "FAKE_HEAD": head, "FAKE_SEVERITY": "low"})
+    if not step("the prototype mode of a local run, a review with a low finding and no answer", answer, 0,
+                "decision: no answer: the prototype review has no open high finding: the loop closed",
+                f"review: known faults: {folder / 'known-faults.md'}: 1 added", absent=("answer: the answer",)):
+        return False
+    if not step("the prototype mode of a local run, the list of known faults", file(folder / "known-faults.md"), 0,
+                "- #48: low: src/app.py:1: The greeting has no test."):
+        return False
+    verdict = subprocess.run([*local, "--verdict"], cwd=work, capture_output=True, text=True, check=False,
+                             env={**env, "FAKE_HEAD": head})
+    if not step("the prototype mode of a local run, the verdict", verdict, 3, "ready\n",
+                f"verdict: check: {PROTOTYPE_COMMAND}: pass on {head}, kept from the step run; not run again",
+                f"evidence record: {folder / 'evidence'}"):
+        return False
+    records = sorted((folder / "evidence").glob("*-issue-48.json"))
+    mode = json.loads(records[-1].read_text()).get("mode") if records else None
+    shown = subprocess.CompletedProcess([], 0 if mode == "prototype" else 1, json.dumps(mode), "")
+    if not step("the prototype mode of a local run, the evidence record names the mode", shown, 0):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("the prototype mode of a local run, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "known-faults", "HEAD (no branch)"))
 
 
 def one_rule_on_both_sides(work: Path) -> bool:
