@@ -122,7 +122,8 @@ more answer with `--by person`, also at the limit of rounds and after a finding 
 the agent, `--word`; at the limit with only small points open, the next step is the verdict. Each answer ends with
 a new summary of the whole change, and the program writes the text of the change request again from the form of the
 person and that summary, after the check of private material, with the same title, so the text of the change request
-of a local run follows the answers. The program writes nothing to the code host but the push and that text. A local run tests the merge of the main branch before each review, in a copy
+of a local run follows the answers. The program writes nothing to the code host but the push and that text.
+A local run tests the merge of the main branch before each review, in a copy
 outside the clone, with the check commands on the merged files; on a conflict or a failed check the agent gets one
 turn to correct it, the program makes and pushes the merge commit, and the reviewer reads it; only a turn that does
 not resolve gives the merge to a person, who then merges by hand.

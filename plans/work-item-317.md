@@ -17,7 +17,7 @@ today, by `answer_lines`, over the whole final text.
 
 ## The new text
 
-`request_text(start, issue, result, record, url)`, called in `answer_once` at the end of a successful answer: after
+`request_text(start, issue, result, record)`, which reads the url from `record.url`, called in `answer_once` at the end of a successful answer: after
 its push, or after an answer with no changed path. A failed answer never reaches it, and its record holds
 `request_text: null`; so does an answer of the prototype mode that says `Not possible:`.
 
