@@ -306,8 +306,8 @@ class Model(SandboxRun):
         agents = container.agent_calls()
         self.assertEqual(len(agents), 1)
         tail = agents[0][agents[0].index("charter-run-app") + 1:]
-        self.assertEqual([tail[0], *tail[2:]], ["-p", "--model", MODEL, "--output-format", "json",
-                                                "--dangerously-skip-permissions"])
+        self.assertEqual([tail[0], *tail[2:]], ["-p", "--model", MODEL, "--output-format", "stream-json",
+                                                "--verbose", "--dangerously-skip-permissions"])
         checks = [call for call in container.calls(container.docker_log) if "--check" in call]
         self.assertTrue(checks)
         for call in checks:
@@ -358,7 +358,7 @@ class Model(SandboxRun):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         tail = container.agent_calls()[0]
         tail = tail[tail.index("charter-run-app") + 1:]
-        self.assertEqual([tail[0], *tail[2:]], ["-p", "--output-format", "json", "--dangerously-skip-permissions"])
+        self.assertEqual([tail[0], *tail[2:]], ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"])
         record = container.records()[0]
         self.assertIn("model", record)
         self.assertIsNone(record["model"])
@@ -370,7 +370,7 @@ class Model(SandboxRun):
         developers = answer.containers("developer")
         self.assertEqual(len(developers), 1)
         tail = developers[0][developers[0].index("charter-run-app") + 1:]
-        self.assertEqual([tail[0], *tail[2:]], ["-p", "--output-format", "json", "--dangerously-skip-permissions"])
+        self.assertEqual([tail[0], *tail[2:]], ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"])
         reviewers = answer.containers("reviewer")
         self.assertTrue(reviewers)
         for call in reviewers:

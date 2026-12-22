@@ -464,7 +464,7 @@ class Container(Temp):
         self.assertEqual(tail[0], "-p")
         self.assertTrue(tail[1].startswith("You are the reviewer of the code"))
         flags = tail[2:]
-        self.assertEqual(flags[:2], ["--output-format", "json"])
+        self.assertEqual(flags[:3], ["--output-format", "stream-json", "--verbose"])
         self.assertEqual(flags[flags.index("--model") + 1], "claude-sonnet-5-5")
         self.assertEqual(flags[flags.index("--max-turns") + 1], str(rv.turns(["app.py", "lib.py"])))
         self.assertEqual(flags[flags.index("--permission-mode") + 1], "dontAsk")

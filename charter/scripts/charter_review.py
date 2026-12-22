@@ -47,12 +47,12 @@ Commands:
                                        code, or with --reviewer intent the one of the intent reviewer. The last
                                        step of the workflows of the reviewers can call it in place of a grep.
   extract --result FILE --out FILE [--reviewer code|intent]
-                                       Write to the out file the report of the output of the agent, the JSON of
-                                       `claude --output-format json`, a single object or a list: the text of the
-                                       last entry of type `result`, from the marker line that a line `Commit:`
+                                       Write to the out file the report of the output of the agent, the output of
+                                       `claude -p`: a single object, a list, or the lines of `stream-json`:
+                                       the text of the last entry of type `result`, from the marker line that a line `Commit:`
                                        follows directly (the last such line), else from the first line with the
                                        marker, in each case from the last marker of that line, to the end of the
-                                       text. No marker, or a file that is no such JSON: no out file, exit 1.
+                                       text. No marker, or a file that is no such output: no out file, exit 1.
                                        The marker is the one of the reviewer of the code, or with --reviewer
                                        intent the one of the intent reviewer.
   second  --report FILE --changed FILE --diffs DIR --base REF --out FILE [--as DIR]
@@ -238,7 +238,7 @@ MSG = {
     "no_commit": "the report has no line `Commit: {commit}` directly under its marker line, so it is not of the head commit {commit}",
     "no_severity": "the report holds no line of the highest open severity",
     "names_commit": "the report names the commit {commit} directly under its marker line",
-    "no_result": "the file is no output of the agent, the JSON of claude --output-format json: {path}",
+    "no_result": "the file is no output of the agent, of claude -p: a single object, a list, or the lines of stream-json: {path}",
     "no_marker": "the final answer of the agent holds no marker line {marker}: no report",
     "extracted": "the report: {lines} lines in {path}",
     "second_starts": "the first report names {count} changed files as not read: a second read starts",
@@ -770,14 +770,26 @@ def flattened(value: object) -> list:
     return [item for each in value for item in flattened(each)]
 
 
+def json_line(line: str) -> object:
+    """The JSON value of one line, or None when the line is no JSON."""
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
+
+
 def result_text(text: str) -> str | None:
     """The text of the last entry of type `result` of the output of the agent, as
     `[.] | flatten | map(select(.type? == "result")) | last | .result // ""` of jq gives it; None for a text that is
-    no JSON. A JSON value with no such entry, or with no text in it, gives an empty text."""
+    no JSON. A JSON value with no such entry, or with no text in it, gives an empty text. A text that is no one JSON
+    value is read as the lines of `stream-json`, one message on each line: each line that is a JSON object; with no
+    such line, the text is no JSON."""
     try:
         data = json.loads(text)
     except ValueError:
-        return None
+        data = [line for line in (json_line(each) for each in text.splitlines()) if isinstance(line, dict)]
+        if not data:
+            return None
     results = [item for item in flattened(data) if isinstance(item, dict) and item.get("type") == RESULT_TYPE]
     value = results[-1].get(RESULT_TYPE) if results else None
     return value if isinstance(value, str) else ""

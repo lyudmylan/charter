@@ -188,7 +188,7 @@ class Turn(Temp):
                          [f"type=bind,source={clone},target=/workspace",
                           f"type=bind,source={clone / '.git'},target=/workspace/.git,readonly"])
         tail = args[args.index("charter-run-app") + 1:]
-        self.assertEqual(tail[2:], ["--output-format", "json", "--dangerously-skip-permissions"])
+        self.assertEqual(tail[2:], ["--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"])
         brief = self.brief_of(args)
         fixed, data = brief.split(cl.MAIN_DATA_LINE)
         for text in ("`main`", tip, "`app.py`", "`README.md`", f"`{CHECK}`", "Change no file of the `.git` folder",

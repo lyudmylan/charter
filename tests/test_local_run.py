@@ -289,7 +289,7 @@ class Brief(Temp):
         # The brief of a run, as the fake docker received it.
         result = self.local()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        sent = self.agent_calls()[0][-4]
+        sent = self.agent_calls()[0][-5]
         fixed = sent.split(cl.cr.DATA_LINE)[0]
         self.assertIn("`RULES.md`", fixed)
         self.assertNotRegex(fixed, r"(?i)charter")
@@ -316,11 +316,11 @@ class Container(Temp):
         self.assertNotIn(CLAUDE_VALUE, "\n".join(args))
         self.assertIn("CHARTER_HOSTS=api.anthropic.com", envs)
         tail = args[args.index("charter-run-app"):]
-        self.assertEqual(len(tail), 6, tail)
+        self.assertEqual(len(tail), 7, tail)
         self.assertEqual(tail[:2], ["charter-run-app", "-p"])
         self.assertIn(f"Issue #7: {TITLE}", tail[2])
         self.assertTrue(tail[2].startswith("You build one change of this repo"))
-        self.assertEqual(tail[3:], ["--output-format", "json", "--dangerously-skip-permissions"])
+        self.assertEqual(tail[3:], ["--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"])
         # `charter-container run` prints the command of before: one mount, no `.git`.
         self.assertEqual(before[:3], ["docker", "run", "--rm"])
         self.assertEqual([before[i + 1] for i, a in enumerate(before) if a == "--mount"],
@@ -517,8 +517,8 @@ class Record(Temp):
                           failed["url"]), (None, None, None, None, None))
         for record in records:
             self.assertEqual(set(record), {"issue", "branch", "outcome", "reason", "turns", "duration_seconds",
-                                           "cost_usd", "commit", "url", "started", "isolation", "isolation_tool",
-                                           "isolation_version", "model"})
+                                           "measured_seconds", "cost_usd", "commit", "url", "started", "isolation",
+                                           "isolation_tool", "isolation_version", "model"})
             self.assertEqual((record["isolation"], record["isolation_tool"], record["isolation_version"],
                               record["model"]), ("container", "docker", None, None))
         # A failed agent also writes its record, with the numbers of its result.

@@ -422,7 +422,7 @@ class Container(Temp):
         self.assertNotIn(CLAUDE_VALUE, "\n".join(args))
         tail = args[args.index("charter-run-app") + 1:]
         self.assertEqual(tail[0], "-p")
-        self.assertEqual(tail[2:], ["--output-format", "json", "--dangerously-skip-permissions"])
+        self.assertEqual(tail[2:], ["--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"])
         brief = tail[1]
         fixed, data = brief.split(cr.ANSWER_DATA_LINE)
         self.assertIn("`README.md`", fixed)
