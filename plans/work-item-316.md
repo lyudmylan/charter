@@ -79,8 +79,8 @@ it: the shared gate `documents` still fails, so the verdict is never ready with 
   - `List.test_a_finding_at_the_threshold_still_gets_its_answer` (check 4),
   - `Record.test_the_record_names_the_round_off_and_the_count` (check 5),
   - `Verdict.test_the_round_off_counts_as_answered_small_points` (check 6),
-  - `CodeHost.test_the_decisions_of_the_code_host_do_not_change` (check 7: `charter_gate.py answer` and `verdict`,
-    whose merge decision is the part `merge` of the intent, on the facts of the code host, with and without the field),
+  - `CodeHost.test_the_decisions_of_the_code_host_do_not_change` (check 7: `charter_gate.py answer` and `verdict`
+    on the facts of the code host, with and without the field),
   - `Texts.test_the_version_and_the_documents` (check 8).
 - `tests/product.py`: the scenario "the list of the small points of a local run" (check 11).
 - `tests/test_real_numbers_of_a_run.py`: its check of the version takes 0.5.21 or a later version (check 9, and G7 of

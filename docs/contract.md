@@ -2591,7 +2591,8 @@ effect.
 6. The verdict. With the round off, the verdict of a local run (both parts) treats the change request as one whose small
    points are answered: the fact `small_points_answered` is true, so no reason `merge: no merge yet: the answer on the
    small points of the reviewers comes first` and no reason that the answer on the small points was not started at the
-   limit. Each other reason stays.
+   limit. Each other reason stays. The verdict writes no list: only `charter-local --answer` fills it, so a person
+   runs `--answer` before the verdict.
 
 ### The list of a local run
 

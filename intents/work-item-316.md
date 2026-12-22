@@ -20,7 +20,7 @@ into a list and waits for a later milestone.
   Another value is refused at the start of each command of `charter-local` that reads the contract, with one line
   that names the field and its values. The contract of this repo, `charter.toml`, does not change.
 - The field acts in a local run only, `charter/scripts/charter_local.py`, read from the contract that the command
-  gets with `--contract`. The decision of the code host (`charter_gate.py answer` and `charter_gate.py merge` on facts
+  gets with `--contract`. The decision of the code host (`charter_gate.py answer` and `charter_gate.py verdict` on facts
   of the code host, `charter_run.py`, the workflows) does not change: the shared decisions of `charter_gate.py` keep
   their behavior on the facts of today, and the local run gives them the facts that the round off needs (the plan
   names how, for example the fact `small_points_answered` true when the points went into the list).
@@ -70,8 +70,8 @@ into a list and waits for a later milestone.
 - A change of the threshold of the review loop, or of the limit of rounds.
 - An issue in the tracker for the points of the list, or a move of the list into a milestone: the list stays a file
   of the folder of the person.
-- A change of the contract `charter.toml`, of `AGENTS.md`, of a workflow under `.github/`, or of an intent file. A run
-  does not change one.
+- A change of the contract `charter.toml`, of `AGENTS.md`, of a workflow under `.github/`, or of an intent file other than this
+  one, which the planner of a run writes for an issue that names no intent. A run does not change one.
 
 ## Acceptance checks
 
@@ -102,7 +102,7 @@ code host.
    no reason on the answer on the small points, neither before the merge nor at the limit, and ends as the verdict
    of a change request whose small points are answered; a failed gate of the documents is still not ready.
    test: `tests/test_small_points_round_off_of_a_local_run.py::Verdict.test_the_round_off_counts_as_answered_small_points`
-7. The decision of the code host does not change: `charter_gate.py answer` and `charter_gate.py merge` on the facts
+7. The decision of the code host does not change: `charter_gate.py answer` and `charter_gate.py verdict` on the facts
    of the code host with small points open give the decisions of today, also with the field in the contract.
    test: `tests/test_small_points_round_off_of_a_local_run.py::CodeHost.test_the_decisions_of_the_code_host_do_not_change`
 8. Both manifests name the same version after 0.5.21; `docs/contract.md` names the field, its values, that it acts in
@@ -111,7 +111,7 @@ code host.
    test: `tests/test_small_points_round_off_of_a_local_run.py::Texts.test_the_version_and_the_documents`
 9. The existing tests still pass. A check of a version that names 0.5.21 alone may take that version or a later one,
    and the change request names each test whose expected result changes, with one line.
-   command: `python3 -m unittest discover -s tests`
+   command: `python3 tests/suite.py`
 10. The quality checks and the contract checks of this repo pass; `docs/product.md` holds no text of the text-checked
     patterns.
     command: `python3 charter/scripts/charter_gate.py quality --contract charter.toml`
