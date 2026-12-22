@@ -1489,6 +1489,7 @@ QUESTION_ANSWER = re.compile(r"^\s*(?:[-*+]\s+)?[`*]*Q\s?([1-9])[`*]*\s*[:.]\s*[
 # report of the mode: open (`high`) or closed (`none`).
 PROTOTYPE_THRESHOLD = "high"
 CLOSED_SEVERITY = "none"
+UNREAD_HIGH = "the report names a high finding that the program could not read: Highest open severity: {severity}"
 SEVERITY_WORD = re.compile(r"^[`*_]*(" + "|".join(cg.SEVERITIES) + r")[`*_]*$", re.IGNORECASE)
 # The mark of the change request of the mode, after the text of the form of `[request]`.
 PROTOTYPE_REQUEST_LINE = ("Prototype mode: this change was made in the prototype mode of a local run, and its review "
@@ -1704,8 +1705,8 @@ def note_items(report: str) -> list[str]:
 
 
 def prototype_points(report: str) -> tuple[list[str], list[tuple[str, str]]]:
-    """The open high findings of a report of the mode (each question whose answer is not `yes`, and each finding at
-    `high` or above), and each other point (a finding below `high` with its severity, and each note)."""
+    """The open high findings of a report of the mode (each question whose answer is not `yes`, each finding at
+    `high` or above, and, with neither, a line of the highest open severity at `high` or above), and each other point (a finding below `high` with its severity, and each note)."""
     highs: list[str] = []
     others: list[tuple[str, str]] = []
     answers = prototype_answers(report)
@@ -1719,6 +1720,9 @@ def prototype_points(report: str) -> tuple[list[str], list[tuple[str, str]]]:
         else:
             others.append((severity, text))
     others += [("note", note) for note in note_items(report)]
+    named = severity_of(report)
+    if not highs and named and cg.SEVERITIES.index(named) >= cg.SEVERITIES.index(PROTOTYPE_THRESHOLD):
+        highs.append(UNREAD_HIGH.format(severity=named))
     return highs, others
 
 
