@@ -2291,10 +2291,39 @@ The program, not the agent, does each step, and stops at the first step that fai
    the next step is the verdict, charter-local --verdict`, with the exit code 0, since the verdict has no condition
    on the limit (version 0.5.4).
 
+The text of the change request after an answer (version 0.5.23). The program writes the text of the change request
+at its creation, and the reviewer of the code reads that text; so that it says what the change is after each answer,
+each brief of an answer (the brief of the findings, of the small points, and of the prototype mode) ends with one
+more step: after the answer lines, one line `Summary:` and under it a new summary of the whole change after the
+answer, not of the answer alone, in the form of the summary of the run: a few lines that say only what the change
+does and why, with no sentence on the work of the agent. The program reads the answer lines as before, over the whole
+final text; the summary is the rest of the last line `Summary:` (a list marker, the code marks, and the bold marks
+off) and each line after it, through the filter of the summary of the run, `summary_of`: no line that names a tool
+as the author, no line of `NOT_IN_A_SUMMARY` (text of Charter, a mark in a comment, a line that closes an issue), and
+no line of `WORK_OF_THE_AGENT`. At the end of a successful answer, after its push, or after an answer with no changed
+path, the program fills the form of `[request]` again with the function `texts` of the creation: `request.body` with
+the number of the issue, the title of the issue, and the new summary; the line that closes the issue, each other part
+of the form, and the mark line of the prototype mode stay as the form gives them. Then the check of private material
+on the filled title and the new text, by the rules of the gate `private` on the contract of the person, as at the
+creation; a contract with no text pattern checks nothing. With no hit, the program writes only the text,
+`gh pr edit run/<N> --body <text>`, so the title stays: the call names no title. One line `answer: the text of the
+change request is written again from the form and the new summary: <address>`. A text with a hit is not written:
+one line `answer: the new text of the change request holds private material: <field>` for each hit, never the value,
+and the answer ends for a person with the exit code 3 and the line `for the person: the new text of the change
+request holds private material, and it is not written: a person corrects the text of the change request: <count>
+hits; ...`; the commit of the answer stays pushed, and the text of the change request stays as it was. An answer
+whose final text gives no summary, or a summary that is empty after the filter, writes nothing to the code host and
+prints one line, `answer: the answer gave no new summary: the text of the change request stays as it is`. A call of
+`gh` that fails prints `answer: the text of the change request is not written: <detail>`, and the loop goes on with
+the text of before. A failed answer writes no text. A text that a person changed by hand on the code host: the simple
+rule holds, the program writes its text again. The reviewer reads the new text in the next review, through `gh pr
+view` and `change-request.md` of the review folder, as before.
+
 A failed answer (failed agent, failed check, failed gate) pushes nothing: the changes of the agent stay as one commit
 on a new local branch `run/<N>-answer-<stamp>`, and `run/<N>` does not change. The clone goes back to the branch
-where it was at the end, also after a failure. The program changes no text of the change request, posts no comment,
-and calls no other command that writes to the code host.
+where it was at the end, also after a failure. The write of the text of the change request is the one write to the code
+host of an answer beside the push (version 0.5.23): the program posts no comment, changes no title, opens no change
+request, and calls no other command that writes to the code host.
 
 The record of each answer is one JSON file in `records/` of the folder of the person,
 `<stamp>-issue-<N>-answer.json`, also for a failed answer: `issue`, `branch`, `kind` (`answer` or `small points`),
@@ -2305,15 +2334,18 @@ the agent), for the small points `corrected` and `dropped` (the counts), `turns`
 `url`, and `started`; `started_by`, `person` or `factory`, and `word`, the text of `--word` for an answer that a
 person started with one, else `null` (version 0.5.4); `check_sources`, for each command that the answer checked, `ran`
 or `kept` (a kept result), or `null` for an answer that ended before its checks (version 0.5.19; a record with no such
-field reads as before). Nothing of the record goes into the clone or the change request.
+field reads as before); `request_text`, what happened to the text of the change request after the answer: `written`,
+`no summary`, `refused` (a hit of private material), `failed` (the call of `gh` failed), or `null` for an answer that
+ended before, such as a failed answer (version 0.5.23; a record with no such field reads as before). Nothing of the record goes into the clone or the change request.
 
 The exit code: 0 the loops closed (no open finding at the threshold or above, and no answer on the small points left
 to run, and, since the version 0.5.4, the limit of rounds with only small points open, whose line names the next
 step, the verdict, `charter-local --verdict`; so `--queue` goes on to the verdict); 1 refused or a failed step; 2
 cannot run (no `gh`, no tool of the isolation); 3 a person decides: the limit of rounds with an open finding, a line
 `For a person:` of the newest answer, changed files that the report did not read, a contract with no limit of
-rounds, a contract whose `run.answer_start` is not `factory`, or an open report of a head commit that an answer with
-no changed path handled already. The line for the person names the cause; in each of these cases a person can start
+rounds, a contract whose `run.answer_start` is not `factory`, an open report of a head commit that an answer with
+no changed path handled already, or a new text of the change request with private material (version 0.5.23). The
+line for the person names the cause; in each of these cases a person can start
 one more answer with `--by person`, and the answer on the small points at the limit does not start, also not for a
 person (version 0.5.4). The exit code 3 also ends a turn on the main branch that did not resolve, with its line
 `merge: a person merges: ...` and no line `reason:` after it, so `--queue` stops the issue for a person with that

@@ -55,6 +55,8 @@ elif args[:2] == ["issue", "view"]:
 elif args[:2] == ["pr", "view"]:
     print(json.dumps({"number": 12, "state": os.environ.get("FAKE_PR_STATE", "OPEN"), "url": os.environ["FAKE_URL"],
                       "headRefOid": os.environ["FAKE_PR_HEAD"], "baseRefName": "main"}))
+elif args[:2] == ["pr", "edit"]:
+    sys.exit(int(os.environ.get("FAKE_EDIT_CODE", "0")))
 else:
     sys.exit(3)
 '''
@@ -201,8 +203,14 @@ class Temp(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain", "--ignored"), "")
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD").strip(), "main")
 
+    def text_writes(self) -> list[list[str]]:
+        """The calls that write the text of the change request after an answer (work-item-317): `pr edit run/7 --body
+        <text>`, with no other flag."""
+        return [a for a in self.calls(self.gh_log) if len(a) == 5 and a[:4] == ["pr", "edit", "run/7", "--body"]]
+
     def assert_no_write(self) -> None:
-        gh = self.calls(self.gh_log)
+        # The one write of an answer beside the push is the text of the change request (work-item-317).
+        gh = [a for a in self.calls(self.gh_log) if a not in self.text_writes()]
         self.assertFalse([a for a in gh if a[:2] in (["pr", "comment"], ["pr", "edit"], ["pr", "create"])], gh)
         self.assertFalse([a for a in gh if a[:1] == ["api"] and a[1:2] != ["user"]], gh)
         self.assertFalse([a for a in gh if any(flag in a for flag in ("-X", "--method", "-f", "-F", "--input"))], gh)

@@ -273,6 +273,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not small_points_list_of_a_local_run(work):
         return False
+    if not text_after_an_answer_of_a_local_run(work):
+        return False
     if not one_rule_on_both_sides(work):
         return False
     if not list_of_a_local_run(work):
@@ -1401,10 +1403,13 @@ def answers_of_a_local_run(work: Path) -> bool:
                 '"outcome": "answered"', "Corrected: the greeting has no test: a test"):
         return False
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    written = [c for c in calls if c[:3] in (["gh", "pr", "comment"], ["gh", "pr", "edit"])
+    # The one write beside the push is the text of the change request, `gh pr edit run/7 --body <text>`
+    # (work-item-317); each other write is refused.
+    written = [c for c in calls if (c[:3] in (["gh", "pr", "comment"], ["gh", "pr", "edit"], ["gh", "pr", "create"])
+                                    and not (len(c) == 6 and c[:5] == ["gh", "pr", "edit", "run/7", "--body"]))
                or (c[:2] == ["gh", "api"] and c[2:3] != ["user"])]
     shown = subprocess.CompletedProcess([], 0 if not written else 1, json.dumps(written), "")
-    if not step("the answers of a local run, no write to the code host but the push", shown, 0):
+    if not step("the answers of a local run, no write to the code host but the push and the text", shown, 0):
         return False
     # A person starts one more answer at the limit, with a short text for the agent (work-item-280).
     before = pushed[0] if pushed else head
@@ -1693,6 +1698,62 @@ def small_points_steps(work: Path, clone: Path, folder: Path, origin: Path, fake
                             text=True)
     return step(f"{name}, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "small-points", "HEAD (no branch)"))
+
+
+TEXT_SUMMARY = "The app greets, and a test checks the greeting."
+
+
+def text_after_an_answer_of_a_local_run(work: Path) -> bool:
+    """The scenario "the text of the change request after an answer of a local run" (work-item-317): with the clone,
+    the bare origin, and the folder of the scenario "a local run", its fake `gh` and fake `docker` on the path, and a
+    contract of the person with a limit of 2 rounds: a run of issue 50, a review with an open finding at `high`, and
+    `charter-local --answer` whose stand-in agent ends with a corrected finding and a new summary. The fake `gh` gets
+    one call that writes the text of the change request, with the new summary and the line that closes the issue, and
+    no call that changes the title; the record of the answer says that the text changed; the clone stays on `main` with
+    no change. The contract of the scenario "a local run" is written back at the end."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace("review_loop = 3", "review_loop = 2", 1))
+    try:
+        return text_after_an_answer_steps(work, clone, folder, origin, fake, contract)
+    finally:
+        contract.write_text(written)
+
+
+def text_after_an_answer_steps(work: Path, clone: Path, folder: Path, origin: Path, fake: Path, contract: Path) -> bool:
+    name = "the text of the change request after an answer of a local run"
+    log = work / "text-after-an-answer.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token", "FAKE_LOG": str(log)}
+    local = [str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--issue", "50"]
+    run = subprocess.run(local, cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step(f"{name}, the run", run, 0, "outcome: published"):
+        return False
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/50"], capture_output=True, text=True).stdout.strip()
+    log.unlink()
+    answer = subprocess.run([*local, "--answer"], cwd=work, capture_output=True, text=True, check=False,
+                            env={**env, "FAKE_HEAD": head, "FAKE_SEVERITY": "high",
+                                 "FAKE_ANSWERS": f"Corrected: the greeting has no test: a test\nSummary:\n{TEXT_SUMMARY}"})
+    if not step(f"{name}, the answer", answer, 3, "decision: answer: round 1 of 2",
+                "answer: the text of the change request is written again from the form and the new summary: ",
+                absent=("refused", "not written", "no new summary")):
+        return False
+    calls = [json.loads(each) for each in log.read_text().splitlines()]
+    edits = [c for c in calls if c[:3] == ["gh", "pr", "edit"]]
+    titles = [c for c in calls if c[:1] == ["gh"] and "--title" in c]
+    body = edits[0][5] if len(edits) == 1 and len(edits[0]) == 6 and edits[0][3:5] == ["run/50", "--body"] else ""
+    shown = subprocess.CompletedProcess([], 0 if body and not titles else 1, body + json.dumps(edits + titles), "")
+    if not step(f"{name}, one write of the text and no title", shown, 0, "Closes #50\n", TEXT_SUMMARY,
+                absent=("The app greets.\n",)):
+        return False
+    records = sorted((folder / "records").glob("*-issue-50-answer.json"))
+    record = subprocess.CompletedProcess([], 0 if len(records) == 1 else 1, records[0].read_text() if records else "", "")
+    if not step(f"{name}, the record", record, 0, '"request_text": "written"', '"outcome": "answered"'):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step(f"{name}, the clone has no change", status, 0, "## main", absent=("?", " M", "HEAD (no branch)"))
 
 
 def one_rule_on_both_sides(work: Path) -> bool:
