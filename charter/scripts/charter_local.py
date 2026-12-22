@@ -320,6 +320,15 @@ note goes into `known-faults.md` of the folder of the person, with the number of
 answer on the small points does not run, and `review.threshold`, `limits.review_loop`, and the depth of a tier are not
 used. Each record and the evidence record hold `mode` `prototype`, and the text of the change request holds the line
 of the prototype mode.
+
+The round for the small points, `review.small_points` in the contract of a person: `answer` (without a value: the
+same), the round runs as above; `list`, the round is off in a local run (another value is refused at the start of each
+command but `--stop`). With it off, when the loop closes below the threshold with small points open, or at the limit
+of rounds with only small points open, `--answer` starts no agent for them: each finding below the threshold and each
+note of the newest report goes into `small-points.md` of the folder of the person, one line `- #N: <severity>: <text>
+(review of <commit>)`, each point once; a record of the kind `small points list` holds the count; the exit code is 0,
+and the next step is the verdict, which counts the small points as answered. A failed gate of the documents goes into
+no list: the answer ends with the exit code 3, and a person corrects it. The code host does not read the field.
 """
 
 from __future__ import annotations
@@ -966,6 +975,9 @@ class Start:
         self.mode: str = MODE_PRODUCT
         self.issue_command: str | None = None
         self.issue_result: dict | None = None
+        # The round for the small points, `review.small_points` of the contract of the person: `answer` or `list`
+        # (work-item-316).
+        self.small_points: str = SMALL_ANSWER
 
 
 def check_start(contract: Path, root: Path, number: int, review: bool = False, token: bool = True) -> Start:
@@ -979,6 +991,7 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     # The isolation first: a contract with the field of today, container.hosts, gets the line of the new field.
     isolation = isolation_of(contract)
     start.mode = run_mode(contract)
+    start.small_points = small_points_mode(contract)
     effective = cc.effective_contract(contract, cc.DEFAULT_SCHEMA, None, cc.DEFAULT_CACHE_DIR)
     if effective.failures:
         raise Refused(msg("bad_contract", errors="; ".join(effective.failures)))
@@ -1766,21 +1779,7 @@ def add_known_faults(start: Start, report: str, head: str) -> tuple[Path, int]:
     person, with the number of the issue; a point that the list holds already for this issue is not written again, and
     the earlier lines stay. Returns the path and the count of the added lines."""
     path = start.folder / KNOWN_FAULTS_FILE
-    try:
-        text = path.read_text()
-    except OSError:
-        text = KNOWN_FAULTS_HEADING
-    lines = text.splitlines()
-    added = 0
-    for severity, point in prototype_points(report)[1]:
-        line = KNOWN_FAULT.format(number=start.number, severity=severity, text=" ".join(point.split()))
-        if any(each == line or each.startswith(line + KNOWN_FAULT_REVIEW.split("{")[0]) for each in lines):
-            continue
-        lines.append(line + KNOWN_FAULT_REVIEW.format(commit=head))
-        added += 1
-    if added:
-        write_atomic(path, "\n".join(lines) + "\n")
-    return path, added
+    return path, add_points(path, KNOWN_FAULTS_HEADING, start.number, prototype_points(report)[1], head)
 
 
 def command_text(start: Start, head: str) -> str:
@@ -1806,6 +1805,89 @@ def prototype_effective(e: cc.Effective) -> cc.Effective:
     values = {key: value for key, value in e.values.items() if key != cg.FIELD_REVIEW_LOOP}
     values[cg.FIELD_REVIEW_THRESHOLD] = PROTOTYPE_THRESHOLD
     return dataclasses.replace(e, values=values)
+
+
+# ---------------------------------------------------------------------------
+# The round for the small points of a local run (work-item-316): `[review] small_points = "list"` in the contract of a
+# person turns it off. Each small point of the newest report of the reviewer of the code then goes into one list of the
+# folder of the person, and no agent starts for it. The code host does not read the field.
+# ---------------------------------------------------------------------------
+
+FIELD_SMALL_POINTS = "review.small_points"
+SMALL_ANSWER, SMALL_LIST = "answer", "list"
+SMALL_VALUES = (SMALL_ANSWER, SMALL_LIST)
+# The list: one file of the folder of the person, which no step reads to correct; the line of a point has the form of
+# the list of known faults of the prototype mode.
+SMALL_POINTS_FILE = "small-points.md"
+SMALL_POINTS_HEADING = ("# The small points of a local run\n\nEach finding below the threshold and each note of the "
+                        "reviewer of the code, with the number of its issue, while the round for the small points is "
+                        "off (review.small_points = \"list\"). No step corrects them; a later milestone can.\n")
+NOTE_SEVERITY = "note"
+UNREAD_SMALL = "a point that the program could not read: Highest open severity: {severity}"
+# The record of the step that writes the list: no agent result, and its own kind, so no step counts it as an answer.
+KIND_LIST = "small points list"
+LIST_RECORD = "{stamp}-issue-{number}-small-points.json"
+RECORD_SMALL_POINTS, RECORD_LISTED, RECORD_POINTS, RECORD_LIST = "small_points", "listed", "points", "list"
+
+MSG.update({
+    "bad_small_points": "refused: {path}: field {field}: expected answer or list: {value!r}",
+    "small_list": "the round for the small points is off ({field} = list): {path}: {count} added",
+    "small_listed": ("no answer: the round for the small points is off: {points} small points of the report, {count} "
+                     "added to the list {path}: the next step is the verdict, charter-local --verdict"),
+    "small_documents": ("no answer: the gate of the documents failed, and the round for the small points is off: a "
+                        "person changes a necessary document or adds the line No document change: <reason>"),
+})
+
+
+def small_points_mode(contract: Path) -> str:
+    """The round for the small points of a local run, `review.small_points` of the contract of a person: `answer`
+    without a value; a value that is not `answer` or `list` is refused, and the line names the field."""
+    table = cc.load_toml(contract).get(FIELD_SMALL_POINTS.split(".")[0])
+    value = table.get(FIELD_SMALL_POINTS.split(".")[1], SMALL_ANSWER) if isinstance(table, dict) else SMALL_ANSWER
+    if value not in SMALL_VALUES:
+        raise Refused(msg("bad_small_points", path=contract, field=FIELD_SMALL_POINTS, value=value))
+    return value
+
+
+def round_off(start: Start) -> bool:
+    """Whether the round for the small points is off: the field `list`, and not the prototype mode, which has no
+    round."""
+    return getattr(start, "small_points", SMALL_ANSWER) == SMALL_LIST and not prototype(start)
+
+
+def small_points_of(report: str, threshold: str) -> list[tuple[str, str]]:
+    """Each small point of a report of the reviewer of the code: each finding below the threshold with its severity,
+    and each note. With no finding row read and a highest open severity below the threshold that is not `none`, one
+    point that names that severity, so no point is lost."""
+    rows = finding_rows(report)
+    below = [(severity, text) for severity, text in rows
+             if cg.SEVERITIES.index(severity) < cg.SEVERITIES.index(threshold)]
+    named = severity_of(report)
+    if not rows and named in cg.SEVERITIES and named != CLOSED_SEVERITY \
+            and cg.SEVERITIES.index(named) < cg.SEVERITIES.index(threshold):
+        below.append((named, UNREAD_SMALL.format(severity=named)))
+    return below + [(NOTE_SEVERITY, note) for note in note_items(report)]
+
+
+def add_points(path: Path, heading: str, number: int, points: list[tuple[str, str]], head: str) -> int:
+    """Each point into a list of the folder of the person, one line with the number of the issue, the severity, the
+    text, and the commit of the review; a point that the list holds already for the issue is not written again, and
+    the earlier lines stay. Returns the count of the added lines."""
+    try:
+        text = path.read_text()
+    except OSError:
+        text = heading
+    lines = text.splitlines()
+    added = 0
+    for severity, point in points:
+        line = KNOWN_FAULT.format(number=number, severity=severity, text=" ".join(point.split()))
+        if any(each == line or each.startswith(line + KNOWN_FAULT_REVIEW.split("{")[0]) for each in lines):
+            continue
+        lines.append(line + KNOWN_FAULT_REVIEW.format(commit=head))
+        added += 1
+    if added:
+        write_atomic(path, "\n".join(lines) + "\n")
+    return added
 
 
 # ---------------------------------------------------------------------------
@@ -2480,6 +2562,8 @@ def review(contract: Path, root: Path, number: int, skill: Path | None) -> int:
 # The kinds of an answer, the outcome of an answer that the push ended, and the branch that keeps a failed answer.
 KIND_ANSWER, KIND_SMALL = "answer", "small points"
 ANSWERED = "answered"
+# The outcome of the record of the step that writes the small points into the list (work-item-316).
+LISTED = "listed"
 ANSWER_BRANCH = "run/{number}-answer-{stamp}"
 ANSWER_RECORD = "{stamp}-issue-{number}-answer.json"
 # The message of the commit of an answer: its own, so the history tells it from the first commit; the form `commit` of
@@ -2713,6 +2797,44 @@ class AnswerRecord(Record):
         return target
 
 
+class ListRecord(Record):
+    """The record of the step that writes the small points into the list, with the round for the small points off: the
+    record of a run with no agent result, with the kind, the round, the commit that it answered, the value of the field,
+    the count of the added points, the count of the points of the report, and the path of the list."""
+
+    def __init__(self, start: Start, round_: int, answered: str, url: str):
+        super().__init__(start)
+        self.round, self.answered, self.url = round_, answered, url
+        self.listed, self.points, self.list = 0, 0, ""
+
+    def write(self, outcome: str, reason: str) -> Path:
+        path = super().write(outcome, reason)
+        data = json.loads(path.read_text())
+        data.update({"kind": KIND_LIST, "round": self.round, "answered": self.answered,
+                     RECORD_SMALL_POINTS: SMALL_LIST, RECORD_LISTED: self.listed, RECORD_POINTS: self.points,
+                     RECORD_LIST: self.list})
+        stamp = self.began.strftime("%Y%m%dT%H%M%S%fZ")
+        target = path.with_name(LIST_RECORD.format(stamp=stamp, number=self.start.number))
+        path.unlink()
+        target.write_text(json.dumps(data, indent=2) + "\n")
+        return target
+
+
+def list_small_points(start: Start, report: str, head: str, round_: int, threshold: str, url: str) -> str:
+    """With the round for the small points off: each small point of the newest report into the list of the folder of
+    the person, a line that says so, and the record of the step. No agent, no commit, no push, and no step of the
+    isolation. Returns the reason of the end of the loop."""
+    record = ListRecord(start, round_, head, url)
+    points = small_points_of(report, threshold)
+    path = start.folder / SMALL_POINTS_FILE
+    record.points, record.list = len(points), str(path)
+    record.listed = add_points(path, SMALL_POINTS_HEADING, start.number, points, head)
+    answer_say(msg("small_list", field=FIELD_SMALL_POINTS, path=path, count=record.listed))
+    reason = msg("small_listed", points=record.points, count=record.listed, path=path)
+    print(msg("record", path=record.write(LISTED, reason)))
+    return reason
+
+
 def keep(start: Start, commit: str | None) -> None:
     """The commit of a failed answer on a new local branch; `run/<N>` does not change."""
     if commit is None:
@@ -2868,11 +2990,25 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None, by_perso
                 continue
             facts = local_facts(start, pr, issue, changed_paths(root, base), head)
             begin, reason, values = cg.answer_of(facts, effective, by_person)
+            at_limit = None if begin or not reason_is(reason, ("answer_limit",)) \
+                else cg.small_points_at_limit(facts, effective)
+            if round_off(start) and (at_limit is not None or (begin and values.get(cg.OUT_SMALL) == "true")):
+                # The round for the small points is off: the points go into the list, and no agent starts for them.
+                # A failed gate of the documents is no small point: a person corrects it, and the verdict is not
+                # ready until then.
+                threshold = str(effective.values.get(cg.FIELD_REVIEW_THRESHOLD, cg.DEFAULT_REVIEW_THRESHOLD))
+                round_ = int(values.get(cg.OUT_ROUND) or 0) if begin else at_limit[1]
+                reason = list_small_points(start, reports[-1].read_text(), head, round_, threshold, url)
+                code = cc.PASS
+                if cg.documents_fault(facts, effective):
+                    reason, code = msg("small_documents"), PERSON_DECIDES
+                print(msg("decision", reason=reason))
+                print(msg("end", reason=reason, url=url, report=reports[-1]))
+                return code
             if not begin:
                 code = exit_of(reason)
                 # At the limit with only small points open no answer starts, also not for a person; the verdict has no
                 # condition on the limit, so the loops are closed and the next step is the verdict.
-                at_limit = cg.small_points_at_limit(facts, effective) if reason_is(reason, ("answer_limit",)) else None
                 if at_limit is not None:
                     reason = msg("small_at_limit", reviewer=at_limit[0], rounds=at_limit[1], limit=at_limit[2])
                     code = cc.PASS
@@ -3403,6 +3539,10 @@ def verdict_facts(start: Start, pr: dict, issue: dict, base: str, head: str, res
         # The mode: a report is open with an open high finding, else closed; a finding below `high` and a note are in
         # the list of known faults, so no small point is open.
         facts[cg.FACT_CODE_REVIEW_REPORTS] = [prototype_severity(path.read_text()) for path in reports]
+    elif round_off(start):
+        # The round for the small points is off: the small points go into the list, so the verdict treats them as
+        # answered (work-item-316). Each other reason of the verdict stays.
+        facts[cg.FACT_SMALL_POINTS] = True
     if reports:
         newest = reports[-1].read_text()
         facts[cg.FACT_CODE_REVIEW_TESTS] = cg.test_judgments(newest)
@@ -5417,6 +5557,7 @@ def run_list(contract: Path, root: Path, numbers: list[int], skill: Path | None,
     check_needs(needs)
     isolation = isolation_of(contract)
     run_mode(contract)          # each step reads the mode; the list refuses another value at its start
+    small_points_mode(contract)  # and the round for the small points
     try:
         ccont.check_built(contract.resolve().parent, isolation)
     except ccont.Refused as e:
@@ -5535,6 +5676,7 @@ def add_list(contract: Path, numbers: list[int], needs: dict[int, list[int]] | N
         raise Refused(msg("queue_no_contract", path=contract))
     needs = {n: list(found) for n, found in (needs or {}).items() if found}
     run_mode(contract)
+    small_points_mode(contract)
     if not lines_on(contract):
         if needs:
             raise Refused(msg("needs_off", option="--add", path=contract, field=FIELD_LINES_ON,

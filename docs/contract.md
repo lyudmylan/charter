@@ -69,6 +69,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `lines.count` | count | The number of lines of a list of a local run, in the contract of a person: a whole number of 1 or more. Only `charter-local --queue` with the flag `lines.on` reads it: the list works on that number of lines at the same time, each line in a copy of its own, from one common list; `--lines N` of the command wins over it for one start. Without a value: 3. A value of 0, a negative number, a number that is not whole, a text, or a flag fails the checks, and the message names the field; a contract with no value reads as before, and `charter-person` writes none. With the flag off, no command reads it. See "The list of a local run". Needs the version 0.5.11 of the core |
 | `lines.merge_line` | flag | The flag of the merge line of a list of a local run, in the contract of a person. Only `charter-local --queue` with the flag `lines.on` reads it. With `true`, each line of the list is a build line that takes an issue to `ready`, the decision of the verdict with no merge, and takes the next issue, and one merge line of the program of the list, in a copy of its own, merges the ready change requests one at a time, in the order in which they became ready; the merge line is not in the number of lines. Without a value: `false`, and each line merges as before; a contract with no value reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. With the flag `lines.on` off, no command reads it. See "The list of a local run". Needs the version 0.5.16 of the core |
 | `run.mode` | text | The mode of a local run, in the contract of a person: `product` or `prototype`. Without a value: `product`, and each command of `charter-local` works as before; `charter-person` writes no value, and its template names the field in a comment. A command of the local run refuses another value at its start, and its line names the field and its values. See "The prototype mode of a local run". Needs the version 0.5.20 of the core |
+| `review.small_points` | text | The round for the small points of a local run, in the contract of a person: `answer` or `list`. Without a value: `answer`, and the round runs as before, with each output, record, and exit code of before; `charter-person` writes no value, and both templates of a contract name the field in a comment. With `list` the round is off: the small points go into a list of the folder of the person, and no agent starts for them. It acts in a local run only: the code host does not read it. A command of the local run refuses another value at its start, and its line names the field and its values. See "The list of the small points of a local run". Needs the version 0.5.22 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
@@ -2551,6 +2552,47 @@ workflows on the code host do not read it.
     writes no such field. The text of the change request gets, after the text of the form of `[request]`, an empty
     line and the line `Prototype mode: this change was made in the prototype mode of a local run, and its review
     looked for cheating only.`
+
+### The list of the small points of a local run
+
+The round for the small points costs agent turns and time for points that are below the threshold by their
+definition: in one round of 56 issues on a real repo it ran 45 times and changed 43 files (version 0.5.22). The person
+turns it off with the field `review.small_points`, `[review] small_points = "list"`, in the contract of a person.
+Without a value, or with `answer`, each command works as before, with each output, record, and exit code of before.
+Another value is refused at the start of each command but `--stop`, with the line `refused: <contract>: field
+review.small_points: expected answer or list: <value>`. The field acts in a local run only: the workflows on the code
+host and the commands `charter_gate.py answer` and `charter_gate.py verdict` on the facts of the code host do not read
+it, and there the round runs as before. In the prototype mode the round does not run already, and the field has no
+effect.
+
+1. The answer. With the round off, when the decision of `charter-local --answer` starts the answer on the small points
+   (the loops closed below `review.threshold` with a small point open), and also at the limit of rounds with only small
+   points open, the program starts no agent for them: no answer, no commit, no push, and no step of the isolation. A
+   finding at the threshold or above still gets the answer of the review loop as before.
+2. The list. Each small point of the newest report of the reviewer of the code, each finding below the threshold and
+   each note, goes into one file of the folder of the person, `small-points.md`, apart from `known-faults.md` of the
+   prototype mode, one line `- #N: <severity>: <text> (review of <commit>)`, with the word `note` for a note. A report
+   whose highest open severity is below the threshold but whose rows the program cannot read gives one point that names
+   that severity. A later run adds its points and keeps the earlier lines; a point that the list holds for the same
+   issue is not written again. No step reads the list to correct it: a later milestone can.
+3. The end. The program prints `answer: the round for the small points is off (review.small_points = list): <path>:
+   <count> added`, then `for the person: no answer: the round for the small points is off: <points> small points of the
+   report, <count> added to the list <path>: the next step is the verdict, charter-local --verdict; ...`, and ends with
+   the exit code 0, as a closed loop.
+4. The gate of the documents. A failed gate of the documents is no small point of a reviewer and goes into no list.
+   With the round off no agent answers it: after the list, the answer ends with the exit code 3 and the line `for the
+   person: no answer: the gate of the documents failed, and the round for the small points is off: a person changes a
+   necessary document or adds the line No document change: <reason>; ...`. The verdict stays not ready until then.
+5. The record. The step writes `records/<stamp>-issue-<N>-small-points.json`: the kind `small points list`, the outcome
+   `listed`, `small_points` `list`, `listed` (the count of the added points), `points` (the count of the small points of
+   the report), `list` (the path of the list), `answered` (the head commit), and `round`. It holds no agent result:
+   `turns`, `duration_seconds`, `measured_seconds`, and `cost_usd` are null, and the measure of a list counts no agent
+   start for it. No step counts it as an answer or as the run.
+6. The verdict. With the round off, the verdict of a local run (both parts) treats the change request as one whose small
+   points are answered: the fact `small_points_answered` is true, so no reason `merge: no merge yet: the answer on the
+   small points of the reviewers comes first` and no reason that the answer on the small points was not started at the
+   limit. Each other reason stays. The verdict writes no list: only `charter-local --answer` fills it, so a person
+   runs `--answer` before the verdict.
 
 ### The list of a local run
 

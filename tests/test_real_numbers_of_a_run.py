@@ -268,7 +268,8 @@ class Texts(unittest.TestCase):
         """work-item-315, check 4."""
         versions = {json.loads((ROOT / name / ".claude-plugin" / "plugin.json").read_text())["version"]
                     for name in ("charter", "charter-practices")}
-        self.assertEqual(versions, {"0.5.21"})
+        self.assertEqual(len(versions), 1)
+        self.assertGreaterEqual(tuple(int(part) for part in versions.pop().split(".")), (0, 5, 21))
         contract = (ROOT / "docs" / "contract.md").read_text()
         for text in ("version 0.5.21", "the sums over each result", "`stream-json`", "`measured_seconds`",
                      "`--verbose`"):

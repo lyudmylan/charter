@@ -45,6 +45,9 @@ approvals = 1
 threshold = "medium"
 # The reviewer of the code is in its shadow period: its open findings block nothing yet.
 code_blocks = false
+# The round for the small points acts in a local run only, in the contract of a person: small_points = "list" turns it
+# off there, and each small point goes into a list. On the code host the round runs, and this field has no effect.
+# small_points = "answer"
 
 # The Build phase: each work item has its plan, plans/<part>.md, before the code.
 [build]

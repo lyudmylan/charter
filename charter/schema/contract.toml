@@ -75,6 +75,10 @@ note = "The lowest severity of a finding that keeps the review loop open. Below 
 kind = "flag"
 note = "An open finding of the reviewer of the code makes the change request not ready. Without it, or with false, the reviewer of the code is in its shadow period: the verdict prints its state and blocks nothing."
 
+[fields."review.small_points"]
+kind = "text"
+note = "The round for the small points of a local run, in the contract of a person: answer or list. No other value. Without a value: answer, and the round runs as before. With list, the round is off in a local run: charter-local --answer starts no agent for the small points, each finding below review.threshold and each note of the newest report of the reviewer of the code goes into small-points.md of the folder of the person with the number of the issue and the severity, and the verdict treats the small points as answered. It acts in a local run only: the code host does not read it. A command of the local run refuses another value."
+
 # --- The Build phase ---
 
 [fields."build.plan_before_code"]

@@ -271,6 +271,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not prototype_mode_of_a_local_run(work):
         return False
+    if not small_points_list_of_a_local_run(work):
+        return False
     if not one_rule_on_both_sides(work):
         return False
     if not list_of_a_local_run(work):
@@ -998,7 +1000,8 @@ elif args[:2] == ["pr", "view"]:
 # agent of an answer, with FAKE_ANSWERS, ends with those lines. With FAKE_NO_SEVERITY the report has no line of the
 # highest open severity, and FAKE_SUBTYPE is the subtype of the result of an agent, `success` by default. With
 # FAKE_CHANGE_REQUEST, the reviewer copies the file `change-request.md` of its review folder to that path. With
-# FAKE_ISSUE_BODY, the fake `gh` gives that text of the issue.
+# FAKE_ISSUE_BODY, the fake `gh` gives that text of the issue. With FAKE_NOTES, the report holds that text after its
+# table of findings.
 LOCAL_DOCKER = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
 args = sys.argv[1:]
@@ -1024,7 +1027,8 @@ if any(a.endswith(",target=/review,readonly") for a in args):
     questions = "".join("\nQ%d: yes" % n for n in range(1, 6)) if os.environ.get("FAKE_QUESTIONS") else ""
     report = ("The review is done.\n<!-- charter-code-review -->\nCommit: " + head + questions +
               "\n\n| # | where | finding | severity |\n|---|---|---|---|\n| 1 | src/app.py:1 | The greeting has no test. | "
-              + severity + " |" + ("" if incomplete else "\n\nFiles not read: none") +
+              + severity + " |" + ("\n\n" + os.environ["FAKE_NOTES"] if os.environ.get("FAKE_NOTES") else "") +
+              ("" if incomplete else "\n\nFiles not read: none") +
               ("" if os.environ.get("FAKE_NO_SEVERITY") else "\n\nHighest open severity: " + severity))
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": report,
                       "num_turns": 5, "duration_ms": 20000, "total_cost_usd": 0.08}))
@@ -1616,6 +1620,79 @@ def prototype_steps(work: Path, clone: Path, folder: Path, origin: Path, fake: P
                             text=True)
     return step("the prototype mode of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "known-faults", "HEAD (no branch)"))
+
+
+SMALL_NOTE = "The name of the greeting is short."
+
+
+def small_points_list_of_a_local_run(work: Path) -> bool:
+    """The scenario "the list of the small points of a local run" (work-item-316): with the clone, the bare origin, and
+    the folder of the scenario "a local run", its fake `gh` and fake `docker` on the path, and a contract of the person
+    with `review.small_points = "list"`: a run of issue 49, a review whose report holds only a low finding and a note,
+    and `charter-local --answer` that starts no agent and writes both points into `small-points.md` with the number of
+    the issue and the severity; a record that names the round off and the count 2; a verdict with no reason on the small
+    points; and the clone on `main` with no change. The contract of the scenario "a local run" is written back at the
+    end."""
+    clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
+    contract = folder / CONTRACT
+    written = contract.read_text()
+    contract.write_text(written.replace("code_blocks = false\n", 'code_blocks = false\nsmall_points = "list"\n', 1))
+    try:
+        return small_points_steps(work, clone, folder, origin, fake, contract)
+    finally:
+        contract.write_text(written)
+
+
+def small_points_steps(work: Path, clone: Path, folder: Path, origin: Path, fake: Path, contract: Path) -> bool:
+    name = "the list of the small points of a local run"
+    log = work / "small-points.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token", "FAKE_LOG": str(log)}
+    local = [str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone), "--issue", "49"]
+    run = subprocess.run(local, cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step(f"{name}, the run", run, 0, "outcome: published"):
+        return False
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/49"], capture_output=True, text=True).stdout.strip()
+    log.unlink()
+    listed = folder / "small-points.md"
+    answer = subprocess.run([*local, "--answer"], cwd=work, capture_output=True, text=True, check=False,
+                            env={**env, "FAKE_HEAD": head, "FAKE_SEVERITY": "low",
+                                 "FAKE_NOTES": f"## Notes\n\n- {SMALL_NOTE}",
+                                 "FAKE_ANSWERS": "Corrected: the greeting has no test: a test"})
+    if not step(f"{name}, the answer starts no agent", answer, 0,
+                f"answer: the round for the small points is off (review.small_points = list): {listed}: 2 added",
+                "the next step is the verdict, charter-local --verdict", absent=("answer: the small points", "refused")):
+        return False
+    calls = [json.loads(each) for each in log.read_text().splitlines()]
+    agents = [c for c in calls if c[:1] == ["docker"] and "--check" not in c
+              and not any(a.endswith(",target=/review,readonly") for a in c)]
+    pushed = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/49"], capture_output=True, text=True).stdout.strip()
+    shown = subprocess.CompletedProcess([], 0 if not agents and pushed == head else 1, json.dumps(agents), "")
+    if not step(f"{name}, no agent, no commit, and no push", shown, 0):
+        return False
+    if not step(f"{name}, the list", file(listed), 0, f"- #49: low: src/app.py:1: The greeting has no test. (review "
+                f"of {head})", f"- #49: note: {SMALL_NOTE} (review of {head})"):
+        return False
+    records = sorted((folder / "records").glob("*-issue-49-small-points.json"))
+    record = subprocess.CompletedProcess([], 0 if len(records) == 1 else 1, records[0].read_text() if records else "", "")
+    if not step(f"{name}, the record", record, 0, '"kind": "small points list"', '"small_points": "list"',
+                '"listed": 2', '"cost_usd": null', '"turns": null'):
+        return False
+    tier = contract.read_text()
+    contract.write_text(tier.replace('approver = "leader"', 'approver = "agent"')
+                        .replace("code_blocks = false", "code_blocks = true"))
+    try:
+        verdict = subprocess.run([*local, "--verdict"], cwd=work, capture_output=True, text=True, check=False,
+                                 env={**env, "FAKE_HEAD": head})
+    finally:
+        contract.write_text(tier)
+    if not step(f"{name}, the verdict", verdict, 0, "ready\n", f"merge: merged at {head}",
+                absent=("small points", "a person merges")):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step(f"{name}, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "small-points", "HEAD (no branch)"))
 
 
 def one_rule_on_both_sides(work: Path) -> bool:
