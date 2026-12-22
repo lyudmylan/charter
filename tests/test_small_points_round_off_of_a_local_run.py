@@ -107,6 +107,20 @@ class Field(Answer):
         self.assertIn(f"refused: {self.contract}: field review.small_points: expected answer or list: 'skip'",
                       result.stdout + result.stderr)
         self.assertEqual(self.calls(self.docker_log), [])
+        # The verdict, another command that reads the contract, refuses it too, and merges nothing.
+        verdict = Verdict("test_the_round_off_counts_as_answered_small_points")
+        verdict.setUp()
+        try:
+            verdict.agent_tier()
+            verdict.set_contract("code_blocks = true", 'code_blocks = true\nsmall_points = "skip"')
+            verdict.write_report(verdict.head, "low")
+            done = verdict.verdict()
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn(f"refused: {verdict.contract}: field review.small_points: expected answer or list: 'skip'",
+                          done.stdout + done.stderr)
+            self.assertEqual(verdict.merges(), [])
+        finally:
+            verdict.doCleanups()
 
 
 class List(Answer):

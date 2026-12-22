@@ -73,12 +73,15 @@ it: the shared gate `documents` still fails, so the verdict is never ready with 
 
 - New `tests/test_small_points_round_off_of_a_local_run.py`, with the fixture of `tests/test_local_answer.py` (its fake
   `gh` and fake `docker`, the reviewer report with a note added) and of `tests/test_local_verdict.py`:
-  - `Field.test_without_the_field_the_round_runs_as_today` (check 1),
+  - `Field.test_without_the_field_the_round_runs_as_today` (check 1; another value is refused by `--answer` and by
+    `--verdict`),
   - `List.test_each_small_point_goes_into_the_list_and_no_agent_starts` (check 2),
   - `List.test_the_list_keeps_earlier_points_and_holds_each_once` (check 3),
   - `List.test_a_finding_at_the_threshold_still_gets_its_answer` (check 4),
   - `Record.test_the_record_names_the_round_off_and_the_count` (check 5),
   - `Verdict.test_the_round_off_counts_as_answered_small_points` (check 6),
+  - `Documents.test_a_failed_gate_of_the_documents_goes_to_a_person` (check 6: with the round off, a failed gate of
+    the documents goes into no list, no agent starts, and a person decides, exit code 3),
   - `CodeHost.test_the_decisions_of_the_code_host_do_not_change` (check 7: `charter_gate.py answer` and `verdict`
     on the facts of the code host, with and without the field),
   - `Texts.test_the_version_and_the_documents` (check 8).
