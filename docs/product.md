@@ -182,6 +182,10 @@ check commands, and an agent that finds the task not possible says so, and the i
 looks for cheating only, with five questions; only a high finding goes back to the agent, one time, and each other
 finding and note goes into a list of known faults in the folder of the person, which blocks nothing. The records and
 the text of the change request say that the change was made in that mode.
+A person who wants a faster and cheaper cycle turns the round for the small points of a local run off with one field
+of the contract of a person, `review.small_points = "list"`: no agent starts for a finding below the threshold or a
+note, each such point goes into one list in the folder of the person with the number of its issue and its severity,
+and waits for a later milestone, and the verdict does not wait for them. On the code host the round runs as before.
 
 ## Who does the work
 

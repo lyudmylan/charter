@@ -77,6 +77,10 @@ approvals = 1
 threshold = "medium"
 # The findings of the reviewer of the code block nothing, and a person merges, until the person sets this to true.
 code_blocks = false
+# The round for the small points, in a local run only: "answer", or "list" to turn it off. With "list" no agent starts
+# for a finding below the threshold or a note; each goes into small-points.md of this folder, with the number of the
+# issue and the severity, for a later milestone. Without a value: "answer".
+# small_points = "list"
 
 # The check commands of the repo. They run in the clone.
 [checks]
