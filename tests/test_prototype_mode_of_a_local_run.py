@@ -446,7 +446,8 @@ class Review(Temp):
                          ["app.py:1: A fake count. (high)"])
         # A high row that the program cannot read, under a final line `high`: an open high finding, not a closed report.
         unread = prototype_report(rows=(("app.py:9", "Result is hard-coded", "High (Q2)"),))
-        self.assertEqual(cl.prototype_points(unread)[0], [cl.UNREAD_HIGH.format(severity="high")])
+        self.assertEqual(cl.prototype_points(unread)[0], [cl.UNREAD_HIGH.format(severity="high") + cl.UNREAD_ROWS.format(
+            rows="app.py:9 | Result is hard-coded | High (Q2)")])
         self.assertEqual(cl.prototype_severity(unread), "high")
         # A report with no answer to a question is not complete: a second try, then no report.
         result = self.local("--issue", "7", "--review", FAKE_REPORTS=json.dumps([prototype_report(drop=4)]))

@@ -1490,6 +1490,7 @@ QUESTION_ANSWER = re.compile(r"^\s*(?:[-*+]\s+)?[`*]*Q\s?([1-9])[`*]*\s*[:.]\s*[
 PROTOTYPE_THRESHOLD = "high"
 CLOSED_SEVERITY = "none"
 UNREAD_HIGH = "the report names a high finding that the program could not read: Highest open severity: {severity}"
+UNREAD_ROWS = "; the rows with no severity that the program reads: {rows}"
 SEVERITY_WORD = re.compile(r"^[`*_]*(" + "|".join(cg.SEVERITIES) + r")[`*_]*$", re.IGNORECASE)
 # The mark of the change request of the mode, after the text of the form of `[request]`.
 PROTOTYPE_REQUEST_LINE = ("Prototype mode: this change was made in the prototype mode of a local run, and its review "
@@ -1689,6 +1690,16 @@ def finding_rows(report: str) -> list[tuple[str, str]]:
     return rows
 
 
+def unread_rows(report: str) -> list[str]:
+    """Each numbered row of a table of findings whose last cell is not a severity that the program reads, as its text."""
+    rows = []
+    for line in report.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")] if line.strip().startswith("|") else []
+        if len(cells) >= 2 and cells[0].isdigit() and not SEVERITY_WORD.match(cells[-1]):
+            rows.append(" | ".join(cells[1:]))
+    return rows
+
+
 def note_items(report: str) -> list[str]:
     """Each item under the heading `Notes` of a report, to the next heading or the line `Files not read:`."""
     notes, inside = [], False
@@ -1722,7 +1733,8 @@ def prototype_points(report: str) -> tuple[list[str], list[tuple[str, str]]]:
     others += [("note", note) for note in note_items(report)]
     named = severity_of(report)
     if not highs and named and cg.SEVERITIES.index(named) >= cg.SEVERITIES.index(PROTOTYPE_THRESHOLD):
-        highs.append(UNREAD_HIGH.format(severity=named))
+        unread = unread_rows(report)
+        highs.append(UNREAD_HIGH.format(severity=named) + (UNREAD_ROWS.format(rows="; ".join(unread)) if unread else ""))
     return highs, others
 
 
