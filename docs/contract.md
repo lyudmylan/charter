@@ -2336,7 +2336,8 @@ person started with one, else `null` (version 0.5.4); `check_sources`, for each 
 or `kept` (a kept result), or `null` for an answer that ended before its checks (version 0.5.19; a record with no such
 field reads as before); `request_text`, what happened to the text of the change request after the answer: `written`,
 `no summary`, `refused` (a hit of private material), `failed` (the call of `gh` failed), or `null` for an answer that
-ended before, such as a failed answer (version 0.5.23; a record with no such field reads as before). Nothing of the record goes into the clone or the change request.
+ended before, such as a failed answer (version 0.5.23; a record with no such field reads as before). Nothing of the
+record goes into the clone or the change request.
 
 The exit code: 0 the loops closed (no open finding at the threshold or above, and no answer on the small points left
 to run, and, since the version 0.5.4, the limit of rounds with only small points open, whose line names the next
@@ -2345,9 +2346,8 @@ cannot run (no `gh`, no tool of the isolation); 3 a person decides: the limit of
 `For a person:` of the newest answer, changed files that the report did not read, a contract with no limit of
 rounds, a contract whose `run.answer_start` is not `factory`, an open report of a head commit that an answer with
 no changed path handled already, or a new text of the change request with private material (version 0.5.23). The
-line for the person names the cause; in each of these cases a person can start
-one more answer with `--by person`, and the answer on the small points at the limit does not start, also not for a
-person (version 0.5.4). The exit code 3 also ends a turn on the main branch that did not resolve, with its line
+line for the person names the cause; in each of these cases a person can start one more answer with `--by person`,
+and the answer on the small points at the limit does not start, also not for a person (version 0.5.4). The exit code 3 also ends a turn on the main branch that did not resolve, with its line
 `merge: a person merges: ...` and no line `reason:` after it, so `--queue` stops the issue for a person with that
 line, by its prefix `merge: `, after the name of its step: `#N: waits for a person: answer: merge: a person merges:
 ...`; a person then merges the main branch by hand (version 0.5.5). The template of the contract of a person writes
