@@ -85,10 +85,11 @@ code host.
    `duration_seconds`, and `cost_usd` are the sums over both results, and the arguments of claude of the start are
    the output form that the plan names.
    test: `tests/test_real_numbers_of_a_run.py::Local.test_a_run_of_two_parts_holds_the_sum`
-3. The record of a local run, of a review, and of an answer holds the measured time of the step beside
-   `duration_seconds`: with a stand-in agent that waits a known time and reports a lower `duration_ms`, the measured
-   field is at least the time of the wait, and `duration_seconds` is the reported sum; a record of today with no such
-   field reads as before in the measure of a list.
+3. The record of a local run, of a review, of an answer, and of the turn of the main branch holds the measured time
+   of the step beside `duration_seconds`: with a stand-in agent that waits a known time and reports a lower
+   `duration_ms`, the measured field is at least the time of the wait, and `duration_seconds` is the reported sum; the
+   record of the turn of the main branch holds `measured_seconds` of at least the wait and the sum of the reported
+   turns; a record of today with no such field reads as before in the measure of a list.
    test: `tests/test_real_numbers_of_a_run.py::Measured.test_the_record_holds_the_measured_time_of_the_step`
 4. Both manifests name the same version after 0.5.20; `docs/contract.md` names the sums over each part, the output
    forms, the field of the measured time, and that version; `docs/decisions.md` holds the row; `docs/product.md`

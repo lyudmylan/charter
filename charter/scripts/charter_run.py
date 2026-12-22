@@ -111,7 +111,7 @@ Commands:
                                        file of DIR that is missing or a link adds no text, as before.
 
 FILE of --issue is the issue as JSON of the code host: number, title, body, state. FILE of --agent is the
-JSON that `claude -p --output-format json` printed.
+output that `claude -p` printed: a single object, a list, or the lines of `stream-json`.
 
 Exit codes: 0 pass, 1 blocked, 2 the command could not run. The message names the cause.
 """

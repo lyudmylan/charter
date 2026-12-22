@@ -28,6 +28,7 @@ import charter_local as cl  # noqa: E402
 import charter_review as rv  # noqa: E402
 import charter_run as cr  # noqa: E402
 import test_local_answer as la  # noqa: E402
+import test_local_main_branch as lmb  # noqa: E402
 import test_local_review as lrv  # noqa: E402
 import test_local_run as lr  # noqa: E402
 
@@ -233,6 +234,16 @@ class Measured(unittest.TestCase):
         answers = answer.records()
         self.assertTrue(answers)
         self.assert_measured(answers[0], 1)
+        # The turn of the main branch: a conflict with the main branch, one turn of the agent, its sum of turns.
+        main = fixture(self, lmb.Record, "test_the_record_names_the_turn_and_its_cost")
+        main.move_main({"app.py": "print('main')\n"})
+        result = main.review(FAKE_SEVERITIES='["none"]', FAKE_CHANGES=json.dumps({"app.py": "print('both')\n"}),
+                             FAKE_FIRST=json.dumps(FIRST_PART), FAKE_WAIT=str(WAIT), FAKE_DURATION_MS=str(REPORTED_MS))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        turns = main.main_records()
+        self.assertEqual(len(turns), 1)
+        self.assert_measured(turns[0], 1)
+        self.assertEqual(turns[0]["turns"], FIRST_PART["num_turns"] + 4)
         # A record of before, with no such field: the measure of a list reads its cost as before.
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
