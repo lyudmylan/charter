@@ -42,8 +42,10 @@ call, so these sums stay. `numbers` of `charter_run.py` sums over the `--agent` 
   - `tests/test_real_numbers_of_a_run.py::Sum.test_the_numbers_are_the_sums_over_each_part_of_the_work`: 0.35
     becomes 0.25; the line `Run:` and the comment of the outcome 0.60 become 0.50.
   - `tests/test_real_numbers_of_a_run.py::Local.test_a_run_of_two_parts_holds_the_sum`: 0.1 + 0.42 becomes 0.42.
+- An existing test that reads the changed documents and does not change (check 5):
   - `tests/test_real_numbers_of_a_run.py::Texts.test_the_version_and_the_documents`: `docs/product.md` no longer says
-    that the cost is summed; the test asks for the measured time only, as before (no change expected).
+    that the cost is summed; the test asks for the measured time only, as before, so it must still pass on the new
+    text, and the wrapped lines keep the phrase "measured time of the step" on one line.
 - `tests/product.py`, the scenario "the real numbers of a run of an agent": the second result holds the running total
   0.30 after 0.05; the record and the line `Run:` name 0.30; turns 5 and the duration stay (check 7).
 
