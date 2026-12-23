@@ -1,8 +1,11 @@
 # Plan: each small point of this milestone is corrected or dropped with a reason (#320)
 
-Intent: `intents/work-item-320.md`, checks 1 to 4.
+Intent: `intents/work-item-320.md`, checks 1 to 5.
 
 ## The points
+
+The summary of the change request names each of the four points with one line: the point, `corrected` or
+`dropped`, and for a dropped point its reason, in the words of the intent (check 5, by the leader).
 
 1. "no automatic check shows that the reviewer starts fresh, in a step of its own" (#319): corrected, with one new
    test and one new step of the product test. No code changes: `review_folder` of `charter/scripts/charter_local.py`
@@ -30,7 +33,7 @@ Intent: `intents/work-item-320.md`, checks 1 to 4.
      `answers.md`, or `judgments.md`; the `command.md` of `review-1` names the new head commit of `run/7`, and the
      one of `review-0` the first head;
    - the sources of the two `/review` mounts differ, and neither stays after the step;
-   - the brief (`-p`) of each start of the reviewer names no earlier report (`earlier`) and no record (`records`).
+   - the brief (`-p`) of each start of the reviewer names no earlier report (`earlier`) and no record (`record`, which also matches `records`).
 2. `tests/product.py`, the function `prototype_steps`: after the step "a review with a low finding and no answer", a
    new step "the prototype mode of a local run, the reviewer in a step of its own". The stand-in `docker` of the
    scenario already logs each call to `FAKE_LOG` (`prototype.log`); the step reads the calls of that log after the

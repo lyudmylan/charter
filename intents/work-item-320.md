@@ -1,6 +1,8 @@
 # Intent: each small point of this milestone is corrected or dropped with a reason
 
-Work item: #320. Approval: the merge of the change request that carries this file and its code.
+Work item: #320. Approval: the merge of the change request that carries this file and its code, by the leader,
+the approver of the high tier of its tests; this intent rests on no earlier intent. Whether this change request may
+carry the intent with the code, for an issue that names its intent, is the leader's decision at that merge.
 
 ## Goal
 
@@ -35,9 +37,8 @@ Each small point of this milestone is corrected or dropped with a reason.
   summary, and a person decides.
 - The product test. The scenario "the prototype mode of a local run" of `tests/product.py` gets one new step, "the
   prototype mode of a local run, the reviewer in a step of its own": the review of that scenario is one call of its
-  stand-in `docker` with a mount `/review` and the clone read only, apart from the call of the agent of the run. When
-  the stand-in `docker` of the scenario logs no calls today, the plan names how the step reads them (for example a log
-  file that the stand-in writes, as the fake `docker` of the test file does).
+  stand-in `docker` with a mount `/review` and the clone read only, apart from the call of the agent of the run, as
+  the log of the calls of that stand-in shows.
 - Point 2, dropped: "the intent is added in the same change request as the code, although the issue names it; the
   leader confirms the path". The reason: the change request #321 is merged, and its intent stands at the path that the
   issue named, `intents/work-item-315.md`; the merge by the leader confirmed that path and approved the intent with the
@@ -67,9 +68,8 @@ Each small point of this milestone is corrected or dropped with a reason.
 
 ## Acceptance checks
 
-Checks 1 to 4 are automatic, with the stand-in tools of the tests: no model, no network, and no code host. This
-intent has no manual check: the drops of points 2, 3, and 4 are read by the leader in the summary of the change
-request, at the merge.
+Checks 1 to 4 are automatic, with the stand-in tools of the tests: no model, no network, and no code host. Check 5
+is manual, by the leader, because a reason of a drop is a judgment.
 
 ## Automatic checks
 
@@ -93,4 +93,6 @@ request, at the merge.
 
 ## Manual checks
 
-None.
+5. Manual, by the leader, at the merge, because a reason is a judgment: the summary of the change request names
+   points 2, 3, and 4, each with `dropped` and its reason in the words of this intent, and the leader accepts each
+   reason.
