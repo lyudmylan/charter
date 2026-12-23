@@ -2001,7 +2001,19 @@ The program, not the agent, does each step, in this order, and stops at the firs
    run: private material stays, ...`, publishes as today, and the verdict gives the merge to a person. The branch
    holds one commit after its base.
 7. `git push origin run/<N>`, with no force.
-8. `gh pr create --base <main branch> --head run/<N>`, with the title and the text of `[request]`.
+8. `gh pr create --base <main branch> --head run/<N>`, with the title and the text of `[request]`. The tries
+   (version 0.5.24): when `gh pr create` fails, the program tries again, three tries in all, each the same call with
+   the same base, branch, title, and text, with a pause of 60 seconds between two tries. Before each pause it prints
+   `local run: the code host refused the change request: try <n> of 3 in 60 seconds`. Before each new try, after the
+   pause, it looks for a change request of the branch, `gh pr list --head run/<N> --base <main branch> --state open
+   --json url`; when one exists, it prints `local run: the code host has a change request of the branch run/<N>
+   already: <url>`, uses its address, creates no second one, and the run ends as `published`. A failed look, or an
+   answer that the program cannot read, counts as no change request, and the next try runs. A first try that passes
+   waits no time and asks nothing more. After the third failed try the run ends with "failed step" and the reason
+   `gh pr create failed after 3 tries: <detail of the last try>`; the branch stays pushed, and after the line
+   `record: <path>` the program prints `for the person: a person can create the change request from the summary in
+   the record: <path>`. The contract holds no field for the tries or the pause; no other command of the code host
+   is tried again.
 
 Each git command of the program runs with `core.hooksPath=/dev/null`. A git or `gh` step that fails gives "failed
 step". After a run that publishes nothing, the clone is back on the branch where it was, nothing is pushed, and the
@@ -2051,6 +2063,15 @@ computer that does not go back, from before the isolation of each start of an ag
 each start and rounded as `duration_seconds`, or `null` when no agent started. `duration_seconds` stays the sum that
 the agent reports. A record with no `measured_seconds` reads as before; the measure of a list reads only `cost_usd`
 of the records.
+The record of a run also holds `summary`, the summary of the agent after the filter of the run, the one that fills
+the text of the change request (after a correction of private material, the summary of that turn), and
+`request_title` and `request_body`, the filled title and text of the change request, the ones that `gh pr create`
+gets (version 0.5.24). They are written at each end after the agent, also at a failed step, a failed check, a failed
+gate, a failed agent, or no change, so a person can create the change request from the record with no other work;
+each is `null` when no agent result exists, such as a run that ends before the agent. The records of a review, an
+answer, the list of the small points, and a turn on the main branch do not hold them. A record with no such field
+reads as before. Since `request_body` is the full filled text, the record of a run that ends at the check of
+private material holds its hits too: a person who shares a record shares that text.
 Nothing of the record goes into the clone or the change request.
 
 ### The review of a local run
