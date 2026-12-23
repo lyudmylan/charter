@@ -38,8 +38,9 @@ The summary of the change request names each of the four points with one line: t
    new step "the prototype mode of a local run, the reviewer in a step of its own". The stand-in `docker` of the
    scenario already logs each call to `FAKE_LOG` (`prototype.log`); the step reads the calls of that log after the
    start of the answer: exactly one call with a mount `,target=/review,readonly` and the mount `,target=/workspace,
-   readonly`; over the whole log, one call of the agent of the run (no `--check` and no `/review`), which is not
-   that call.
+   readonly`; before the start of the answer, at least one call of the agent of the run (no `--check` and no
+   `/review`), which is not that call; after it, no call of an agent. The count of the agents is not taken over the
+   whole log, so an earlier step that starts one more agent does not fail this step.
 
 ## Tests
 

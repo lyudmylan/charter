@@ -1679,12 +1679,15 @@ def prototype_steps(work: Path, clone: Path, folder: Path, origin: Path, fake: P
     # The review is one call of the stand-in docker, with the clone and the review folder read only, apart from the
     # call of the agent of the run, which mounts no review folder.
     calls = [json.loads(each) for each in log.read_text().splitlines()]
-    dockers = [c for c in calls if c[:1] == ["docker"]]
+    def agent(c: list) -> bool:
+        return c[:1] == ["docker"] and "--check" not in c and not any(",target=/review" in a for a in c)
     review = [c for c in calls[before:] if c[:1] == ["docker"] and any(a.endswith(",target=/review,readonly") for a in c)]
-    agents = [c for c in dockers if "--check" not in c and not any(",target=/review" in a for a in c)]
+    started = [c for c in calls[:before] if agent(c)]
+    agents = [c for c in calls[before:] if agent(c)]
     alone = (len(review) == 1 and any(a.endswith(",target=/workspace,readonly") for a in review[0])
-             and len(agents) == 1 and agents[0] not in review)
-    shown = subprocess.CompletedProcess([], 0 if alone else 1, json.dumps({"review": review, "agents": agents}), "")
+             and len(started) >= 1 and not agents and review[0] not in started)
+    shown = subprocess.CompletedProcess([], 0 if alone else 1,
+                                        json.dumps({"review": review, "started": started, "agents": agents}), "")
     if not step("the prototype mode of a local run, the reviewer in a step of its own", shown, 0):
         return False
     if not step("the prototype mode of a local run, the list of known faults", file(folder / "known-faults.md"), 0,
