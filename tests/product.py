@@ -257,6 +257,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not local_run(work):
         return False
+    if not local_run_tries_again(work):
+        return False
     if not review_of_a_local_run(work):
         return False
     if not second_try_of_a_local_review(work):
@@ -1178,6 +1180,70 @@ def local_run(work: Path) -> bool:
     if not step("a local run, the clone has no change", status, 0, "## main", absent=("?", " M", "records")):
         return False
     return model_and_order_of_a_local_run(work)
+
+
+# The fake gh of the scenario "a local run tries the change request again" (work-item-318): the one of the local run,
+# with a first `pr create` that fails, through a count in a file, and a `pr list` that gives no change request.
+TRIES_GH = LOCAL_GH.replace('''elif args[:2] == ["pr", "create"]:
+    print("https://github.com/bob/sample-app/pull/1")
+''', '''elif args[:2] == ["pr", "create"]:
+    count = os.environ["FAKE_CREATE_COUNT"]
+    n = int(open(count).read()) + 1 if os.path.exists(count) else 1
+    open(count, "w").write(str(n))
+    if n == 1:
+        sys.stderr.write("HTTP 502: server error\\n")
+        sys.exit(1)
+    print("https://github.com/bob/sample-app/pull/1")
+elif args[:2] == ["pr", "list"]:
+    print("[]")
+''', 1)
+# The program of `charter-local`, with the pause between two tries of the creation set to no wait: the scenario does
+# not wait one minute. The pause is a constant of the program and no field of the contract.
+NO_PAUSE = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import charter_local as cl; "
+            "cl.CREATE_PAUSE_SECONDS = 0; sys.exit(cl.main(sys.argv[1:]))")
+
+
+def local_run_tries_again(work: Path) -> bool:
+    """The scenario "a local run tries the change request again" (work-item-318): with the clone, the bare origin, and
+    the folder of the scenario "a local run", a fake `gh` whose first `pr create` fails and a fake `docker` on the
+    path, `charter-local` on a ready issue ends with `outcome: published`; the fake `gh` gets two calls of `pr create`
+    and one look for a change request of the branch; the record holds the summary of the agent; and the clone stays on
+    `main` with no change."""
+    clone, folder, fake = work / "local-app", work / "local-person", work / "fake-tries"
+    fake.mkdir()
+    (fake / "gh").write_text(TRIES_GH)
+    (fake / "gh").chmod(0o755)
+    (fake / "docker").symlink_to(work / "fake" / "docker")
+    log = work / "tries.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_CREATE_COUNT": str(work / "tries.count")}
+    before = set((folder / "records").glob("*.json"))
+    run = subprocess.run([sys.executable, "-c", NO_PAUSE, str(ROOT / "charter" / "scripts"), "--contract",
+                          str(folder / CONTRACT), "--root", str(clone), "--issue", "41"], cwd=work,
+                         capture_output=True, text=True, check=False, env=env)
+    if not step("a local run tries the change request again, the run", run, 0, "outcome: published",
+                "local run: the code host refused the change request: try 2 of 3 in 0 seconds",
+                "change request: https://github.com/bob/sample-app/pull/1", absent=("for the person:",)):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    created = [c for c in calls if c[:3] == ["gh", "pr", "create"]]
+    looks = [c for c in calls if c[:3] == ["gh", "pr", "list"]]
+    shown = subprocess.CompletedProcess([], 0 if len(created) == 2 and created[0] == created[1] and len(looks) == 1
+                                        else 1, json.dumps(looks), "")
+    if not step("a local run tries the change request again, two tries and one look", shown, 0,
+                '"--head", "run/41"', '"--state", "open"'):
+        return False
+    records = sorted(set((folder / "records").glob("*.json")) - before)
+    record = subprocess.CompletedProcess([], 0 if len(records) == 1 else 1,
+                                         records[0].read_text() if records else "", "")
+    if not step("a local run tries the change request again, the record", record, 0, '"outcome": "published"',
+                '"summary": "The app greets."', '"request_title": "The app greets"'):
+        return False
+    status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
+                            text=True)
+    return step("a local run tries the change request again, the clone has no change", status, 0, "## main",
+                absent=("?", " M", "records"))
 
 
 # The fake docker of the steps "a local run, the model" and "a local run, the order of a check": the one of the local

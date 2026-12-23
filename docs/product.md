@@ -123,6 +123,9 @@ the agent, `--word`; at the limit with only small points open, the next step is 
 a new summary of the whole change, and the program writes the text of the change request again from the form of the
 person and that summary, after the check of private material, with the same title, so the text of the change request
 of a local run follows the answers. The program writes nothing to the code host but the push and that text.
+A local run tries the creation of its change request again when the code host fails, three tries in all, and uses a
+change request of its branch that already exists in place of a second one; its record keeps the summary of the agent,
+also when the run ends with a failed step, so a person can create the change request from the record.
 A local run tests the merge of the main branch before each review, in a copy
 outside the clone, with the check commands on the merged files; on a conflict or a failed check the agent gets one
 turn to correct it, the program makes and pushes the merge commit, and the reviewer reads it; only a turn that does

@@ -607,6 +607,10 @@ MSG = {
     "private_stays": "private material stays, and the verdict gives the merge to a person: {hit}",
     "private_ok": "no private material in the change",
     "private_turn": "the agent corrects the hits of private material: {count}",
+    "create_again": "the code host refused the change request: try {number} of {tries} in {seconds} seconds",
+    "create_found": "the code host has a change request of the branch {branch} already: {url}",
+    "create_failed": "gh pr create failed after {tries} tries: {detail}",
+    "create_by_person": "for the person: a person can create the change request from the summary in the record: {path}",
 }
 
 
@@ -626,6 +630,10 @@ class Ended(Exception):
         self.outcome, self.reason = outcome, reason
         # The command of a failed check, for the outcome `failed check`; else None.
         self.command: str | None = None
+
+
+class CreateFailed(Ended):
+    """Each try of `gh pr create` failed: the outcome `failed step`, with the reason of the last try and the count."""
 
 
 class Incomplete(Ended):
@@ -1942,14 +1950,43 @@ def gate(start: Start, changed: list[str]) -> None:
         raise Ended(FAILED_GATE, "; ".join(reasons))
 
 
-def publish(start: Start, filled: dict[str, str]) -> str:
-    git(start.root, "push", "--quiet", REMOTE, f"refs/heads/{start.branch}:refs/heads/{start.branch}")
-    result = gh(start.root, "pr", "create", "--base", start.main, "--head", start.branch,
-                "--title", filled[FIELD_TITLE], "--body", filled[FIELD_BODY])
+def branch_request(start: Start) -> str | None:
+    """The address of an open change request of the branch of the run into the main branch, or None: a failed call,
+    an answer that the program cannot read, or an empty list counts as none."""
+    result = gh(start.root, "pr", "list", "--head", start.branch, "--base", start.main, "--state", "open",
+                "--json", "url")
     if result.returncode != 0:
-        raise Ended(FAILED_STEP, msg("step_failed", step="gh pr create", detail=detail_of(result)))
-    lines = result.stdout.strip().splitlines()
-    return lines[-1].strip() if lines else ""
+        return None
+    try:
+        found = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    first = found[0] if isinstance(found, list) and found else None
+    url = first.get("url") if isinstance(first, dict) else None
+    return url.strip() if isinstance(url, str) and url.strip() else None
+
+
+def publish(start: Start, filled: dict[str, str]) -> str:
+    """The push of the branch, then `gh pr create`, up to CREATE_TRIES times (work-item-318). Before each new try: the
+    line of the try, the pause, and the look for a change request of the branch; one that exists is the change request
+    of the run, and no second one is created."""
+    git(start.root, "push", "--quiet", REMOTE, f"refs/heads/{start.branch}:refs/heads/{start.branch}")
+    detail = ""
+    for number in range(1, CREATE_TRIES + 1):
+        if number > 1:
+            say(msg("create_again", number=number, tries=CREATE_TRIES, seconds=f"{CREATE_PAUSE_SECONDS:g}"))
+            time.sleep(CREATE_PAUSE_SECONDS)
+            found = branch_request(start)
+            if found:
+                say(msg("create_found", branch=start.branch, url=found))
+                return found
+        result = gh(start.root, "pr", "create", "--base", start.main, "--head", start.branch,
+                    "--title", filled[FIELD_TITLE], "--body", filled[FIELD_BODY])
+        if result.returncode == 0:
+            lines = result.stdout.strip().splitlines()
+            return lines[-1].strip() if lines else ""
+        detail = detail_of(result)
+    raise CreateFailed(FAILED_STEP, msg("create_failed", tries=CREATE_TRIES, detail=detail))
 
 
 def current_ref(root: Path) -> str:
@@ -1966,6 +2003,9 @@ def current_ref(root: Path) -> str:
 # itself, the sum over each start of an agent of the step (work-item-315). `duration_seconds` is the sum that the agent
 # reports. A record of before has no such field.
 RECORD_MEASURED = "measured_seconds"
+# The fields of the record of a run with the summary of the agent and the filled texts of the change request, written
+# at each end after the agent, also at a failed step (work-item-318). A record of before has no such field.
+RECORD_SUMMARY, RECORD_REQUEST_TITLE, RECORD_REQUEST_BODY = "summary", "request_title", "request_body"
 
 
 def measured_seconds(measured: list[float]) -> float | None:
@@ -1974,6 +2014,10 @@ def measured_seconds(measured: list[float]) -> float | None:
 
 
 class Record:
+    # Whether the record holds the summary of the agent and the filled texts of the change request (work-item-318):
+    # the record of a run does; the records of an answer and of the list of the small points do not.
+    keeps_summary = True
+
     def __init__(self, start: Start):
         self.start = start
         self.began = datetime.datetime.now(datetime.timezone.utc)
@@ -1987,6 +2031,23 @@ class Record:
         self.private: dict | None = None
         # The measured time of each start of an agent of the step, in seconds (work-item-315).
         self.measured: list[float] = []
+        # The filled texts of the change request, after the agent and after a correction of private material
+        # (work-item-318); None before the agent.
+        self.filled: dict[str, str] | None = None
+
+    def summary(self) -> str | None:
+        """The summary of the agent after the filter of the run: of the turn of a correction of private material when
+        one ran, else of the agent; None when no agent result exists."""
+        result = self.second if self.second is not None else self.result
+        return summary_of(result) if result is not None else None
+
+    def summary_fields(self) -> dict:
+        """The summary and the filled title and text of the change request (work-item-318), for the record of a run."""
+        if not self.keeps_summary:
+            return {}
+        filled = self.filled or {}
+        return {RECORD_SUMMARY: self.summary(), RECORD_REQUEST_TITLE: filled.get(FIELD_TITLE),
+                RECORD_REQUEST_BODY: filled.get(FIELD_BODY)}
 
     def number(self, key: str) -> float | None:
         """A number of the results of the agent: the sum over its turns, or None when no turn reports it."""
@@ -2008,6 +2069,7 @@ class Record:
             "cost_usd": self.number(cr.AGENT_COST),
             "commit": self.commit,
             "url": self.url,
+            **self.summary_fields(),
             "started": self.began.isoformat(timespec="seconds"),
             **isolation_fields(self.start),
             RECORD_MODEL: getattr(self.start, "model", None),
@@ -2075,6 +2137,7 @@ def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict
     record.second = result
     message = filled[FIELD_COMMIT]
     filled = {**texts(start, issue, summary_of(result)), FIELD_COMMIT: message}
+    record.filled = filled
     record.commit = commit_changes(start, message, amend=True) or record.commit
     tidy(start.root)
     if failure:
@@ -2113,6 +2176,7 @@ def steps(start: Start, record: Record, work: Path) -> str:
         result, failure = agent(start, text, work / AGENT_FILE, measured=record.measured)
         record.result = result
         filled = texts(start, issue, summary_of(result))
+        record.filled = filled
         record.commit = commit_changes(start, filled[FIELD_COMMIT])
         committed = True
         tidy(start.root)
@@ -2148,11 +2212,13 @@ def run(contract: Path, root: Path, number: int) -> int:
     record = Record(start)
     work = Path(tempfile.mkdtemp())
     outcome, reason = FAILED_STEP, msg("step_failed", step="the run", detail="an error of a tool")
+    create_failed = False
     try:
         record.url = steps(start, record, work)
         outcome, reason = PUBLISHED, ""
     except Ended as e:
         outcome, reason = e.outcome, e.reason
+        create_failed = isinstance(e, CreateFailed)
     finally:
         shutil.rmtree(work, ignore_errors=True)
         path = record.write(outcome, reason)
@@ -2164,6 +2230,8 @@ def run(contract: Path, root: Path, number: int) -> int:
         if record.url:
             print(msg("url", url=record.url))
         print(msg("record", path=path))
+        if create_failed:
+            print(msg("create_by_person", path=path))
     if outcome == NOT_POSSIBLE:
         return PERSON_DECIDES
     return cc.PASS if outcome == PUBLISHED else cc.FAIL
@@ -2870,6 +2938,7 @@ class AnswerRecord(Record):
     def __init__(self, start: Start, kind: str, round_: int, answered: str, url: str, by_person: bool = False,
                  word: str | None = None):
         super().__init__(start)
+        self.keeps_summary = False
         self.kind, self.round, self.answered, self.url = kind, round_, answered, url
         self.by_person, self.word = by_person, word
         self.lines: list[str] = []
@@ -2902,6 +2971,7 @@ class ListRecord(Record):
 
     def __init__(self, start: Start, round_: int, answered: str, url: str):
         super().__init__(start)
+        self.keeps_summary = False
         self.round, self.answered, self.url = round_, answered, url
         self.listed, self.points, self.list = 0, 0, ""
 
@@ -3492,6 +3562,12 @@ MERGE_MESSAGE = "Merge {base} into {branch}"
 # apart, about one minute in all, before it asks for the merge.
 MERGE_WAIT_TRIES = 20
 MERGE_WAIT_SECONDS = 3.0
+# The creation of the change request of a local run (work-item-318): `gh pr create` up to CREATE_TRIES times, with a
+# pause of CREATE_PAUSE_SECONDS between two tries and a look for a change request of the branch before each new try.
+# The run gets to the creation after the agent and the checks, many minutes; two pauses of one minute let a short
+# outage of the code host pass with no person.
+CREATE_TRIES = 3
+CREATE_PAUSE_SECONDS = 60.0
 MERGE_STATE_FIELDS = "headRefOid,mergeable"
 STATE_MERGEABLE, STATE_CONFLICTING = "MERGEABLE", "CONFLICTING"
 # The two parts of the verdict for the merge line of a list: `--part decision` decides and writes the evidence record
