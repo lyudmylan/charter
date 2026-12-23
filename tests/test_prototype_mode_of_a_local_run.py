@@ -458,6 +458,66 @@ class Review(Temp):
         self.assertEqual(len(sorted((self.folder / "reviews").iterdir())), 1)
         self.assert_clean()
 
+    def test_the_reviewer_starts_fresh_in_a_step_of_its_own(self):
+        """work-item-320, check 1."""
+        first = self.published(7)
+        result = self.local("--issue", "7", "--answer", FAKE_REPORTS=json.dumps([HIGH, CLOSED]),
+                            FAKE_CHANGES=json.dumps([{"demo.py": "print('hello from the demo, again')\n"}]),
+                            FAKE_RESULT="Corrected: the fixed value: a general one")
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, out)
+        self.assertIn("decision: no answer: the prototype review has no open high finding: the loop closed", out)
+        second = self.origin_head(7)
+        self.assertNotEqual(second, first)
+        calls = self.calls(self.docker_log)
+        reviewers, developers = self.reviewers(), self.developers()
+        checks = [args for args in calls if "--check" in args]
+        # Each start of the reviewer is its own call, apart from the developer and the checks.
+        self.assertEqual((len(reviewers), len(developers)), (2, 2), out)
+        self.assertTrue(checks, out)
+        self.assertEqual(len(calls), len(reviewers) + len(developers) + len(checks))
+        for args in calls:
+            self.assertEqual(args[:2], ["run", "--rm"], args)
+        for args in [*developers, *checks]:
+            self.assertFalse([a for a in args if "target=/review" in a], args)
+
+        def mounts(args: list[str]) -> dict[str, str]:
+            found = {}
+            for i, a in enumerate(args):
+                if a == "--mount":
+                    parts = dict(p.split("=", 1) for p in args[i + 1].split(",") if "=" in p)
+                    found[parts["target"]] = args[i + 1]
+            return found
+
+        sources = []
+        for args in reviewers:
+            found = mounts(args)
+            self.assertEqual(sorted(found), ["/review", "/workspace"], args)
+            for target in ("/workspace", "/review"):
+                self.assertTrue(found[target].endswith(f",target={target},readonly"), found[target])
+            for mount in found.values():
+                source = Path(dict(p.split("=", 1) for p in mount.split(",") if "=" in p)["source"])
+                for closed in (self.folder, self.home):
+                    self.assertFalse(source == closed or closed in source.parents, mount)
+            self.assertEqual(found["/workspace"].split(",")[1], f"source={self.clone.resolve()}")
+            for flag in ("--resume", "--continue", "--session-id"):
+                self.assertFalse([a for a in args if a == flag or a.startswith(flag + "=")], args)
+            brief = args[args.index("-p") + 1]
+            for word in ("earlier", "record", "/review/answers.md", "/review/judgments.md", "since.diff"):
+                self.assertNotIn(word, brief)
+            sources.append(Path(dict(p.split("=", 1) for p in found["/review"].split(",") if "=" in p)["source"]))
+        # The second review folder holds the six entries of the first one, and names the new head commit.
+        entries = ["SKILL.md", "change-request.md", "checks.md", "command.md", "diff", "issue.md"]
+        for n, head in ((0, first), (1, second)):
+            folder = self.state / f"review-{n}"
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), entries)
+            self.assertIn(f"Commit: {head}", (folder / "command.md").read_text())
+        # The two review folders have different sources, and none stays after its review.
+        self.assertNotEqual(sources[0], sources[1])
+        for source in sources:
+            self.assertFalse(source.exists(), source)
+        self.assert_clean()
+
 
 class Loop(Temp):
     def test_only_a_high_finding_goes_back_and_only_one_time(self):
