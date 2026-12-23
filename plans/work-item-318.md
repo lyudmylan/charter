@@ -80,7 +80,10 @@ of the environment changes the pause.
 - `tests/product.py`: the scenario "a local run tries the change request again" (check 8).
 - `tests/test_local_run.py`: `Record.test_each_run_writes_its_record_in_the_folder_of_the_person` lists the fields of
   the record of a run; it now lists `summary`, `request_title`, and `request_body` too. The check of the version of
-  `tests/test_text_of_the_change_request_after_an_answer.py` already reads "after 0.5.22", so it does not change.
+  `tests/test_text_of_the_change_request_after_an_answer.py` already reads "after 0.5.22", so it does not change; its
+  `(version 0.5.23)` is in another section of the contract, so no test names 0.5.23 alone (check 6).
+  `tests/test_local_queue.py` does not change: its fake `gh` fails only `pr view`, not `pr create`.
+- `Record.test_the_record_keeps_the_summary_of_the_agent` covers also a failed gate and no change.
 
 ## Files to change
 

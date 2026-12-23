@@ -142,7 +142,11 @@ class Record(Temp):
         """work-item-318, check 4."""
         for name, extra, outcome in (("a failed creation", {"FAKE_CREATE_FAILS": "9"}, "failed step"),
                                      ("a failed check", {"FAKE_CHECK_CODE": "1"}, "failed check"),
-                                     ("a published run", {}, "published")):
+                                     ("a published run", {}, "published"),
+                                     ("a failed gate", {"FAKE_AGENT": json.dumps({"RULES.md": "# Other rules\n",
+                                                                                  "app.py": tl.CHANGED})},
+                                      "failed gate"),
+                                     ("no change", {"FAKE_AGENT": "{}"}, "no change")):
             with self.subTest(case=name):
                 for path in (self.folder / "records").glob("*.json"):
                     path.unlink()

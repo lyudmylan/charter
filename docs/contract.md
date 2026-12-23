@@ -2070,7 +2070,8 @@ gets (version 0.5.24). They are written at each end after the agent, also at a f
 gate, a failed agent, or no change, so a person can create the change request from the record with no other work;
 each is `null` when no agent result exists, such as a run that ends before the agent. The records of a review, an
 answer, the list of the small points, and a turn on the main branch do not hold them. A record with no such field
-reads as before.
+reads as before. Since `request_body` is the full filled text, the record of a run that ends at the check of
+private material holds its hits too: a person who shares a record shares that text.
 Nothing of the record goes into the clone or the change request.
 
 ### The review of a local run
