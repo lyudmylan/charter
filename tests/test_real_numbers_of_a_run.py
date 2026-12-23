@@ -122,7 +122,7 @@ class Sum(unittest.TestCase):
                 self.assertEqual(cr.agent_results(path), [FIRST_PART, SECOND_PART])
                 whole = cr.agent_result(path)
                 self.assertEqual((whole["num_turns"], whole["duration_ms"]), (8, 10000))
-                self.assertAlmostEqual(whole["total_cost_usd"], 0.35)
+                self.assertAlmostEqual(whole["total_cost_usd"], 0.25)  # the last total (work-item-322)
                 self.assertEqual(whole["result"], "The second part.")
                 self.assertEqual(set(whole["modelUsage"]), {"claude-haiku-5-5", "claude-opus-5-5"})
                 self.assertFalse(cr.agent_failed(whole))
@@ -163,14 +163,14 @@ class Sum(unittest.TestCase):
         code, out = run_cli(cr.CMD_RECORD, "--agent", str(parts), "--agent", str(other), "--commit", COMMIT)
         self.assertEqual(code, 0, out)
         self.assertEqual(out.splitlines(), [cg.RUN_MARKER,
-                                            f"Run: commit={COMMIT} turns=13 duration_seconds=16 cost_usd=0.60"])
+                                            f"Run: commit={COMMIT} turns=13 duration_seconds=16 cost_usd=0.50"])
         block = cf.run_block("The change.\n\n" + out)
         self.assertEqual((block[cg.RUN_TURNS], block[cg.RUN_DURATION]), (13, 16))
-        self.assertAlmostEqual(block[cg.RUN_COST], 0.6)
+        self.assertAlmostEqual(block[cg.RUN_COST], 0.5)
         code, out = run_cli(cr.CMD_OUTCOME, "--state", "published", "--agent", str(parts), "--agent", str(other),
                             "--url", "https://github.com/bob/app/pull/12")
         self.assertEqual(code, 0, out)
-        for line in ("Turns: 13", "Duration: 16 s", "Cost: 0.60 USD",
+        for line in ("Turns: 13", "Duration: 16 s", "Cost: 0.50 USD",
                      "Models: claude-haiku-5-5, claude-opus-5-5, claude-sonnet-5-5"):
             self.assertIn(line, out.splitlines())
 
@@ -189,7 +189,7 @@ class Local(lr.Temp):
         # The stand-in agent of the tests of the local run reports 4 turns, 12.5 s, and 0.42 USD in its second part.
         self.assertEqual(record["turns"], 3 + 4)
         self.assertEqual(record["duration_seconds"], 4.0 + 12.5)
-        self.assertAlmostEqual(record["cost_usd"], 0.1 + 0.42)
+        self.assertAlmostEqual(record["cost_usd"], 0.42)  # the last total (work-item-322)
         args = self.agent_calls()[0]
         tail = args[args.index("charter-run-app") + 1:]
         self.assertEqual(tail[2:], ["--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"])

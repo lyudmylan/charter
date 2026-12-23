@@ -1063,8 +1063,9 @@ elif "--check" not in args:
 # second part, which is the result of the agent of the scenario "a local run".
 FIRST_PART = {"type": "result", "subtype": "success", "is_error": False, "result": "The first part.", "num_turns": 2,
               "duration_ms": 100, "total_cost_usd": 0.05}
+# The cost of a result is the running total of the whole call (work-item-322): 0.30 after 0.05.
 SECOND_PART = {"type": "result", "subtype": "success", "is_error": False, "result": "The app greets.\n",
-               "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.25}
+               "num_turns": 3, "duration_ms": 9000, "total_cost_usd": 0.30}
 TWO_PARTS = [{"type": "system", "subtype": "init"}, FIRST_PART, SECOND_PART]
 TWO_PARTS_WAIT = 0.5   # the seconds that the agent waits before its end
 # The fake docker of that scenario: the one of the local run, whose agent waits and prints the two parts.
@@ -1081,9 +1082,10 @@ TWO_PARTS_DOCKER = LOCAL_DOCKER.replace(
 def real_numbers_of_a_run(work: Path) -> bool:
     """The scenario "the real numbers of a run of an agent" (work-item-315): on a clone with a bare origin and a folder
     of a person of its own, with the fake `gh` and the fake `docker` of the scenario "a local run" on the path, whose
-    agent waits a known time and prints an output with two results, `charter-local --issue` writes a record whose turns,
-    duration, and cost are the sums of both results and that holds the measured time of the step, at least the wait;
-    and `charter-run record` on the same output prints the line `Run:` with the same sums."""
+    agent waits a known time and prints an output with two results, `charter-local --issue` writes a record whose turns
+    and duration are the sums of both results, whose cost is the last total of the output (work-item-322), and that holds
+    the measured time of the step, at least the wait; and `charter-run record` on the same output prints the line
+    `Run:` with the same numbers."""
     clone, folder, origin = work / "parts-app", work / "parts-person", work / "parts-origin.git"
     fake = work / "fake-parts"
     (clone / "src").mkdir(parents=True)
@@ -1115,7 +1117,7 @@ def real_numbers_of_a_run(work: Path) -> bool:
     records = sorted((folder / "records").glob("*.json"))
     data = json.loads(records[0].read_text()) if len(records) == 1 else {}
     measured = data.get("measured_seconds")
-    good = (data.get("turns") == 5 and data.get("duration_seconds") == 9.1 and data.get("cost_usd") == 0.3
+    good = (data.get("turns") == 5 and data.get("duration_seconds") == 9.1 and data.get("cost_usd") == 0.30
             and isinstance(measured, (int, float)) and measured >= TWO_PARTS_WAIT)
     shown = subprocess.CompletedProcess([], 0 if good else 1, json.dumps(data), "")
     if not step("the real numbers of a run of an agent, the record", shown, 0, '"turns": 5', '"measured_seconds": '):

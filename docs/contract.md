@@ -819,15 +819,23 @@ has no fact `run`.
 The numbers of the line `Run:`, of the comment of the outcome, and of each record of a local run are the sums over
 each part of the work of the agent (version 0.5.21). The work of an agent can have more than one part, and the output of
 `claude -p` holds one result for each part: the reader of the result of an agent (`agent_result` of `charter-run`)
-takes each result of the output and gives the turns, the duration, and the cost as the sums over each result, and
-the models as the union of the models of each result; a failure and the final text are those of the last result.
+takes each result of the output and gives the turns and the duration as the sums over each result, and the models
+as the union of the names of the models of each result, with the values of the last result that names each; a failure
+and the final text are those of the last result. The cost of one output is its last total above zero, not a sum
+(version 0.5.25): the page on cost tracking of the Agent SDK of the documentation of Claude Code says that
+`total_cost_usd` and `modelUsage` carry the running total of the whole call so far, that a call can yield more than one
+result, each with the running total of the call, and that a reader reads the last nonzero value; a sum would count an
+earlier part two times. When no result holds a cost above zero, the cost is the last value that a result holds, so a
+cost of zero stays zero; when no result holds one, the output has no cost. Whether `num_turns` and `duration_ms` of a
+later result are the numbers of one part or running totals too, the page does not say; they stay the sums until a
+real output of two parts shows a different thing.
 The reader accepts three forms: one JSON object (`--output-format json`, the last result only), a JSON list of
 messages (`json` with `--verbose`), and the lines of `stream-json` (one message on each line, which needs `--verbose`
 with `-p`), where a line that is no JSON counts for nothing. An output with one result gives the numbers of before. A
 file that is missing, is no JSON, or holds no result counts for nothing. With more than one `--agent`, each number is
-the sum over the files too. The workflow of a run calls `claude` with `--output-format json`, which prints the last
-result only, so its line `Run:` names the last part until a person changes the form of the workflow; the local run
-calls `claude` with `--output-format stream-json --verbose`, which prints each part.
+the sum over the files, the cost too: each file is one start of an agent, a call with its own total. The workflow of
+a run calls `claude` with `--output-format json`, which prints the last result only, so its line `Run:` names the last
+part until a person changes the form of the workflow; the local run calls `claude` with `--output-format stream-json --verbose`, which prints each part.
 
 The verdict decides the outcome, one of four:
 
@@ -2055,12 +2063,16 @@ a review does not. The record of an answer also holds `started_by` and `word`, w
 person (version 0.5.4); see "The answers of a local run". The record of a turn on the main branch, of the kind
 `main branch`, holds `model` too (version 0.5.5); see "The review of a local run". The record of a review holds
 `tries` and `first_try`, the tries of the reviewer of the code (version 0.5.7); see "The review of a local run".
-The numbers `turns`, `duration_seconds`, and `cost_usd` of each record are the sums over each part of the work of the
-agent (version 0.5.21; see "The record of a run"). Since that version, each record of a local step that names
-`duration_seconds` (the run, the review and its `first_try`, the answer, and the record of the kind `main branch`) holds
-beside it `measured_seconds`. It is the time of the step that the program measured itself, with a clock of the
-computer that does not go back, from before the isolation of each start of an agent of the step starts to after its process ends, summed over
-each start and rounded as `duration_seconds`, or `null` when no agent started. `duration_seconds` stays the sum that
+The numbers `turns` and `duration_seconds` of each record are the sums over each part of the work of the agent
+(version 0.5.21; see "The record of a run"), and `cost_usd` is the last total above zero of the output of each start
+of an agent (version 0.5.25; the page on cost tracking of the Agent SDK of the documentation of Claude Code says the
+cost of a result is the running total of the call). Over more than one start of an agent in one step, such as a turn
+of a correction or the two tries of the reviewer, each number is the sum over the starts, the cost too. Since
+version 0.5.21, each record of a local step that names `duration_seconds` (the run, the review and its `first_try`,
+the answer, and the record of the kind `main branch`) holds beside it `measured_seconds`. It is the time of the step
+that the program measured itself, with a clock of the computer that does not go back, from before the isolation of
+each start of an agent of the step starts to after its process ends, summed over each start and rounded as
+`duration_seconds`, or `null` when no agent started. `duration_seconds` stays the sum that
 the agent reports. A record with no `measured_seconds` reads as before; the measure of a list reads only `cost_usd`
 of the records.
 The record of a run also holds `summary`, the summary of the agent after the filter of the run, the one that fills
