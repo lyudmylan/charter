@@ -650,19 +650,24 @@ def agent_results(path: Path) -> list[dict]:
 def agent_result(path: Path) -> dict | None:
     """The result of the whole output of an agent, or None when the file is missing, is no JSON, or holds no result.
     One result is given as it is. With more than one, each a part of the work: the last result, so a failure and the
-    final text are those of the last part, with the turns, the duration, and the cost the sums over each result that
-    holds them, and the models the union of the models of each result. The run on the code host and the local run
-    both call it."""
+    final text are those of the last part, with the turns and the duration the sums over each result that holds them.
+    The cost is the last value above zero, not a sum: the page on cost tracking of the Agent SDK of the documentation
+    of Claude Code says that each result carries the running total of the whole call, so the reader reads the last
+    nonzero value. With no value above zero, the last value that a result holds; with none, no cost. The models are
+    the union of the names of each result, with the values of the last result that names each, running totals too.
+    The run on the code host and the local run both call it."""
     results = agent_results(path)
     if len(results) <= 1:
         return results[0] if results else None
     whole = dict(results[-1])
     for key in (AGENT_TURNS, AGENT_DURATION, AGENT_COST):
         values = [value for value in (number_of(data, key) for data in results) if value is not None]
-        if values:
-            whole[key] = sum(values)
-        else:
+        if not values:
             whole.pop(key, None)
+        elif key == AGENT_COST:
+            whole[key] = next((value for value in reversed(values) if value > 0), values[-1])
+        else:
+            whole[key] = sum(values)
     usage = [data.get(AGENT_MODELS) for data in results if isinstance(data.get(AGENT_MODELS), dict)]
     if usage:
         whole[AGENT_MODELS] = {name: value for each in usage for name, value in each.items()}
@@ -1202,8 +1207,9 @@ def body(old: Path, answers: Path, changed: Path | None = None, small: bool = Fa
 
 
 def numbers(agents: list[Path]) -> tuple[float | None, float | None, float | None]:
-    """The turns, the duration, and the cost of the agents: each one the sum over the results that hold it,
-    or None when no result holds it. A file with no result counts for nothing."""
+    """The turns, the duration, and the cost of the agents: each one the sum over the files whose result holds it
+    (each file is one start of an agent, a call with its own total), or None when no result holds it. A file with
+    no result counts for nothing."""
     results = [data for data in (agent_result(agent) for agent in agents) if data is not None]
     sums = []
     for key in (AGENT_TURNS, AGENT_DURATION, AGENT_COST):

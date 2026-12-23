@@ -107,8 +107,8 @@ complete, with no line of the head commit, of the files not read, or of the high
 the reviewer a second time on the same commit, so the cycle goes on with no person; when the second report is not
 complete either, the review ends, and its line says that both tries failed. The record of the review names both tries
 and the cost of both.
-Each record of a local step names the turns, the duration, and the cost summed over each part of the work of the agent,
-and beside them the measured time of the step, which the program takes itself from its start to its end.
+Each record of a local step names the turns and the duration summed over each part of the work of the agent, and the
+cost as the last total that the agent reports, so no part counts two times, and beside them the measured time of the step, which the program takes itself from its start to its end.
 A local run answers the findings of the reviewer of the code up to the limit of rounds of the contract of the person,
 with the decision of the code host, and at the limit a person decides. After each report, the program decides
 whether an answer starts: a finding at the threshold or above starts one, in a fresh step, with the report as
