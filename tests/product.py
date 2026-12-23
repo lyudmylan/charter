@@ -1669,11 +1669,23 @@ def prototype_steps(work: Path, clone: Path, folder: Path, origin: Path, fake: P
                 "cheating only."):
         return False
     head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/48"], capture_output=True, text=True).stdout.strip()
+    before = len(log.read_text().splitlines())
     answer = subprocess.run([*local, "--answer"], cwd=work, capture_output=True, text=True, check=False,
                             env={**env, "FAKE_HEAD": head, "FAKE_SEVERITY": "low"})
     if not step("the prototype mode of a local run, a review with a low finding and no answer", answer, 0,
                 "decision: no answer: the prototype review has no open high finding: the loop closed",
                 f"review: known faults: {folder / 'known-faults.md'}: 1 added", absent=("answer: the answer",)):
+        return False
+    # The review is one call of the stand-in docker, with the clone and the review folder read only, apart from the
+    # call of the agent of the run, which mounts no review folder.
+    calls = [json.loads(each) for each in log.read_text().splitlines()]
+    dockers = [c for c in calls if c[:1] == ["docker"]]
+    review = [c for c in calls[before:] if c[:1] == ["docker"] and any(a.endswith(",target=/review,readonly") for a in c)]
+    agents = [c for c in dockers if "--check" not in c and not any(",target=/review" in a for a in c)]
+    alone = (len(review) == 1 and any(a.endswith(",target=/workspace,readonly") for a in review[0])
+             and len(agents) == 1 and agents[0] not in review)
+    shown = subprocess.CompletedProcess([], 0 if alone else 1, json.dumps({"review": review, "agents": agents}), "")
+    if not step("the prototype mode of a local run, the reviewer in a step of its own", shown, 0):
         return False
     if not step("the prototype mode of a local run, the list of known faults", file(folder / "known-faults.md"), 0,
                 "- #48: low: src/app.py:1: The greeting has no test."):
