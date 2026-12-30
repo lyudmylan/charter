@@ -36,6 +36,10 @@ plan: that is the Plan phase itself. A move of Charter, a change of the workflow
 of the contract only, needs no intent and no plan; its issue is in no milestone. [build.plan_before_code]
 For an issue that names no intent, the planner of a run writes the intent, and the developer builds it in
 the same change request; the merge by the approver of the tier approves both. [build.plan_before_code]
+A work item of a milestone that the leader started can bring its intent in the same change request as its
+code, also when its issue names the intent: the start approved its "done" line, the approval comment of the
+workflow `milestone` on the issue shows it, and the merge by the approver of the tier approves the intent and
+the code together. [build.plan_before_code]
 
 ## Before a push
 
