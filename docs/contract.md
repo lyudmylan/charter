@@ -1088,7 +1088,7 @@ together.
 | Q3 | high | each automatic check names a test or a command that exists, and it can fail when the behaviour of its sentence is not there. A named test may be absent while the work item has no plan |
 | Q4 | medium | each manual check names who does it and why it is not automatic, with the clause of a drafted reading |
 | Q5 | medium | each item of the issue is in the scope of the intent or in its out-of-scope part |
-| Q6 | high | no sentence contradicts the product document, the instruction file, or a decision that an epic or a document records |
+| Q6 | high | no sentence contradicts the product document, the instruction file, or a decision that an epic or a document records. An intent that comes with its code, for a work item whose "done" line the leader approved, contradicts no rule on the approval of an intent before the code |
 | Q7 | medium | no sentence contradicts another sentence of the intent or of its plan |
 | Q8 | medium | in a repo that has a product test, a work item that changes the behaviour of the product names the scenario of that test |
 | Q9 | high | each part of the "done" line of the work item has an acceptance check that proves it |
@@ -1106,6 +1106,15 @@ question 9 only for an intent with a line, and the text of the line is data. An 
 each part of the line, a check of the intent: `check 3`, or `checks 3 and 4`. So an intent with no open
 finding at the end of the review loop needs no read by the leader; one with an open finding goes to the
 leader.
+
+Question 6 and the approval of an intent (version 0.5.26). A work item of a milestone that the leader
+started can bring its intent in the same change request as its code, also when its issue names the intent,
+for example after a planned run added the line `Intent:` to the issue. The start of the milestone approved
+the "done" line, and the merge by the approver of the tier approves the intent and the code together. The
+reviewer knows the start from the line of question 9 in the answers of code: a "done" line approved by the
+leader, from the approval comment that the workflow `milestone` wrote on the issue. With such a line,
+question 6 holds on this point, with no finding and no note. With no such line, for an issue in no milestone
+or with no approval, the rule of the instruction file stays as before.
 
 An answer is `holds`, `does not hold` with the sentence that fails, `unknown`, or `closed` for a finding
 that a line `Dropped finding:` or `False finding:` of the change request answers. Each other thing that the

@@ -506,9 +506,10 @@ class Texts(unittest.TestCase):
             # move-of-charter-needs-no-intent the row E32, private-material-in-each-change the row E33,
             # review-code-calls-the-script-commands the row E34, review-intents-calls-the-script-commands the row E35,
             # work-item-253 the row E36, work-item-246 the row E37, run-calls-the-script-commands the row E38,
-            # one-function-for-each-shared-rule the row E39, and the-workflows-call-the-last-commands the row E40.
+            # one-function-for-each-shared-rule the row E39, the-workflows-call-the-last-commands the row E40, and
+            # work-item-329 the row E41.
             later = [row for row in rows if row.startswith("| ")]
-            self.assertIn(found[0], later[-26:], "the new row is the last of its group, or before E16 to E40")
+            self.assertIn(found[0], later[-27:], "the new row is the last of its group, or before E16 to E41")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())
