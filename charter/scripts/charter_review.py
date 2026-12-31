@@ -88,6 +88,11 @@ Commands:
                                        diff files: read README.md, and report a finding of a stale document when
                                        the change adds, removes, or renames a thing that it names, or adds a part
                                        of the factory that it lacks.
+  architecture --contract FILE         Print the line of the brief of the reviewer of the code that names each
+                                       architecture document of `documents.architecture` of the contract FILE,
+                                       read as it is, with no organization source: one line, or nothing with no
+                                       value. A path with a space or a line break: exit 2. The review of a local
+                                       run takes the line from the same function.
 
 FILE of --changed holds the changed paths with a NUL character between them, as `git diff --name-only -z`
 writes them.
@@ -176,11 +181,16 @@ TEST_CHANGE_REMOVED = "- {path}: removed, {count} deleted lines"
 README_FILE = "README.md"
 README_LINE = ("A file under a code path changed: read README.md, and report a finding of a stale document when the change "
                "adds, removes, or renames a thing that it names, or adds a part of the factory that it lacks.")
+# The line of the brief of the reviewer of the code that names the architecture documents of the contract: the one
+# copy for the workflow and for the review of a local run. The skill `change-review` holds the rule of the check.
+ARCHITECTURE_LINE = ("The architecture documents of the repo: {documents}. Read each one, and check the change against "
+                     "them, as the item of the architecture of the checklist of the skill says.")
 NUMSTAT_PARTS = 3      # the added lines, the deleted lines, and the path; an empty path comes before the two paths of a rename
 
 MSG = {
     "git": "git could not list the change against {base}: {detail}",
     "no_report": "no report file: {path}",
+    "architecture_space": "refused: an architecture document of {field} holds a space or a line break: {path!r}",
     "no_answers": "the report holds no answer of the form `- Q<n>: holds`",
     "no_part": "the report holds no section \"Answers\"",
     "no_section": "{intent}: the report holds no heading with this intent",
@@ -621,6 +631,22 @@ def path_list(data: dict, name: str) -> list[str] | None:
     return None
 
 
+def architecture_documents(data: dict) -> list[str]:
+    """The architecture documents of `documents.architecture` of a contract read as TOML, or an empty list."""
+    return path_list(data, cc.FIELD_ARCHITECTURE) or []
+
+
+def architecture_line(documents: list[str], prefix: str = "") -> str:
+    """The line of the brief that names each architecture document, with the prefix of the place of the clone, or an
+    empty text with no document. A path with a space or a line break cannot stand in the line: it is refused."""
+    for name in documents:
+        if cc.has_space(name):
+            raise cc.CannotRun(msg("architecture_space", field=cc.FIELD_ARCHITECTURE, path=name))
+    if not documents:
+        return ""
+    return ARCHITECTURE_LINE.format(documents=", ".join(f"`{prefix}{name}`" for name in documents))
+
+
 def test_patterns(base: str, root: Path) -> list[str]:
     """The test paths of the repo contract at the base, or the default list when the base holds no contract, no
     contract that can be read, or no such field."""
@@ -906,7 +932,8 @@ def main(argv: list[str] | None = None) -> int:
     for name, needs in (("intents", ("base",)), ("before", ("base",)), ("close", ("report", "base")), ("severity", ("report",)),
                         ("code", ("report", "changed")), ("turns", ("changed",)), ("diffs", ("base", "out")),
                         ("extract", ("result", "out")), ("second", ("report", "changed", "diffs", "base", "out")),
-                        ("round", ("first", "second", "out")), ("commit", ("report", "commit"))):
+                        ("round", ("first", "second", "out")), ("commit", ("report", "commit")),
+                        ("architecture", ("contract",))):
         command = sub.add_parser(name)
         for flag in needs:
             command.add_argument(f"--{flag}", required=True)
@@ -931,6 +958,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "before":
             print(text_for_the_reviewer(expected_intents(args.base, root), root, done), end="")
+            return 0
+        if args.command == "architecture":
+            line = architecture_line(architecture_documents(cc.load_toml(Path(args.contract))))
+            if line:
+                print(line)
             return 0
         if args.command == "turns":
             print(turns(changed_code(Path(args.changed))))

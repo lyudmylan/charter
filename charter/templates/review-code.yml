@@ -73,6 +73,20 @@ jobs:
             exit 2
           fi
           echo "model=$MODEL" >> "$GITHUB_OUTPUT"
+      # The architecture documents come from the contract of the base branch too, so that a change request that sets
+      # the field gets no check of it before its merge. The output is one line that names each document, or no text
+      # with no value or with a version of Charter without the command: the prompt then holds an empty line.
+      - name: Name the architecture documents to the reviewer
+        id: architecture
+        run: |
+          LINE=""
+          if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" architecture --help >/dev/null; then
+            LINE=$(python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" architecture \
+              --contract "$RUNNER_TEMP/base-charter.toml") || { echo "$LINE"; exit 2; }
+          else
+            echo "the command architecture of Charter gave no answer, its error is above: the reviewer gets no architecture documents"
+          fi
+          echo "line=$LINE" >> "$GITHUB_OUTPUT"
       # The diff of each changed file outside intents/ and plans/ is a file of its own, with a list of them, so that
       # the reviewer reads each file with the Read tool. The files come from git, with no token. A version of
       # Charter without the command gives no folder, and the reviewer reads the change file by file with git.
@@ -113,6 +127,7 @@ jobs:
             Review the code that change request #${{ github.event.pull_request.number }} changes.
             Follow ${{ runner.temp }}/charter/charter-practices/skills/change-review/SKILL.md exactly: it is the checklist and the form of the report.
             The tier of the change is ${{ steps.tier.outputs.tier }}, and the depth of the review is ${{ steps.tier.outputs.depth }}.
+            ${{ steps.architecture.outputs.line }}
             The changed files: run `git diff --name-only origin/${{ github.base_ref }}...HEAD`.
             The diff of each changed file is in its own file, listed in ${{ runner.temp }}/review/diff/index.md.
             A changed file under `intents/` or `plans/` that is no intent and no plan of a work item, such as a template, has no diff file:
@@ -205,6 +220,7 @@ jobs:
             You are the reviewer of the code of change request #${{ github.event.pull_request.number }}, in a second read of the same round.
             Follow ${{ runner.temp }}/charter/charter-practices/skills/change-review/SKILL.md exactly: it is the checklist and the form of the report.
             The tier of the change is ${{ steps.tier.outputs.tier }}, and the depth of the review is ${{ steps.tier.outputs.depth }}.
+            ${{ steps.architecture.outputs.line }}
             Your first report is the file ${{ runner.temp }}/review/first-report.md. It names the files of
             ${{ runner.temp }}/review/not-read.md as not read. Read the diff file of each one now with the Read tool.
             Then give the whole report again as your final answer: the marker line, the line `Commit: ${{ github.event.pull_request.head.sha }}`,

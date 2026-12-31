@@ -15,6 +15,11 @@ name = %{person}
 [instructions]
 read = [%{instructions}]
 
+# The architecture documents of the repo, relative to the clone: the reviewer of the code checks each change against
+# them, and a change that does not fit is a high finding. Without a value: no such check.
+# [documents]
+# architecture = ["docs/architecture.md"]
+
 # The isolation of a local run: the agent, each check command, and the reviewer of the code run in it.
 [isolation]
 # The kind: "sandbox-runtime", the sandbox runtime of Anthropic, the command srt of the package

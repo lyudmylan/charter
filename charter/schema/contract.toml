@@ -183,6 +183,10 @@ note = "Path patterns. When a file under one of them changes, a necessary docume
 kind = "set"
 note = "Path patterns that the repo must not hold. The contract checks fail when a file is under one of them."
 
+[fields."documents.architecture"]
+kind = "set"
+note = "The architecture documents of the repo, relative to the root of the code, in the contract of a repo or of a person. The reviewer of the code checks each change against them, and a change that does not fit is a high finding. The contract checks fail when one is missing, absolute, outside the root, or holds a space or a line break. Without a value: no check of the architecture."
+
 # --- The boundary of a run of an agent without a person ---
 
 [fields."boundary.no_write"]

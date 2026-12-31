@@ -11,7 +11,8 @@ Commands:
   all CONTRACT [--root DIR]          Run check, then instructions on the declared instruction file, then text
                                      on each declared text-checked file, then look for a file under a path
                                      that the contract forbids, then look for each instruction file of
-                                     instructions.read, then, for a contract that declares code paths, ask
+                                     instructions.read and each architecture document of
+                                     documents.architecture, then, for a contract that declares code paths, ask
                                      for a product test or a reason for none. The files are relative to the
                                      root of the code: DIR, by default the folder of the contract.
   boundary CONTRACT [--root DIR]     Print the settings of Claude Code for a run without a person, as JSON,
@@ -101,6 +102,7 @@ JSON_KEY_EFFECTIVE, JSON_KEY_FAILURES = "effective", "failures"
 # Fields that the "all" command reads.
 FIELD_INSTRUCTIONS_FILE = "instructions.file"
 FIELD_INSTRUCTIONS_READ = "instructions.read"
+FIELD_ARCHITECTURE = "documents.architecture"
 FIELD_TEXT_CHECKED = "documents.text_checked"
 FIELD_ABSENT = "documents.absent"
 FIELD_CODE_PATHS = "documents.code_paths"
@@ -230,6 +232,9 @@ MSG = {
     "person_no_source": "{name}: the contract of a person has no [{table}]",
     "read_missing": "{path}: an instruction file of {field} is missing under the root of the code",
     "read_outside": "{path}: an instruction file of {field} is not a path under the root of the code",
+    "architecture_missing": "{path}: an architecture document of {field} is missing under the root of the code",
+    "architecture_outside": "{path}: an architecture document of {field} is not a path under the root of the code",
+    "architecture_space": "{path!r}: an architecture document of {field} holds a space or a line break",
     "bad_locks": "{name}: {table}.{key} must be a list of text",
     "unknown_field": "{name}: unknown field {field}",
     "bad_value": "{name}: field {field}: {problem}",
@@ -921,16 +926,36 @@ def relative_to_root(name: str) -> bool:
         and ".." not in PurePosixPath(name).parts
 
 
+def has_space(name: str) -> bool:
+    """A path with a space or a line break: it cannot stand in one line of a brief as one word."""
+    return any(character.isspace() for character in name)
+
+
+def file_problems(e: Effective, root: Path, field: str, outside: str, missing: str, space: str | None = None) -> list[str]:
+    """Each path of the set field that is not a file under the root of the code, by the messages given; with `space`,
+    also each path that holds a space or a line break."""
+    problems: list[str] = []
+    for name in e.values.get(field, []) or []:
+        path = root / name
+        if space is not None and has_space(name):
+            problems.append(msg(space, path=name, field=field))
+        elif not relative_to_root(name) or not path.resolve().is_relative_to(root.resolve()):
+            problems.append(msg(outside, path=name, field=field))
+        elif not path.is_file():
+            problems.append(msg(missing, path=name, field=field))
+    return problems
+
+
 def read_problems(e: Effective, root: Path) -> list[str]:
     """Each instruction file of instructions.read that is not a file under the root of the code."""
-    problems: list[str] = []
-    for name in e.values.get(FIELD_INSTRUCTIONS_READ, []) or []:
-        path = root / name
-        if not relative_to_root(name) or not path.resolve().is_relative_to(root.resolve()):
-            problems.append(msg("read_outside", path=name, field=FIELD_INSTRUCTIONS_READ))
-        elif not path.is_file():
-            problems.append(msg("read_missing", path=name, field=FIELD_INSTRUCTIONS_READ))
-    return problems
+    return file_problems(e, root, FIELD_INSTRUCTIONS_READ, "read_outside", "read_missing")
+
+
+def architecture_problems(e: Effective, root: Path) -> list[str]:
+    """Each architecture document of documents.architecture that is not a file under the root of the code, or whose
+    path holds a space or a line break."""
+    return file_problems(e, root, FIELD_ARCHITECTURE, "architecture_outside", "architecture_missing",
+                         "architecture_space")
 
 
 def cmd_all(args) -> int:
@@ -948,6 +973,7 @@ def cmd_all(args) -> int:
             problems += pattern_hits(e, path, read_text(path))
         problems += absent_hits(e, root)
         problems += read_problems(e, root)
+        problems += architecture_problems(e, root)
         problems += product_problems(e)
     if report_failures(problems) == FAIL:
         return FAIL

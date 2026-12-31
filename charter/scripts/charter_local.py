@@ -996,6 +996,9 @@ class Start:
         # The round for the small points, `review.small_points` of the contract of the person: `answer` or `list`
         # (work-item-316).
         self.small_points: str = SMALL_ANSWER
+        # The architecture documents of `documents.architecture` of the contract of the person, relative to the clone,
+        # read at the start (work-item-333). With none, the briefs of the reviewer of the code are the briefs of today.
+        self.architecture: list[str] = []
 
 
 def check_start(contract: Path, root: Path, number: int, review: bool = False, token: bool = True) -> Start:
@@ -1048,6 +1051,7 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     start.hosts, start.tokens = list(isolation.hosts), tokens
     start.main = str(data[cc.TABLE_REPO].get(KEY_MAIN_BRANCH) or DEFAULT_MAIN_BRANCH)
     start.instructions = [str(p) for p in effective.values.get(cc.FIELD_INSTRUCTIONS_READ, []) or []]
+    start.architecture = [str(p) for p in effective.values.get(cc.FIELD_ARCHITECTURE, []) or []]
     start.checks = [str(c) for c in effective.values.get("checks.quality", []) or []]
     start.form = {field: effective.values.get(field, default) for field, default in DEFAULT_FORM.items()}
     start.headings = cc.issue_headings(effective.values)
@@ -2353,6 +2357,17 @@ def placed(text: str, start: Start, folder: Path | None, template: bool = False)
     return words.sub(lambda m: found[m.group(1)], text)
 
 
+def with_architecture(text: str, start: Start, folder: Path | None) -> str:
+    """A brief of the reviewer of the code with the line of the architecture documents of the contract of the person
+    after the line of the depth, each document under the clone at /workspace (work-item-333); the brief as it is with
+    no document."""
+    line = rv.architecture_line(start.architecture, f"{ccont.WORKSPACE}/")
+    if not line:
+        return text
+    depth = f"The depth of the review is {REVIEW_DEPTH}.\n"
+    return text.replace(depth, f"{depth}{placed(line, start, folder)}\n", 1)
+
+
 def review_brief(start: Start, base: str, head: str, found: dict[str, bool], folder: Path | None = None) -> str:
     if prototype(start):
         return placed(PROTOTYPE_REVIEW_BRIEF, start, folder, template=True).format(
@@ -2363,17 +2378,17 @@ def review_brief(start: Start, base: str, head: str, found: dict[str, bool], fol
                if found["earlier"] else NO_EARLIER)
     if found.get("answers"):
         earlier = f"{earlier} {texts['answers']}"
-    return placed(REVIEW_BRIEF, start, folder, template=True).format(
+    return with_architecture(placed(REVIEW_BRIEF, start, folder, template=True).format(
         number=start.number, depth=REVIEW_DEPTH, base=base, head=head, earlier=earlier,
-        headings=headings_text(start.headings))
+        headings=headings_text(start.headings)), start, folder)
 
 
 def second_brief(start: Start, head: str, folder: Path | None = None) -> str:
     if prototype(start):
         return placed(PROTOTYPE_SECOND_BRIEF, start, folder, template=True).format(
             number=start.number, head=head, headings=headings_text(start.headings))
-    return placed(SECOND_BRIEF, start, folder, template=True).format(
-        number=start.number, depth=REVIEW_DEPTH, head=head, headings=headings_text(start.headings))
+    return with_architecture(placed(SECOND_BRIEF, start, folder, template=True).format(
+        number=start.number, depth=REVIEW_DEPTH, head=head, headings=headings_text(start.headings)), start, folder)
 
 
 def reviewer_args(start: Start, folder: Path, text: str, model: str, turns: int) -> list[str]:

@@ -12,8 +12,8 @@ block nothing. A move of Charter, a change request that changes only the workflo
 - An acceptance check of the intent that the change does not meet.
 - A test that does not test its check: it passes without the change, or it checks another thing.
 - A step of the plan that the change left out, and a changed file that the plan does not name.
-- A broken contract between parts of the system: a name, a key, a message, or a format that one part changed and another
-  part still reads in the old form.
+- A broken contract between parts of the system: a name, a key, a message, or a format that one part changed and another part still reads in the old form.
+- A change that does not fit an architecture document that the brief names: it breaks a rule, an invariant, or a boundary between parts that a named document states, or it adds a part that the documents do not hold; or it needs a change of the architecture that its work item does not name. The finding is `high`, and it names the sentence of the document with its path. A change that also changes the named document, as its work item asks, fits. With no architecture document in the brief, the item is "no finding".
 - A document that the change made stale. When the list of the diff files holds the line `A file under a code path changed: read README.md, ...`, read `README.md`: a change that adds, removes, or renames a thing that the README names (a command, a file, a path, a part), or adds a part of the factory that the README lacks, is a finding of a stale document, severity `medium`.
 - A fault of correctness in the changed lines.
 
@@ -23,7 +23,7 @@ change: secrets, input from the code host, and the code that a workflow runs.
 
 ## Severity, and closed findings
 `blocker`: the change breaks a part or cannot work. `high`: an acceptance check is not met, a test does not test its
-check, or a security fault. `medium`: a step or a file outside the plan, a stale document, or a fault with a small
+check, a change that does not fit an architecture document of the brief, or a security fault. `medium`: a step or a file outside the plan, a stale document, or a fault with a small
 effect. `low`: a preference of wording or form. A finding that the change request text answers with
 `Dropped finding: <reason>` or `False finding: <reason>` is closed: do not report it again. One exception: a line that starts with `Dropped finding: by the agent of a run:` closes its finding only when you accept its reason. The file `judgments.md`, next to this file, says how you judge such a reason and each changed test: read it before the report, and follow it.
 

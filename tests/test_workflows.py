@@ -476,6 +476,17 @@ class CodeReviewer(unittest.TestCase):
         skill = ("Follow ${{ runner.temp }}/charter/charter-practices/skills/change-review/SKILL.md",
                  "Follow charter-practices/skills/change-review/SKILL.md")
         expected = self.template
+        # work-item-333: the step of the architecture documents and its line in the two prompts come to this repo with
+        # a move of its workflow by a person; until then the copy of this repo is the template without them.
+        if "steps.architecture" not in self.text:
+            lines = expected.splitlines(keepends=True)
+            first = next(i for i, line in enumerate(lines)
+                         if line.startswith("      # The architecture documents come from the contract of the base branch"))
+            last = next(i for i in range(first + 1, len(lines)) if lines[i].startswith("          echo \"line=$LINE\""))
+            expected = "".join(lines[:first] + lines[last + 1:])
+            prompt_line = "            ${{ steps.architecture.outputs.line }}\n"
+            self.assertEqual(expected.count(prompt_line), 2)
+            expected = expected.replace(prompt_line, "")
         # reviewer-reads-each-file: the first run and the second read each follow the skill.
         for (old, new), count in (((fetch, base), 1), (header, 1), (skill, 2)):
             self.assertEqual(expected.count(old), count, old)
