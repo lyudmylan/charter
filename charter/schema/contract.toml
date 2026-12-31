@@ -216,6 +216,10 @@ note = "What starts the agent that answers the findings of the reviewers on the 
 kind = "text"
 note = "The mode of a local run, in the contract of a person: product or prototype. No other value. Without a value: product, and each command of charter-local works as before. With prototype, the issue names one command on a line Command: <command>, the program runs it with the check commands after the work of the agent, one reviewer with the skill prototype-review looks for cheating only, only a high finding goes back to the agent, one time, and each other point goes into known-faults.md of the folder of the person; review.threshold, limits.review_loop, and the depth of a tier are not used. A command of the local run refuses another value."
 
+[fields."run.newest_main"]
+kind = "flag"
+note = "The flag of the newest main branch of a local run, in the contract of a person. With true, before the checks of a run and before the checks after an answer, the program fetches the main branch from origin and, when its tip is not in the head commit, merges it into the head commit with no hook, by the git identity of the person; the checks run on that merge commit, and the push of the step sends it. A conflict gets one turn of the agent on the main branch, and a turn that does not resolve gives the merge to a person. Without a value: false, and each command works as before. It acts in a local run only: the code host does not read it. A command of the local run refuses a value that is not a flag."
+
 # --- The model of each agent role. A value is a full model name of Claude Code, not an alias. ---
 
 [fields."models.planner"]

@@ -72,6 +72,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `lines.count` | count | The number of lines of a list of a local run, in the contract of a person: a whole number of 1 or more. Only `charter-local --queue` with the flag `lines.on` reads it: the list works on that number of lines at the same time, each line in a copy of its own, from one common list; `--lines N` of the command wins over it for one start. Without a value: 3. A value of 0, a negative number, a number that is not whole, a text, or a flag fails the checks, and the message names the field; a contract with no value reads as before, and `charter-person` writes none. With the flag off, no command reads it. See "The list of a local run". Needs the version 0.5.11 of the core |
 | `lines.merge_line` | flag | The flag of the merge line of a list of a local run, in the contract of a person. Only `charter-local --queue` with the flag `lines.on` reads it. With `true`, each line of the list is a build line that takes an issue to `ready`, the decision of the verdict with no merge, and takes the next issue, and one merge line of the program of the list, in a copy of its own, merges the ready change requests one at a time, in the order in which they became ready; the merge line is not in the number of lines. Without a value: `false`, and each line merges as before; a contract with no value reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. With the flag `lines.on` off, no command reads it. See "The list of a local run". Needs the version 0.5.16 of the core |
 | `run.mode` | text | The mode of a local run, in the contract of a person: `product` or `prototype`. Without a value: `product`, and each command of `charter-local` works as before; `charter-person` writes no value, and its template names the field in a comment. A command of the local run refuses another value at its start, and its line names the field and its values. See "The prototype mode of a local run". Needs the version 0.5.20 of the core |
+| `run.newest_main` | flag | The flag of the newest main branch of a local run, in the contract of a person. With `true`, before the checks of a run and before the checks after an answer, the program fetches the main branch from `origin` and, when its tip is not in the head commit, merges it into the head commit; the checks run on that merge commit, and the push of the step sends it to `run/<N>`. Without a value: `false`, and each command of `charter-local` works as before; a contract with no value reads as before, and `charter-person` writes none; its template names the field in a comment. A value that is not a flag fails the checks, and the message names the field; a command of the local run refuses it at its start with one line that names the field. It acts in a local run only: the code host does not read it. See "The newest main branch before the checks of a local run". Needs the version 0.5.32 of the core |
 | `review.small_points` | text | The small points of a local run, in the contract of a person: `answer` or `list`. Since the version 0.5.30 no agent starts for a small point with either value, and the verdict does not wait for one. Without a value: `answer`, and a local run writes no list; `charter-person` writes no value, and both templates of a contract name the field in a comment. With `list` the small points go into a list of the folder of the person, and a failed gate of the documents gets no answer of an agent. It acts in a local run only: the code host does not read it. A command of the local run refuses another value at its start, and its line names the field and its values. See "The list of the small points of a local run". Needs the version 0.5.22 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
@@ -2162,7 +2163,8 @@ whose work the line is about.
 
 The record of the run: one JSON file in `records/` of the folder of the person for each run that passes the start,
 also for one that fails, with `issue`, `branch`, `outcome` (`published`, `not ready`, `no change`, `failed check`,
-`failed gate`, `failed agent`, or `failed step`), `reason`, `turns`, `duration_seconds` and `cost_usd` (from the
+`failed gate`, `failed agent`, `failed step`, or with the field `run.newest_main` `a person merges`), `reason`,
+`turns`, `duration_seconds` and `cost_usd` (from the
 result of the agent, `null` when there is none), `commit`, `url` (the address of the change request), and `started`.
 With a turn of a correction, `turns`, `duration_seconds`, and `cost_usd` are the sums over both turns. When the
 contract of the person holds a text pattern and the check of private material ran, the record also holds
@@ -2197,7 +2199,48 @@ each is `null` when no agent result exists, such as a run that ends before the a
 answer, the list of the small points, and a turn on the main branch do not hold them. A record with no such field
 reads as before. Since `request_body` is the full filled text, the record of a run that ends at the check of
 private material holds its hits too: a person who shares a record shares that text.
+The record of a run and of an answer holds `main_merge` (version 0.5.32): `null` without the field
+`run.newest_main`; with it, `branch`, the main branch, `tip`, its fetched tip, and `commit`, the merge commit, or
+`null` when the main branch did not move. See "The newest main branch before the checks of a local run".
 Nothing of the record goes into the clone or the change request.
+
+#### The newest main branch before the checks of a local run
+
+A check command of a real repo can fetch the main branch at its start and refuse a head commit that does not hold its
+tip. With `[run] newest_main = true` in the contract of a person (version 0.5.32, decision B41), each check of a local
+run runs on a commit that holds the newest main branch:
+
+1. When the program merges. Before the checks of a run, after the commit of the agent, and before the checks after an
+   answer, after the commit of the answer, the program fetches the main branch of the contract from `origin`, with a
+   git command of its own outside the isolation. When the fetched tip is in the head commit, it makes no merge commit,
+   prints `main branch: <main> at <tip> is in <head>: the main branch did not move`, and the checks run on the head
+   commit as before; an answer that changed no path keeps the kept result of the head commit. Else it merges the tip
+   into the head commit as the verdict does: `git merge --no-ff` with no hook, the message `Merge <main> into
+   run/<N>`, by the git identity of the clone, which is the person's, and prints `main branch: <main> at <tip> is
+   merged into <head>: the merge commit <commit>`. The checks run on that merge commit; its fetch and its merge come
+   before the first check command, so no check sees a change of a file or a ref of the program.
+2. The push. The push of the step sends the merge commit to `run/<N>` of `origin` with no force: the push before the
+   change request of a run, and the push of an answer, also of an answer that changed no path. The local branch
+   `run/<N>` moves to it, and the `commit` of the record is the merge commit.
+3. The gate. The gate of the boundary and the check of private material read the changes of the agent: in a run the
+   change against the fetched tip, in an answer the commit of the answer against the head commit before the answer.
+   A path or a text that came in with the main branch is no path of the agent and no hit. A correction of private
+   material amends the commit of the agent, never the merge commit, and the merge is made again on the amended commit
+   before the checks of that turn.
+4. A conflict. The program aborts its merge and the agent gets one turn on the main branch, as before a review, with
+   the files of the conflict; the turn makes the merge commit and runs the gate of its paths, and the checks and the
+   push of the step follow. A turn that does not resolve it pushes nothing and ends with the line `merge: a person
+   merges: the main branch <main> conflicts with the head commit <head>: <files>` and the exit code 3: a run creates
+   no change request, its record has the outcome `a person merges`, and the commit of the agent stays on the local
+   branch `run/<N>`; the commit of an answer stays on a local branch `run/<N>-answer-<stamp>`. A merge that fails with
+   no conflict ends with a failed step that names `git merge`.
+5. The race that stays. The main branch can move again between the merge of the program and the fetch of the check
+   command: the check then fails, the step ends with a failed check, and a person starts the step again. The program
+   tries no check a second time.
+
+The temporary copy of the test of the main branch before a review has a git folder that a check command can fetch in
+and compare against, with and without the field: the remote `origin` with the address of the clone and the default
+fetch setting, the whole history of the head commit and of the tip, and `refs/remotes/origin/<main>` at the tip.
 
 ### The review of a local run
 

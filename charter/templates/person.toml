@@ -70,6 +70,10 @@ answer_start = "factory"
 # looks for cheating only, only a high finding gets an answer, one time, and each other point goes into
 # known-faults.md of this folder. Without a value: "product".
 # mode = "prototype"
+# The newest main branch before the checks: with true, before the checks of a run and of an answer, the program
+# merges the newest main branch into the head commit, and the checks run on that merge commit, which the step pushes.
+# For a check command that refuses a commit that does not hold the newest main branch. Without a value: false.
+# newest_main = true
 
 # The limit of rounds of the review loop: at the limit, a person decides.
 [limits]

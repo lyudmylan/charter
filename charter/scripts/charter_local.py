@@ -1034,6 +1034,9 @@ class Start:
         # The architecture documents of `documents.architecture` of the contract of the person, relative to the clone,
         # read at the start (work-item-333). With none, the briefs of the reviewer of the code are the briefs of today.
         self.architecture: list[str] = []
+        # The flag `run.newest_main` of the contract of the person (work-item-347): with it, the newest main branch is
+        # merged into the head commit before the checks of a run and of an answer. False without a value.
+        self.newest_main = False
 
 
 def check_start(contract: Path, root: Path, number: int, review: bool = False, token: bool = True) -> Start:
@@ -1048,6 +1051,7 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     isolation = isolation_of(contract)
     start.mode = run_mode(contract)
     start.small_points = small_points_mode(contract)
+    start.newest_main = newest_main_on(contract)
     effective = cc.effective_contract(contract, cc.DEFAULT_SCHEMA, None, cc.DEFAULT_CACHE_DIR)
     if effective.failures:
         raise Refused(msg("bad_contract", errors="; ".join(effective.failures)))
@@ -1982,9 +1986,10 @@ def tidy(root: Path) -> None:
     git(root, "clean", "--quiet", "-d", "--force", check=False)
 
 
-def changed_paths(root: Path, base: str) -> list[str]:
-    """Each added, changed, or deleted path of the branch of the run against the base commit."""
-    out = git(root, "diff", "--name-only", "--no-renames", "-z", base, "HEAD").stdout
+def changed_paths(root: Path, base: str, target: str = "HEAD") -> list[str]:
+    """Each added, changed, or deleted path of the branch of the run against the base commit: of `HEAD`, or of the
+    commit `target`."""
+    out = git(root, "diff", "--name-only", "--no-renames", "-z", base, target).stdout
     return [path for path in out.split("\0") if path]
 
 
@@ -2066,6 +2071,8 @@ class Record:
     # Whether the record holds the summary of the agent and the filled texts of the change request (work-item-318):
     # the record of a run does; the records of an answer and of the list of the small points do not.
     keeps_summary = True
+    # Whether the record holds the field `main_merge` (work-item-347): the record of a run and of an answer do.
+    keeps_main_merge = True
 
     def __init__(self, start: Start):
         self.start = start
@@ -2083,6 +2090,9 @@ class Record:
         # The filled texts of the change request, after the agent and after a correction of private material
         # (work-item-318); None before the agent.
         self.filled: dict[str, str] | None = None
+        # The merge of the newest main branch before the checks (work-item-347): the main branch, its fetched tip, and
+        # the merge commit, or null for a main branch that did not move; None without the field `run.newest_main`.
+        self.main_merge: dict | None = None
 
     def summary(self) -> str | None:
         """The summary of the agent after the filter of the run: of the turn of a correction of private material when
@@ -2125,6 +2135,7 @@ class Record:
             **(self.private or {}),
             **mode_fields(self.start),
             **issue_fields(self.start),
+            **({RECORD_MAIN_MERGE: self.main_merge} if self.keeps_main_merge else {}),
         }
         folder = self.start.folder / RECORDS_DIR
         folder.mkdir(parents=True, exist_ok=True)
@@ -2165,13 +2176,19 @@ def private_brief(start: Start, issue: dict, hits: list[str]) -> str:
     return f"{fixed}\n{cr.DATA_LINE}\n\n{heading}\n\n{issue.get('body') or ''}\n\n{checks_block(issue, start.headings)}"
 
 
-def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict[str, str], work: Path) -> dict[str, str]:
+def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict[str, str], work: Path,
+              agent_commit: str | None = None, gate_base: str | None = None) -> dict[str, str]:
     """The check of private material before the push. On a hit, one more turn of the agent in a container of the same
     form, on the same branch, with a brief that names each hit: its change joins the commit of the run, made again
     with the same message, so no commit that the run pushes holds the text that the turn removed; the texts are filled
     again from its result, the checks and the gate run again, and the change is checked again. A hit that stays is
-    printed and does not stop the run. Returns the texts of the change request."""
-    hits = private_of(start, base, filled)
+    printed and does not stop the run. Returns the texts of the change request.
+    With the field `run.newest_main` (work-item-347), the check reads the change against `gate_base`, the fetched tip
+    of a merge commit; before the turn the branch goes back to the commit of the agent, `agent_commit`, so the turn
+    amends that commit and never the merge commit, and the newest main branch is merged again into the amended commit
+    before the checks of the turn."""
+    gate_base = gate_base or base
+    hits = private_of(start, gate_base, filled)
     if hits is None:
         return filled
     record.private = {PRIVATE_BEFORE: len(hits), PRIVATE_AFTER: None}
@@ -2181,6 +2198,9 @@ def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict
     for hit in hits:
         say(msg("private_found", hit=hit))
     say(msg("private_turn", count=len(hits)))
+    if record.main_merge and record.main_merge.get("commit") and agent_commit:
+        git(start.root, "reset", "--quiet", "--hard", agent_commit)
+        record.commit = agent_commit
     result, failure = agent(start, private_brief(start, issue, hits), work / SECOND_AGENT_FILE, ROLE_PRIVATE,
                             record.measured)
     record.second = result
@@ -2191,14 +2211,15 @@ def corrected(start: Start, record: Record, issue: dict, base: str, filled: dict
     tidy(start.root)
     if failure:
         raise Ended(FAILED_AGENT, failure)
+    gate_base = run_main(start, record, issue, base, record.commit)
     checks(start)
     tidy(start.root)
-    changed = changed_paths(start.root, base)
+    changed = changed_paths(start.root, gate_base)
     if not changed:
         raise Ended(NO_CHANGE, msg("no_changed_path"))
     gate(start, changed)
     say(f"the gate of the boundary passed: {len(changed)} paths")
-    left = private_of(start, base, filled) or []
+    left = private_of(start, gate_base, filled) or []
     record.private[PRIVATE_AFTER] = len(left)
     if not left:
         say(msg("private_ok"))
@@ -2235,14 +2256,17 @@ def steps(start: Start, record: Record, work: Path) -> str:
         if reason is not None:
             # The agent says that the task is not possible: no check, no push, and no change request.
             raise Ended(NOT_POSSIBLE, msg("not_possible", reason=reason))
+        agent_commit = record.commit
+        # With the field `run.newest_main`, the checks run on a commit that holds the newest main branch.
+        gate_base = run_main(start, record, issue, base, agent_commit)
         checks(start)
         tidy(start.root)
-        changed = changed_paths(start.root, base)
+        changed = changed_paths(start.root, gate_base)
         if not changed:
             raise Ended(NO_CHANGE, msg("no_changed_path"))
         gate(start, changed)
         say(f"the gate of the boundary passed: {len(changed)} paths")
-        filled = corrected(start, record, issue, base, filled, work)
+        filled = corrected(start, record, issue, base, filled, work, agent_commit, gate_base)
         return publish(start, filled)
     finally:
         # A change that is in no commit stays where it is: the program removes no work of the agent. After a check
@@ -2264,26 +2288,33 @@ def run(contract: Path, root: Path, number: int) -> int:
     work = Path(tempfile.mkdtemp())
     outcome, reason = FAILED_STEP, msg("step_failed", step="the run", detail="an error of a tool")
     create_failed = False
+    person_line: str | None = None
     try:
         record.url = steps(start, record, work)
         outcome, reason = PUBLISHED, ""
     except Ended as e:
         outcome, reason = e.outcome, e.reason
         create_failed = isinstance(e, CreateFailed)
+    except PersonMerges as e:
+        # A conflict with the newest main branch that the turn did not resolve (work-item-347): no push, no change
+        # request, and the line for a person with no line `reason:` after it.
+        outcome, reason, person_line = PERSON_MERGES, e.line, e.line
     finally:
         shutil.rmtree(work, ignore_errors=True)
         path = record.write(outcome, reason)
         if outcome == NOT_POSSIBLE:
             say(msg("not_possible_line", number=number, reason=reason))
         print(msg("outcome", outcome=outcome))
-        if reason:
+        if person_line:
+            print(person_line, flush=True)
+        elif reason:
             print(msg("reason", reason=reason))
         if record.url:
             print(msg("url", url=record.url))
         print(msg("record", path=path))
         if create_failed:
             print(msg("create_by_person", path=path))
-    if outcome == NOT_POSSIBLE:
+    if outcome == NOT_POSSIBLE or person_line:
         return PERSON_DECIDES
     return cc.PASS if outcome == PUBLISHED else cc.FAIL
 
@@ -3079,6 +3110,8 @@ class ListRecord(Record):
     record of a run with no agent result, with the kind, the round, the commit that it answered, the value of the field,
     the count of the added points, the count of the points of the report, and the path of the list."""
 
+    keeps_main_merge = False
+
     def __init__(self, start: Start, round_: int, answered: str, url: str):
         super().__init__(start)
         self.keeps_summary = False
@@ -3173,9 +3206,16 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
             keep(start, commit)
             done = True
             raise Ended(NOT_POSSIBLE, msg("not_possible", reason=impossible))
+        # With the field `run.newest_main`, the checks run on a commit that holds the newest main branch: a merge
+        # commit of the tip into the commit of the answer, or into the head commit (work-item-347).
+        merge = None
+        if start.newest_main:
+            record.main_merge = merge_main(start, issue, commit or head, on_branch=False)
+            merge = record.main_merge["commit"]
         # An answer that changed no path leaves the head commit, whose kept result of the check commands holds when a
         # step before passed them on it; else the commands run, and their result is kept.
-        kept = kept_result(start, head) if commit is None and tree_commit(start.root) == head else None
+        kept = (kept_result(start, head) if commit is None and merge is None and tree_commit(start.root) == head
+                else None)
         if kept is not None:
             for line in kept_lines(kept):
                 answer_say(line)
@@ -3184,9 +3224,12 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
             record.check_sources = {}
             checks(start, KEPT_STEP_ANSWER, record.check_sources)
         tidy(start.root)
-        changed = changed_paths(start.root, head)
+        # The gate reads the commit of the answer against the head commit before the answer, not the moved main branch.
+        changed = changed_paths(start.root, head, (commit or head) if merge else "HEAD")
         gate(start, changed)
         answer_say(f"the gate of the boundary passed: {len(changed)} paths")
+        if merge:
+            commit = merge
         if commit is None:
             # An answer that changed no path makes no commit and pushes nothing: the reviewer reads the same head
             # commit again, with the dropped findings of this answer.
@@ -3205,6 +3248,10 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
         return commit
     except Ended as e:
         outcome, reason = e.outcome, e.reason
+        raise
+    except PersonMerges as e:
+        # A conflict with the newest main branch that the turn did not resolve: nothing is pushed (work-item-347).
+        outcome, reason = PERSON_MERGES, e.line
         raise
     finally:
         tidy(start.root)
@@ -3302,6 +3349,10 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None, by_perso
             return PERSON_DECIDES
         print(msg("reason", reason=e.reason))
         return cc.FAIL
+    except PersonMerges as e:
+        # The newest main branch before the checks of an answer conflicts, and the turn did not resolve it.
+        print(e.line, flush=True)
+        return PERSON_DECIDES
     except TextRefused as e:
         # The answer stands, and its push is done; the new text of the change request is not written.
         reports = earlier_reports(start)
@@ -3447,7 +3498,12 @@ def main_test(start: Start, base_ref: str, head: str) -> tuple[str, tuple[str, l
             raise Refused(msg("inside_review", path=place))
         name, mail = identity(root)
         git(place, "init", "--quiet")
-        git(place, "fetch", "--quiet", "--no-tags", str(root.resolve()), head, tip)
+        # A git folder that a check command can fetch in and compare against (work-item-347): the remote `origin` with
+        # the address of the clone and the default fetch setting, the whole history of the two commits, and the ref
+        # of the remote main branch at the tip.
+        git(place, "remote", "add", REMOTE, str(root.resolve()))
+        git(place, "fetch", "--quiet", "--no-tags", REMOTE, head, tip)
+        git(place, "update-ref", f"refs/remotes/{REMOTE}/{base_ref}", tip)
         git(place, "checkout", "--quiet", "--detach", head)
         merged = git(place, "-c", f"user.name={name}", "-c", f"user.email={mail}", "merge", "--quiet", "--no-ff",
                      "--no-edit", "--no-verify", "-m", MERGE_MESSAGE.format(base=base_ref, branch=start.branch), tip,
@@ -3545,12 +3601,14 @@ def merging(root: Path) -> bool:
 
 
 def main_turn(start: Start, issue: dict, base_ref: str, tip: str, head: str,
-              found: tuple[str, list[str], str, str]) -> str:
+              found: tuple[str, list[str], str, str], in_step: bool = False) -> str:
     """One turn of the agent on the merge of the tip into the head commit, in the clone detached at the head commit:
     the program starts the merge with no commit, the agent changes the files, and the program checks the marks, makes
     the merge commit, runs the checks and the gate, and pushes it to `run/<N>` with no force. Returns the merge
     commit. Each other end aborts the merge, pushes nothing, puts the clone back at the head commit, and raises
-    PersonMerges with the line of the verdict; each turn writes its record."""
+    PersonMerges with the line of the verdict; each turn writes its record.
+    With `in_step`, for the merge of the newest main branch before the checks of a run or of an answer
+    (work-item-347), the turn runs no check and pushes nothing: the checks and the push of that step serve."""
     cause, files, command, tail = found
     root = start.root
     record = MainRecord(start, base_ref, tip, head, cause, files, command)
@@ -3589,6 +3647,13 @@ def main_turn(start: Start, issue: dict, base_ref: str, tip: str, head: str,
             MAIN_MESSAGE.format(base=base_ref, branch=start.branch, title=title))
         commit = git(root, "rev-parse", "HEAD").stdout.strip()
         tidy(root)
+        if in_step:
+            gate(start, changed)
+            main_say(f"main branch: the gate of the boundary passed: {len(changed)} paths of the agent")
+            done = True
+            record.commit = commit
+            outcome, reason = RESOLVED, ""
+            return commit
         try:
             checks(start, KEPT_STEP_MAIN)
         except Ended as e:
@@ -3633,6 +3698,78 @@ def main_turn(start: Start, issue: dict, base_ref: str, tip: str, head: str,
         main_say(msg("main_end", outcome=outcome, turns=int(turns) if turns is not None else "no",
                      cost=cost if cost is not None else "no"))
         print(msg("record", path=path), flush=True)
+
+
+# ---------------------------------------------------------------------------
+# The newest main branch before the checks of a local run (work-item-347): with the flag `run.newest_main` of the
+# contract of a person, the program merges the newest main branch into the head commit before the checks of a run and
+# of an answer, so a check command that refuses a commit that does not hold the main branch passes.
+# ---------------------------------------------------------------------------
+
+FIELD_NEWEST_MAIN = "run.newest_main"
+# The field of the record of a run and of an answer: the main branch, its fetched tip, and the merge commit, or null
+# for the commit; null without the field.
+RECORD_MAIN_MERGE = "main_merge"
+
+MSG.update({
+    "bad_newest": "refused: {path}: field {field}: expected true or false",
+    "main_merged": "main branch: {base} at {tip} is merged into {head}: the merge commit {commit}",
+})
+
+
+def newest_main_on(contract: Path) -> bool:
+    """The flag `run.newest_main` of the contract of a person: True only for `true`, False without a value. A value
+    that is not a flag is refused, and the line names the field."""
+    table = cc.load_toml(contract).get(FIELD_NEWEST_MAIN.split(".")[0])
+    value = table.get(FIELD_NEWEST_MAIN.split(".")[1], False) if isinstance(table, dict) else False
+    if not isinstance(value, bool):
+        raise Refused(msg("bad_newest", path=contract, field=FIELD_NEWEST_MAIN))
+    return value
+
+
+def merge_main(start: Start, issue: dict, head: str, on_branch: bool) -> dict:
+    """The main branch of the contract fetched from `origin`, with a git command of the program outside the isolation.
+    When its tip is an ancestor of `head`, no merge. Else the tip merged into `head` in the clone, as the verdict
+    merges: `--no-ff`, no hook, the message MERGE_MESSAGE, the git identity of the clone. On a conflict the merge is
+    aborted and the agent gets one turn on it, which raises PersonMerges when it does not resolve; a failed merge with
+    no conflict ends as a failed step. With `on_branch`, the local branch `run/<N>` is checked out at the merge
+    commit. Returns the field `main_merge` of the record: the main branch, the tip, and the merge commit or None."""
+    root, base = start.root, start.main
+    tip = fetched(root, base)
+    if git(root, "merge-base", "--is-ancestor", tip, head, check=False).returncode == 0:
+        main_say(msg("main_still", base=base, tip=tip, head=head))
+        return {"branch": base, "tip": tip, "commit": None}
+    merged = git(root, "merge", "--quiet", "--no-edit", "--no-verify", "--no-ff", "-m",
+                 MERGE_MESSAGE.format(base=base, branch=start.branch), tip, check=False)
+    if merged.returncode == 0:
+        commit = git(root, "rev-parse", "HEAD").stdout.strip()
+    else:
+        files = conflict_files(root)
+        if merging(root):
+            git(root, "merge", "--abort", check=False)
+        tidy(root)
+        if not files:
+            raise Ended(FAILED_STEP, msg("step_failed", step="git merge", detail=detail_of(merged)))
+        main_say(msg("main_conflict", base=base, tip=tip, head=head, files=", ".join(files)))
+        commit = main_turn(start, issue, base, tip, head, (CAUSE_CONFLICT, files, "", ""), in_step=True)
+        if on_branch:
+            move_local(start, commit)
+            git(root, "checkout", "--quiet", start.branch)
+    main_say(msg("main_merged", base=base, tip=tip, head=head, commit=commit))
+    return {"branch": base, "tip": tip, "commit": commit}
+
+
+def run_main(start: Start, record: Record, issue: dict, base: str, agent_commit: str | None) -> str:
+    """With the field, the newest main branch into the commit of the agent on the branch of the run, before its checks.
+    The record names the merge, and its commit is the merge commit, the one that the run pushes. Returns the base of
+    the gate and of the check of private material: the fetched tip when a merge commit was made, else `base`."""
+    if not start.newest_main or agent_commit is None:
+        return base
+    record.main_merge = merge_main(start, issue, agent_commit, on_branch=True)
+    if record.main_merge["commit"] is None:
+        return base
+    record.commit = record.main_merge["commit"]
+    return record.main_merge["tip"]
 
 
 def main_branch(start: Start, issue: dict, base_ref: str, head: str) -> tuple[str, str]:

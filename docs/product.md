@@ -137,7 +137,9 @@ also when the run ends with a failed step, so a person can create the change req
 A local run tests the merge of the main branch before each review, in a copy
 outside the clone, with the check commands on the merged files; on a conflict or a failed check the agent gets one
 turn to correct it, the program makes and pushes the merge commit, and the reviewer reads it; only a turn that does
-not resolve gives the merge to a person, who then merges by hand.
+not resolve gives the merge to a person, who then merges by hand. With the field `run.newest_main` of the contract
+of a person, the checks of a run and of an answer run on a commit that holds the newest main branch: the program
+merges it into the head commit before those checks and pushes that merge commit with the step.
 The verdict of a local run reads the results of the checks and the reports, with the decision of the code host, and
 writes the evidence record as a file in the folder of the person, also when the change request is not ready. The
 program runs the check commands of the repo on the head commit, each in a fresh step, and builds the facts of the

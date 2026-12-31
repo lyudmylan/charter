@@ -287,6 +287,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not main_branch_of_a_local_run(work):
         return False
+    if not newest_main_before_the_checks(work):
+        return False
     if not headings_of_a_local_run(work):
         return False
     if not numbers_of_a_local_run(work):
@@ -2754,6 +2756,84 @@ def main_branch_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the main branch of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "records", "HEAD (no branch)"))
+
+
+# The fake docker of the scenario "the newest main branch before the checks of a local run" (work-item-347): the one of
+# the local run, whose agent runs the shell line FAKE_MOVE_MAIN, a commit on the main branch of the origin, while it
+# works.
+NEWEST_DOCKER = LOCAL_DOCKER.replace(
+    'elif "--check" not in args:\n',
+    'elif "--check" not in args:\n'
+    '    if os.environ.get("FAKE_MOVE_MAIN"):\n'
+    '        subprocess.run(["sh", "-c", os.environ["FAKE_MOVE_MAIN"]], capture_output=True, check=True)\n', 1)
+# The check command of that scenario, as the check of a real repo: it fetches the main branch and refuses a head commit
+# that does not hold it.
+NEWEST_CHECK = "git fetch -q origin main && git merge-base --is-ancestor FETCH_HEAD HEAD"
+
+
+def newest_main_before_the_checks(work: Path) -> bool:
+    """The scenario "the newest main branch before the checks of a local run" (work-item-347): with the clone, the bare
+    origin, and the folder of the scenario "a local run", and a copy of its contract that holds `run.newest_main = true`
+    and a check command that refuses a head commit that does not hold `origin/main`, a fake agent that moves the main
+    branch of the origin while it works, with no conflict: `charter-local --issue 51` ends as a published run, the
+    pushed tip of `run/51` is a merge commit whose parents are the commit of the agent and the moved tip, the record
+    names that merge in `main_merge`, and the clone is back on `main` with no change."""
+    clone, folder, origin = work / "local-app", work / "local-person", work / "local-origin.git"
+    fake, other = work / "fake-newest", work / "newest-other"
+    fake.mkdir()
+    (fake / "gh").write_text(LOCAL_GH)
+    (fake / "docker").write_text(NEWEST_DOCKER)
+    for name in ("gh", "docker"):
+        (fake / name).chmod(0o755)
+    subprocess.run(["git", "clone", "-q", "-b", "main", str(origin), str(other)], capture_output=True, check=True)
+    move = (f"echo moved > {shlex.quote(str(other / 'notes.txt'))} && git -C {shlex.quote(str(other))} add . && "
+            f"git -C {shlex.quote(str(other))} -c user.name=ann -c user.email=ann@example.invalid commit -q -m moves && "
+            f"git -C {shlex.quote(str(other))} push -q origin main")
+    contract = folder / "charter-newest.toml"
+    written = (folder / CONTRACT).read_text()
+    changed = written.replace('answer_start = "factory"\n', 'answer_start = "factory"\nnewest_main = true\n', 1)
+    changed = changed.replace(f'quality = ["{PRODUCT_COMMAND}"]', f'quality = ["{PRODUCT_COMMAND}", "{NEWEST_CHECK}"]', 1)
+    if changed.count("\nnewest_main = true\n") != 1 or NEWEST_CHECK not in changed:
+        return step("the newest main branch before the checks of a local run, the contract",
+                    subprocess.CompletedProcess([], 1, changed, ""), 0)
+    contract.write_text(changed)
+    try:
+        env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+               "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+               "FAKE_LOG": str(work / "newest.log"), "FAKE_RUN_CHECKS": "1", "FAKE_MOVE_MAIN": move}
+        base = subprocess.run(["git", "-C", str(origin), "rev-parse", "main"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone),
+                              "--issue", "51"], cwd=work, capture_output=True, text=True, check=False, env=env)
+        tip = subprocess.run(["git", "-C", str(origin), "rev-parse", "main"], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        pushed = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/51"], capture_output=True,
+                                text=True).stdout.strip()
+        if not step("the newest main branch before the checks of a local run, the run", run, 0, "outcome: published",
+                    f"local run: check: {NEWEST_CHECK}\n", f"main branch: main at {tip} is merged into ",
+                    f"the merge commit {pushed}", absent=("refused", "failed check")):
+            return False
+        parents = subprocess.run(["git", "-C", str(origin), "rev-list", "--parents", "-n", "1", pushed],
+                                 capture_output=True, text=True).stdout.split()[1:]
+        agent = parents[0] if parents else ""
+        first = subprocess.run(["git", "-C", str(origin), "rev-list", "--parents", "-n", "1", agent],
+                               capture_output=True, text=True).stdout.split()[1:]
+        good = tip != base and len(parents) == 2 and parents[1] == tip and first == [base]
+        if not step("the newest main branch before the checks of a local run, the merge commit",
+                    subprocess.CompletedProcess([], 0 if good else 1, json.dumps([base, tip, parents, first]), ""), 0):
+            return False
+        records = sorted((folder / "records").glob("*-issue-51.json"))
+        data = json.loads(records[-1].read_text()) if records else {}
+        good = data.get("main_merge") == {"branch": "main", "tip": tip, "commit": pushed} and data.get("commit") == pushed
+        if not step("the newest main branch before the checks of a local run, the record",
+                    subprocess.CompletedProcess([], 0 if good else 1, json.dumps(data), ""), 0):
+            return False
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone,
+                                capture_output=True, text=True)
+        return step("the newest main branch before the checks of a local run, the clone has no change", status, 0,
+                    "## main", absent=("?", " M", "records", "HEAD (no branch)"))
+    finally:
+        contract.unlink()
 
 
 # The fake gh of the scenario "the headings of a ready issue of a local run": the issue has the text of FAKE_BODY.
