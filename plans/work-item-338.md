@@ -99,4 +99,6 @@ command with the code 2 and names the fact. A facts file with no such fact holds
   `tests/test_text_of_the_change_request_after_an_answer.py`, `tests/test_small_point_on_a_planned_intent.py`
 - `tests/test_milestone.py`, `tests/test_one_function_for_each_shared_rule.py`: their checks of the place of a row of
   the group E count the new row E42.
+- `charter/schema/contract.toml`, `charter/templates/charter.toml`, `charter/templates/person.toml`: the note and the
+  two comments on the field `review.small_points` say that no agent starts for a small point with either value.
 - `plans/work-item-338.md` (this plan)

@@ -77,7 +77,7 @@ note = "An open finding of the reviewer of the code makes the change request not
 
 [fields."review.small_points"]
 kind = "text"
-note = "The round for the small points of a local run, in the contract of a person: answer or list. No other value. Without a value: answer, and the round runs as before. With list, the round is off in a local run: charter-local --answer starts no agent for the small points, each finding below review.threshold and each note of the newest report of the reviewer of the code goes into small-points.md of the folder of the person with the number of the issue and the severity, and the verdict treats the small points as answered. It acts in a local run only: the code host does not read it. A command of the local run refuses another value."
+note = "The small points of a local run, in the contract of a person: answer or list. No other value. Since the version 0.5.30 no agent starts for a small point with either value, and the verdict does not wait for one. Without a value: answer, and a local run writes no list. With list, each finding below review.threshold and each note of the newest report of the reviewer of the code goes into small-points.md of the folder of the person with the number of the issue and the severity, and a failed gate of the documents gets no answer of an agent. It acts in a local run only: the code host does not read it. A command of the local run refuses another value."
 
 # --- The Build phase ---
 
