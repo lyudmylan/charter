@@ -36,6 +36,12 @@ hosts = ["api.anthropic.com"]
 # Only for the kind "sandbox-runtime": more folders that a run can read, each an absolute path or a path that starts
 # with ~/, such as the tools of the repo in your home folder. The clone and the program claude are open without it.
 # read = ["~/.local/share/mise"]
+# Only for the kind "sandbox-runtime": the hosts that a check command reaches, and the names of the variables of your
+# environment that it gets, such as a token of the code host that can only read this repo. Without a value a check
+# reaches no host. The risk: a check command can send what it reads to such a host; see "The hosts and the login of a
+# check" in docs/contract.md of Charter.
+# check_hosts = ["github.com", "api.github.com"]
+# check_variables = ["GH_TOKEN"]
 
 # The form of the change request of a local run, charter-local: its title, its text, and the message of its
 # commit. The places: {number}, the number of the issue; {title}, the title of the issue; {summary}, the summary

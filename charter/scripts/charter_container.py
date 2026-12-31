@@ -32,8 +32,12 @@ that still runs ends, and the folder of the step goes. It refuses to start as th
 
 `checks` runs only the commands of `checks.quality` of the contract of the person, read as `charter-local` reads it
 (the effective contract), in the order of the contract, each in a fresh step of the isolation of the contract, the
-step of a check of a local run (`check_step`): no agent, no token of Claude, no host for the sandbox runtime, `.git`
-closed for writes. It calls no `gh` and no git command, and runs on the work tree of the clone as it is: no commit, no
+step of a check of a local run (`check_step`): no agent, no token of Claude, `.git` closed for writes. For the sandbox
+runtime, a check reaches only the hosts of `isolation.check_hosts`, none without a value, and gets the variables of the
+person that `isolation.check_variables` names, by name; with hosts for checks it can write the parts of `.git` that a
+fetch writes, while the settings file, the hooks, `info`, `HEAD`, and the local branches stay closed, and a change of
+one of them after a command prints one line that names it, runs no other command, and ends with exit code 1. It calls
+no `gh` and no git command, and runs on the work tree of the clone as it is: no commit, no
 change of a branch, no reset. Before each command one line `check: <command>`, then its output, one stream with the
 error output joined into the standard output, each line printed when the command writes it, then the line
 `check: <command>: pass` or `check: <command>: fail (exit code N)`. Each command runs; the exit code is that of the
@@ -41,7 +45,8 @@ first command that fails, else 0. A contract with no command in `checks.quality`
 folder and each new check line with it, also with a copy of the contract outside the clone.
 
 The token of Claude comes from the environment of the person, by its name only: ANTHROPIC_API_KEY or
-CLAUDE_CODE_OAUTH_TOKEN. No token of the code host goes in.
+CLAUDE_CODE_OAUTH_TOKEN. No token of the code host goes in, but into a check a variable that isolation.check_variables
+names, by its name; a named variable that is not set is named once in a line at the start.
 
 With --print, a subcommand prints the command, one argument per line, and for the sandbox runtime the settings and the
 names of the environment too, and runs nothing.
@@ -49,7 +54,9 @@ names of the environment too, and runs nothing.
 It refuses, and starts nothing: a contract with no [person]; a contract that still has container.hosts; an
 isolation.kind that is not one of the two (no kind is sandbox-runtime); an isolation.tool that is not one word, or one
 with the kind sandbox-runtime, also when the kind comes from the default; an isolation.read with the kind container,
-or a path of it that is not absolute; no or an empty isolation.hosts, or a host that is not a bare name; a folder of
+or a path of it that is not absolute; isolation.check_hosts or isolation.check_variables with the kind container, a host
+of them that is not a bare name, or a name that is a value, a token of Claude, or a name that a step sets; no or an
+empty isolation.hosts, or a host that is not a bare name; a folder of
 the person that is the clone or inside it; a root that is no folder; a toolchain file with a marker line; a run
 with no token of Claude; and `checks` with no command in checks.quality.
 
@@ -69,6 +76,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -104,7 +112,7 @@ HOSTS_VARIABLE = "CHARTER_HOSTS"
 # The capabilities that the firewall needs. The container gets no other added capability.
 CAPABILITIES = ("NET_ADMIN", "NET_RAW")
 # The token of Claude, from the environment of the person, passed by its name only.
-CLAUDE_TOKENS = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+CLAUDE_TOKENS = cc.CLAUDE_TOKENS
 CMD_BUILD, CMD_RUN, CMD_CHECKS = "build", "run", "checks"
 FIELD_CHECKS = "checks.quality"
 ARGS_SEPARATOR = "--"
@@ -119,6 +127,10 @@ TABLE_ISOLATION = "isolation"
 FIELD_KIND, FIELD_TOOL, FIELD_HOSTS, FIELD_READ = "isolation.kind", "isolation.tool", "isolation.hosts", "isolation.read"
 KEY_KIND, KEY_TOOL, KEY_HOSTS, KEY_READ = (field.split(".")[1] for field in (FIELD_KIND, FIELD_TOOL, FIELD_HOSTS,
                                                                                 FIELD_READ))
+# The two fields of a check step, for the kind sandbox-runtime only (work-item-343): its hosts, and the names of the
+# variables of the person that it gets.
+FIELD_CHECK_HOSTS, FIELD_CHECK_VARIABLES = cc.CHECK_FIELDS
+KEY_CHECK_HOSTS, KEY_CHECK_VARIABLES = (field.split(".")[1] for field in cc.CHECK_FIELDS)
 OLD_HOSTS = "container.hosts"
 TABLE_OLD, KEY_OLD = OLD_HOSTS.split(".")
 KINDS = cc.ISOLATION_KINDS
@@ -147,7 +159,19 @@ SHARED_TMP = ("/tmp/claude", "/private/tmp/claude")
 # The variables of the person that go into the environment of a step, and the names that the program sets.
 PERSON_VARIABLES = ("PATH", "LANG")
 ENV_HOME, ENV_CONFIG, ENV_CLAUDE_TMP, ENV_TMPDIR = "HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "TMPDIR"
-LINK_LIMIT = 40          # the most links that the search for the folders of `claude` follows
+# The parts of the `.git` folder of the clone that stay closed for writes in a check step with hosts for checks: the
+# settings file, the hooks, the folder `info`, `HEAD`, and the local branches. Each other part is open, so a fetch can
+# write its objects, the remote branches, `FETCH_HEAD`, `packed-refs`, the logs, and the shallow file.
+GIT_CLOSED = ("config", "hooks", "info", "HEAD", "refs/heads")
+# The proof after such a step reads, as files only: these files, by which git takes its settings, its branch, or its
+# objects (also from another place); each entry under these folders; and the lines of the local branches of the file
+# of the packed references.
+GIT_PROOF_FILES = ("config", "config.worktree", "commondir", "HEAD", "objects/info/alternates")
+GIT_PROOF_TREES = ("hooks", "info", "refs/heads")
+PACKED_REFS, LOCAL_BRANCHES = "packed-refs", "refs/heads/"
+# The most changed parts that the reason of a stop names.
+CHANGED_NAMED = 5
+LINK_LIMIT = 40         # the most links that the search for the folders of `claude` follows
 # The end of a step of the sandbox runtime: `srt` runs in a process group of its own, and at the end of the step each
 # process of that group that still runs gets SIGTERM, then SIGKILL after this many seconds.
 GROUP_END_SECONDS = 1.0
@@ -169,6 +193,12 @@ MSG = {
     "no_hosts": "refused: {path} has no hosts in {field}: the network of the agent would reach no host. "
                 "Add the host of the model, api.anthropic.com, and the hosts of the tools of the repo.",
     "bad_hosts": "refused: {path}: {field}: not a bare host name: {hosts}",
+    "check_unused": "refused: {path}: {field} has no effect with the kind {kind}: the kind {kind} takes it later, "
+                    "when a repo needs it; remove it",
+    "bad_variable": "refused: {path}: {field}: {value!r}: {problem}",
+    "check_unset": "note: not set in the environment, so each check runs without them: {names}",
+    "git_changed": "a check changed a closed part of the git folder of the clone: {parts}; no git command of the "
+                   "program runs on the clone after it, and a person looks at it",
     "no_root": "refused: the clone is not a folder: {path}",
     "inside": "refused: the folder of the person is inside the work tree of the repo: {folder} is under {top}. "
               "Choose a folder beside the clone.",
@@ -209,12 +239,15 @@ class Refused(Exception):
 @dataclasses.dataclass(frozen=True)
 class Isolation:
     """The isolation of the contract of a person: its kind, its tool (the container tool, or `srt`), the hosts of the
-    network of an agent, the more folders to read of the sandbox runtime, real paths, and the name of the repo."""
+    network of an agent, the more folders to read of the sandbox runtime, real paths, the name of the repo, and for
+    a check step its hosts and the names of the variables of the person that it gets."""
     kind: str
     tool: str
     hosts: tuple[str, ...]
     read: tuple[str, ...]
     repo: str
+    check_hosts: tuple[str, ...] = ()
+    check_variables: tuple[str, ...] = ()
 
 
 def kinds_text() -> str:
@@ -256,10 +289,50 @@ def isolation_of(contract: Path) -> Isolation:
     bad = [host for host in hosts if not (isinstance(host, str) and cc.BARE_HOST.fullmatch(host))]
     if bad:
         raise Refused(msg("bad_hosts", path=contract, field=FIELD_HOSTS, hosts=", ".join(repr(h) for h in bad)))
+    check_hosts, check_variables = check_fields(contract, table, kind)
     repo = data.get(cc.TABLE_REPO)
     name = repo.get(cc.KEY_NAME) if isinstance(repo, dict) else None
     tool = RUNTIME if kind == KIND_SANDBOX else str(table.get(KEY_TOOL) or DEFAULT_TOOL)
-    return Isolation(kind, tool, tuple(hosts), tuple(dict.fromkeys(read)), name if isinstance(name, str) else "")
+    return Isolation(kind, tool, tuple(hosts), tuple(dict.fromkeys(read)), name if isinstance(name, str) else "",
+                     check_hosts, check_variables)
+
+
+def check_fields(contract: Path, table: dict, kind: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The hosts and the names of the variables of a check step, `isolation.check_hosts` and
+    `isolation.check_variables`, or a refusal with one line that names the field: either with the kind container, a
+    host that is not a bare name, or a name that the rule of the checker refuses (`cc.variable_problem`)."""
+    found: list[tuple[str, ...]] = []
+    for field, key in ((FIELD_CHECK_HOSTS, KEY_CHECK_HOSTS), (FIELD_CHECK_VARIABLES, KEY_CHECK_VARIABLES)):
+        if key not in table:
+            found.append(())
+            continue
+        if kind == KIND_CONTAINER:
+            raise Refused(msg("check_unused", path=contract, field=field, kind=kind))
+        values = table[key]
+        values = values if isinstance(values, list) else [values]
+        if key == KEY_CHECK_HOSTS:
+            bad = [host for host in values if not (isinstance(host, str) and cc.BARE_HOST.fullmatch(host))]
+            if bad:
+                raise Refused(msg("bad_hosts", path=contract, field=field, hosts=", ".join(repr(h) for h in bad)))
+        else:
+            for value in values:
+                problem = cc.variable_problem(value)
+                if problem:
+                    raise Refused(msg("bad_variable", path=contract, field=field, value=value, problem=problem))
+        found.append(tuple(dict.fromkeys(values)))
+    return found[0], found[1]
+
+
+def unset_variables(isolation: Isolation) -> list[str]:
+    """The names of `isolation.check_variables` that are not set in the environment of the person."""
+    return [name for name in isolation.check_variables if name not in os.environ]
+
+
+def say_unset(isolation: Isolation, out) -> None:
+    """One line at the start of a command, when a named variable of a check is not set; the command goes on."""
+    unset = unset_variables(isolation)
+    if unset:
+        print(msg("check_unset", names=", ".join(unset)), file=out, flush=True)
 
 
 def check_user(isolation: Isolation) -> None:
@@ -543,31 +616,137 @@ def settings_of(isolation: Isolation, root: Path, folder: Path, step: Path, clau
     temporary folders, and the folder of the person; open again for the clone, the folder of the step, the folders of
     `claude`, `isolation.read`, and the review folder of a reviewer. Writes: the clone and the folder of the step, the
     folder of the step only for a reviewer; never `.git` of the clone, the shared temporary folder of the runtime, or
-    the settings file of the step.
-    The network: the hosts of the contract, none for a check."""
+    the settings file of the step. A check with hosts for checks can write the parts of `.git` that a fetch writes;
+    the parts of `GIT_CLOSED` stay closed (`git_open`).
+    The network: the hosts of the contract; for a check, the hosts for checks, none without them."""
     clone = root.resolve()
     reads = [str(clone), str(step), *claude, *isolation.read, *([str(review.resolve())] if review else [])]
     writes = [str(step)] if review else [str(clone), str(step)]
+    git = ([str(clone / GIT_DIR / part) for part in GIT_CLOSED] if check and git_open(isolation, root)
+           else [str(clone / GIT_DIR)])
     return {
-        "network": {"allowedDomains": [] if check else list(isolation.hosts), "deniedDomains": []},
+        "network": {"allowedDomains": list(isolation.check_hosts) if check else list(isolation.hosts),
+                    "deniedDomains": []},
         "filesystem": {
             "denyRead": [*CLOSED_READS, str(folder.resolve())],
             "allowRead": list(dict.fromkeys(reads)),
             "allowWrite": writes,
-            "denyWrite": [str(clone / GIT_DIR), *SHARED_TMP, str(step / SETTINGS_FILE)],
+            "denyWrite": [*git, *SHARED_TMP, str(step / SETTINGS_FILE)],
         },
     }
 
 
-def environment_of(step: Path, tokens: list[str]) -> dict[str, str]:
+def git_open(isolation: Isolation, root: Path) -> bool:
+    """A check step can write the parts of `.git` that a fetch writes: the kind sandbox-runtime, hosts for checks, and
+    a `.git` of the clone that is a folder, not a link or a file that names another place."""
+    path = root.resolve() / GIT_DIR
+    return (isolation.kind == KIND_SANDBOX and bool(isolation.check_hosts) and path.is_dir()
+            and not path.is_symlink())
+
+
+class GitChanged(Exception):
+    """A check changed a closed part of the `.git` folder of the clone; the reason names the parts."""
+
+
+def entry_of(path: Path) -> tuple | None:
+    """The state of one entry, read as a file only, with no git command: None when absent; the target of a link; the
+    mode of a folder; the mode and the hash of a regular file; the mode of another kind of entry, which is not read."""
+    try:
+        status = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        return ("error", e.errno)
+    if stat.S_ISLNK(status.st_mode):
+        return ("link", os.readlink(path))
+    if stat.S_ISDIR(status.st_mode):
+        return ("dir", status.st_mode)
+    if not stat.S_ISREG(status.st_mode):
+        return ("other", status.st_mode)
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as each:
+            for chunk in iter(lambda: each.read(1 << 16), b""):
+                digest.update(chunk)
+    except OSError as e:
+        return ("error", e.errno)
+    return ("file", status.st_mode, digest.hexdigest())
+
+
+def git_state(root: Path) -> dict[str, object]:
+    """The state of the closed parts of the `.git` folder of the clone, by part, read as files only: the files of
+    `GIT_PROOF_FILES`, each entry under the folders of `GIT_PROOF_TREES` (no link is followed), and each local branch
+    with its value (`branches_of`)."""
+    git = root.resolve() / GIT_DIR
+    state: dict[str, object] = {name: entry_of(git / name) for name in GIT_PROOF_FILES}
+    for tree in GIT_PROOF_TREES:
+        top_entry = state[tree] = entry_of(git / tree)
+        if tree == LOCAL_BRANCHES.rstrip("/") or not (isinstance(top_entry, tuple) and top_entry[0] == "dir"):
+            continue
+        for top, folders, files in os.walk(git / tree):
+            for name in [*folders, *files]:
+                path = Path(top) / name
+                state[path.relative_to(git).as_posix()] = entry_of(path)
+    state.update(branches_of(git))
+    return state
+
+
+def branches_of(git: Path) -> dict[str, object]:
+    """Each local branch of the `.git` folder and its value, read as files only: the lines of `refs/heads/` of
+    `packed-refs`, then each file under `refs/heads/`, which wins over its line. A branch that moves from its file into
+    `packed-refs` with the same commit, as the upkeep of git after a fetch does, keeps its value; a link, or an entry
+    that is not a file, is a value of its own."""
+    branches: dict[str, object] = {}
+    try:
+        text = (git / PACKED_REFS).read_bytes().decode(errors="replace")
+    except FileNotFoundError:
+        text = ""
+    except OSError as e:
+        branches[PACKED_REFS] = ("error", e.errno)
+        text = ""
+    for line in text.splitlines():
+        value, _, name = line.partition(" ")
+        if name.startswith(LOCAL_BRANCHES) and not line.startswith(("#", "^")):
+            branches[name] = ("ref", value.strip())
+    heads = git / LOCAL_BRANCHES
+    if heads.is_dir() and not heads.is_symlink():
+        for top, folders, files in os.walk(heads):
+            for name in [*folders, *files]:
+                path = Path(top) / name
+                entry = entry_of(path)
+                if isinstance(entry, tuple) and entry[0] == "dir":
+                    continue
+                if isinstance(entry, tuple) and entry[0] == "file":
+                    try:
+                        entry = ("ref", path.read_bytes().decode(errors="replace").strip())
+                    except OSError as e:
+                        entry = ("error", e.errno)
+                branches[path.relative_to(git).as_posix()] = entry
+    return branches
+
+
+def git_changed(before: dict[str, object], after: dict[str, object]) -> str | None:
+    """The reason of a stop, which names the changed parts, or None when no closed part changed."""
+    changed = [key for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)]
+    if not changed:
+        return None
+    parts = [f".git/{key}" for key in changed]
+    more = len(parts) - CHANGED_NAMED
+    named = ", ".join(parts[:CHANGED_NAMED]) + (f", and {more} more" if more > 0 else "")
+    return msg("git_changed", parts=named)
+
+
+def environment_of(step: Path, tokens: list[str], variables: tuple[str, ...] = ()) -> dict[str, str]:
     """The new environment of a step: the search path and the language of the person, the home folder of the step,
-    the settings folder of Claude and the temporary folder of Claude Code inside it, and each token of Claude of
-    `tokens`. No other variable of the person goes in."""
+    the settings folder of Claude and the temporary folder of Claude Code inside it, each token of Claude of
+    `tokens`, and for a check each variable of `variables`, `isolation.check_variables`, that the person has set. No
+    other variable of the person goes in."""
     env = {name: os.environ[name] for name in PERSON_VARIABLES if os.environ.get(name)}
     env.setdefault(PERSON_VARIABLES[0], os.defpath)
     home = step / STEP_HOME
     env.update({ENV_HOME: str(home), ENV_CONFIG: str(home / CLAUDE_CONFIG), ENV_CLAUDE_TMP: str(home / CLAUDE_TMP)})
     env.update({name: os.environ[name] for name in tokens if os.environ.get(name)})
+    env.update({name: os.environ[name] for name in variables if name in os.environ})
     return env
 
 
@@ -589,8 +768,8 @@ def new_step(folder: Path) -> Path:
 @contextlib.contextmanager
 def sandbox(isolation: Isolation, root: Path, folder: Path, args: list[str], tokens: list[str],
             review: Path | None = None, create: bool = True) -> typing.Iterator[Launch]:
-    """One step in the sandbox runtime: an agent, `claude ARGS`; a check, `--check COMMAND`, with no token and no
-    host; or a reviewer, with `review`, its folder open for reads only and the clone closed for writes. The folder of
+    """One step in the sandbox runtime: an agent, `claude ARGS`; a check, `--check COMMAND`, with no token, and only
+    the hosts and the variables of a check; or a reviewer, with `review`, its folder open for reads only and the clone closed for writes. The folder of
     the step, with its home folder, its temporary folder, and its settings file, is made, and at the end removed, also
     when the step fails. With no `create`, for --print, no folder is made."""
     check_user(isolation)
@@ -600,7 +779,7 @@ def sandbox(isolation: Isolation, root: Path, folder: Path, args: list[str], tok
     settings = settings_of(isolation, root, folder, step, claude, check, review)
     path = step / SETTINGS_FILE
     command = [isolation.tool, "--settings", str(path), "-c", inner_command(root, step, args)]
-    env = environment_of(step, [] if check else tokens)
+    env = environment_of(step, [] if check else tokens, isolation.check_variables if check else ())
     if not create:
         yield Launch(command, env, root.resolve(), settings, group=True)
         return
@@ -620,15 +799,29 @@ def check_step(isolation: Isolation, root: Path, folder: Path, command: str,
                create: bool = True) -> typing.Iterator[Launch]:
     """The step of one check command, the one function of `charter-local` and of `checks`: no token of Claude, and the
     `.git` folder of the clone closed for writes. The kind `container`: a fresh container of the image of the repo,
-    `--check COMMAND`. The kind `sandbox-runtime`: `srt` with a folder of a step of its own, no host, and `sh -c COMMAND`
-    in the clone; with no `create`, for --print, no folder is made."""
+    `--check COMMAND`. The kind `sandbox-runtime`: `srt` with a folder of a step of its own, the hosts for checks and
+    no other host, the named variables, and `sh -c COMMAND` in the clone; with no `create`, for --print, no folder is
+    made. With hosts for checks, the parts of `.git` that a fetch writes are open, and after the step, also when it
+    fails, the program compares the closed parts with their state before it, by reading files only: a change raises
+    `GitChanged` with the reason, before any git command of the program."""
     args = [CHECK_ARG, command]
     if isolation.kind == KIND_CONTAINER:
         yield Launch(run_command(isolation.tool, image_of(isolation.repo), root, list(isolation.hosts), [], args,
                                  tty=False, git_read_only=True))
         return
-    with sandbox(isolation, root, folder, args, [], create=create) as launch:
-        yield launch
+    before = git_state(root) if create and git_open(isolation, root) else None
+    try:
+        with sandbox(isolation, root, folder, args, [], create=create) as launch:
+            yield launch
+    except BaseException as first:
+        # The change of a closed part stops the run, and its reason names the first error of the step, chained to it.
+        reason = git_changed(before, git_state(root)) if before is not None else None
+        if reason:
+            raise GitChanged(f"{reason}; first: {type(first).__name__}: {first}") from first
+        raise
+    reason = git_changed(before, git_state(root)) if before is not None else None
+    if reason:
+        raise GitChanged(reason)
 
 
 def emit_command(command: list[str], out) -> None:
@@ -720,17 +913,22 @@ def checks(args: argparse.Namespace, out) -> int:
     tool = isolation.tool if args.print else tool_of(isolation)
     if not args.print:
         check_built(folder, isolation)
+    say_unset(isolation, out)
     first = cc.PASS
     for command in commands:
         print(msg("check", command=command), file=out, flush=True)
-        with check_step(isolation, args.root, folder, command, create=not args.print) as launch:
-            if args.print:
-                emit_launch(launch, out)
-                continue
-            try:
-                result = run_streamed(launch, out)
-            except OSError as e:
-                raise cc.CannotRun(msg("no_docker", tool=f"{tool}: {e}"))
+        try:
+            with check_step(isolation, args.root, folder, command, create=not args.print) as launch:
+                if args.print:
+                    emit_launch(launch, out)
+                    continue
+                try:
+                    result = run_streamed(launch, out)
+                except OSError as e:
+                    raise cc.CannotRun(msg("no_docker", tool=f"{tool}: {e}"))
+        except GitChanged as e:
+            print(f"\ncheck: {command}: {e}", file=out, flush=True)
+            return cc.FAIL
         if result.stdout and not result.stdout.endswith("\n"):
             out.write("\n")          # the line of the result starts on a line of its own
         if result.returncode == 0:

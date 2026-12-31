@@ -135,6 +135,14 @@ note = "The command of the container tool, for the kind container: one word, a n
 kind = "set"
 note = "The hosts that the network of an agent of a local run reaches, in the contract of a person, for both kinds: each a bare host name, with no scheme, port, path, wildcard, or space. Each other connection is refused. It replaces container.hosts."
 
+[fields."isolation.check_hosts"]
+kind = "set"
+note = "The hosts that a check step of a local run reaches, for the kind sandbox-runtime only: each a bare host name, with no scheme, port, path, wildcard, or space. Without a value, or an empty list: a check reaches no host. No value opens each host. A check command can send what it reads to such a host. With hosts for checks, a check can write the parts of the .git folder that a fetch writes; the settings file, hooks, info, HEAD, and the local branches stay closed, and a change of one of them stops the run. A command of the local run refuses it with the kind container."
+
+[fields."isolation.check_variables"]
+kind = "set"
+note = "The names of variables of the environment of the person that go into the environment of a check step of a local run, for the kind sandbox-runtime only, such as GH_TOKEN: by name only, upper case letters, digits, and _, not a digit first. A token of Claude, a name that starts with ANTHROPIC_ or CLAUDE_, and a name that the program sets in a step (HOME, TMPDIR, CLAUDE_CONFIG_DIR, CLAUDE_CODE_TMPDIR) are refused. No record holds a value. A command of the local run refuses it with the kind container."
+
 [fields."isolation.read"]
 kind = "set"
 note = "More folders that a run with the kind sandbox-runtime can read, such as the tools of the repo in the home folder of the person: each an absolute path or a path that starts with ~/. A command of the local run refuses it with the kind container."

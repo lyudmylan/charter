@@ -59,7 +59,12 @@ contract, limits the files and the network of each step on the computer itself, 
 step ends each process that the step left running. The tools of the repo are then the tools of that computer, so a
 check can pass there and fail on the code host; the agent runs on the kernel of that computer; a tool that ignores
 `TMPDIR` and writes into the temporary folder of the user is refused that write; and the package is a beta research
-preview, tested at version 0.0.83 on macOS. A container tool that the person names, Docker without a name, runs each step in a fresh container of an image with the tools of the repo. Two tools
+preview, tested at version 0.0.83 on macOS. With the sandbox runtime a check reaches no host unless the contract of
+the person names hosts for checks; then a check reaches only those hosts, so its command can fetch the main branch
+or ask the tracker, gets only the variables of the person that the contract names, such as a token of the code host
+that can only read the repo, and can write what a fetch writes, while the settings and the hooks of the git folder
+and its local branches stay closed: a change of one of them stops the run before any git command of the program. A
+container tool that the person names, Docker without a name, runs each step in a fresh container of an image with the tools of the repo. Two tools
 are tested: Docker, and the container tool of Apple, which needs Apple silicon, macOS 26 or later, and its service
 started. The image sets the limit "no new privileges" itself and proves it, so no tool needs an option for it. A build
 writes the file `image.json` into the folder of the person, and a step starts only when that file names the tool, the
