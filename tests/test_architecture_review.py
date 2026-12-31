@@ -175,6 +175,11 @@ class Brief(unittest.TestCase):
         code, text = self.architecture(contract)
         self.assertEqual(code, 2)
         self.assertIn("holds a space or a line break", text)
+        for refused in ("/etc/passwd", "../outside.md", "docs/a`b.md"):
+            contract.write_text(f'schema = 1\n\n[documents]\narchitecture = ["{refused}"]\n')
+            code, text = self.architecture(contract)
+            self.assertEqual(code, 2, refused)
+            self.assertIn("is absolute, leaves the root of the code, or holds a backtick", text)
         # The template: the step after the step of the tier and before the first run of the reviewer.
         workflow = (TEMPLATES / "review-code.yml").read_text()
         lines = workflow.splitlines()

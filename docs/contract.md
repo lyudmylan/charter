@@ -1273,7 +1273,9 @@ The reviewer of the code checks each change against the architecture documents t
 names (version 0.5.28). The workflow `review-code` reads them from the contract of the base branch, so a change
 request that sets the field gets no check of it before its merge: a step of its own before the reviewer runs
 `charter-review architecture --contract <base contract>`, which prints one line that names each document, or
-nothing with no value, and the prompt of the first run and of the second read holds that line. A fetched Charter
+nothing with no value, and the prompt of the first run and of the second read holds that line. The command
+refuses, with exit 2, a path that holds a space or a line break, that is absolute, that leaves the root, or that
+holds a backtick, also in a base contract that `charter-check all` did not check. A fetched Charter
 without the command gives an empty line and one line in the log. In a local run the documents come from the
 contract of the person, and the brief of the review and of the second read names each one under the clone,
 `/workspace/<path>`, with the line of the same function; the prototype mode does not change. The skill

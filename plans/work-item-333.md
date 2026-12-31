@@ -11,7 +11,9 @@ Intent: `intents/work-item-333.md`, checks 1 to 7; check 8 is manual, by the lea
 3. The review script `charter/scripts/charter_review.py`: the function `architecture_line(documents, prefix)`, the one
    copy of the line of the brief, empty with no document; the function `architecture_documents(data)` for a contract
    read as TOML; and the command `architecture --contract <path>` that prints the line, or nothing, and fails with
-   exit 2 on a path with a space or a line break, so the output stays one line.
+   exit 2 on a path with a space or a line break, so the output stays one line, and on a path that is absolute, leaves
+   the root of the code, or holds a backtick, so a base contract that `charter-check all` did not check names no
+   such path to the reviewer.
 4. The local run `charter/scripts/charter_local.py`: `Start.architecture`, read at the start from the contract of the
    person; `review_brief` and `second_brief` put the line, with the prefix `/workspace/`, after the line of the depth.
    With no document the briefs are the briefs of today. The prototype mode does not change.
