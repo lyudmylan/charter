@@ -49,7 +49,7 @@ Intent: `intents/work-item-347.md`, checks 1 to 11; check 12 is manual, by the l
 4. Documents: `docs/contract.md` (the row after `run.mode`; one part in "The local run" with the race; the record
    field and the exit code in "The answers of a local run"), `docs/product.md` (the paragraph of the test of the main
    branch), `docs/decisions.md` (row B41 after B40, dated 2026-12-31).
-5. Both manifests: version 0.5.32.
+5. Both manifests: version 0.5.33 (0.5.32 is on the main branch since #334).
 6. `tests/product.py`: the scenario "the newest main branch before the checks of a local run".
 
 ## Tests
