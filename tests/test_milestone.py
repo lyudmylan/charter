@@ -509,7 +509,7 @@ class Texts(unittest.TestCase):
             # one-function-for-each-shared-rule the row E39, the-workflows-call-the-last-commands the row E40, and
             # work-item-329 the row E41.
             later = [row for row in rows if row.startswith("| ")]
-            self.assertIn(found[0], later[-27:], "the new row is the last of its group, or before E16 to E41")
+            self.assertIn(found[0], later[-28:], "the new row is the last of its group, or before E16 to E42")
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())

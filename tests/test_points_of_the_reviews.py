@@ -259,20 +259,21 @@ class Verdict(TierTemp):
                 cg.FACT_CODE_REVIEW_COMMIT: CODE[cg.FACT_HEAD_COMMIT]}
 
     def test_the_line_on_the_small_points_not_started_at_the_limit(self):
-        """points-of-the-reviews-2, check 1: with each newest report below the threshold and a reviewer at the
-        limit of rounds, the verdict prints the line that the answer on the small points did not start; not with a
-        reviewer below the limit, not with reports at `none`, not after that answer ran."""
-        words = "answer on the small points: not started, the reviewer of the code is at round 3 of 3: a person decides"
+        """points-of-the-reviews-2, check 1, on the rule of ready-below-the-threshold (decision E42): with each newest
+        report below the threshold and a reviewer at the limit of rounds, the verdict prints no line on the small
+        points, as no answer on the small points starts; nor with a reviewer below the limit, with reports at `none`,
+        with a facts file of an older collector, or with no run."""
         code, out = self.verdict(self.facts_of_a_run(["medium", "medium", "low"]))
-        self.assertIn(words, out)
+        self.assertNotIn("small points", out)
+        self.assertIn("ready", out.splitlines()[0])
         for case, facts in {"below the limit": self.facts_of_a_run(["medium", "low"]),
                             "at none": self.facts_of_a_run(["medium", "medium", "none"]),
                             "open": self.facts_of_a_run(["low", "medium", "medium"]),
-                            "answered before": {**self.facts_of_a_run(["medium", "medium", "low"]), cg.FACT_SMALL_POINTS: True},
+                            "an older collector": {**self.facts_of_a_run(["medium", "medium", "low"]), "small_points_answered": True},
                             "no run": {key: value for key, value in self.facts_of_a_run(["medium", "medium", "low"]).items()
                                        if key != cg.FACT_RUN}}.items():
             with self.subTest(case=case):
-                self.assertNotIn("not started", self.verdict(facts)[1])
+                self.assertNotIn("small points", self.verdict(facts)[1])
 
     def test_the_line_of_a_loop_names_all_reports(self):
         """points-of-the-reviews-2, check 2: a loop that started again after a report below the threshold names the

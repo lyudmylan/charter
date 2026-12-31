@@ -62,13 +62,19 @@ class Text(Fixture):
         self.assert_back()
 
     def test_the_answer_on_the_small_points_writes_the_text_too(self):
-        """work-item-317, check 2."""
-        result = self.answer(FAKE_SEVERITIES='["low"]', FAKE_ANSWERS=f"{CORRECTED}\n- **Summary:** {SUMMARY}")
+        """work-item-317, check 2, on the rule of ready-below-the-threshold (decision E42): the answer of the
+        documents, in the place of the answer on the small points, writes the text too, and its brief names the
+        fault of the gate of the documents."""
+        self.contract.write_text(self.contract.read_text()
+                                 + '\n[documents]\ncode_paths = ["**"]\nnecessary = ["docs/notes.md"]\n')
+        result = self.answer(FAKE_SEVERITIES='["low", "low"]', FAKE_ANSWERS=f"{CORRECTED}\n- **Summary:** {SUMMARY}",
+                             FAKE_CHANGES='{"docs/notes.md": "The notes of the app.\\n"}')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.records()[0]["kind"], "small points")
+        self.assertEqual([r["kind"] for r in self.records()], ["answer"])
+        self.assertIn("closed below medium: the gate of the documents fails", result.stdout)
         self.assertEqual(self.written(), [text_of(SUMMARY)])
         brief = self.brief_of(self.containers("developer")[0]).split(cr.ANSWER_DATA_LINE)[0]
-        self.assertIn("small points", brief)
+        self.assertIn(cr.DOCUMENTS_FAULT.strip(), brief)
         self.assertIn("one line `Summary:`", brief)
         for fixed in (cl.ANSWER_BRIEF, cl.SMALL_BRIEF, cl.PROTOTYPE_ANSWER_BRIEF):
             flat = " ".join(fixed.split())

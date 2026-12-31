@@ -60,7 +60,6 @@ FACTS = {
     cg.FACT_CODE_REVIEW_COMMIT: HEAD,
     cg.FACT_RUN: {cg.RUN_COMMIT: HEAD, cg.RUN_TURNS: 20, cg.RUN_DURATION: 84, cg.RUN_COST: 0.35},
     cg.FACT_ANSWERED: [OLDER],
-    cg.FACT_SMALL_POINTS: False,
     cg.FACT_HEAD_BRANCH: "run/7",
     cg.FACT_STATE: "open",
     cg.FACT_FROM_FORK: False,
@@ -119,30 +118,25 @@ class Decision(Temp):
         self.assertNotIn(line, twice)
 
     def test_the_answer_on_the_small_points_starts_one_time(self):
-        """small-points-of-a-review, check 1: with no open finding at the threshold, a newest report at `low` on the
-        head commit, and no answer on the small points before, the answer on the small points starts and the
-        decision names it; not a second time, not at the limit, not with reports at `none`, not by the factory
-        when a person starts an answer. With an open finding, the answer of today starts."""
-        lines = self.answer()
-        self.assertEqual(lines, {"start": "true", "reason": lines["reason"], "issue": "7", "branch": "run/7", "commit": HEAD,
-                                 "round": "2", "threshold": "medium", "small": "true", "documents": "false"})
-        self.assertEqual(lines["reason"], "answer on the small points: round 2 of 3, closed below medium: the reviewer of the code")
-        # A person starts it too, also with no limit in the contract.
-        self.assertEqual(self.answer(start=None, by="person")["small"], "true")
-        self.assertEqual(self.answer(by="person", limit=False)["small"], "true")
-        # An answer on this head commit whose comment holds no line `Small points:`, after a move that failed: the
-        # factory starts none (the case below), and a person can start it again.
-        self.assertEqual(self.answer(by="person", **{cg.FACT_ANSWERED: [HEAD], cg.FACT_SMALL_POINTS: False})["small"], "true")
+        """small-points-of-a-review, check 1, on the rule of ready-below-the-threshold (decision E42): with no open
+        finding at the threshold and a newest report at `low` on the head commit, no answer starts, for the factory
+        and for a person, also with no limit and with a facts file of an older collector that holds
+        `small_points_answered`; the reason is the one of the closed loops. With an open finding, the answer of
+        today starts, with `small=false`."""
+        closed = "no answer: no reviewer has an open finding at medium or above"
+        for name, lines in (("the factory", self.answer()), ("a person", self.answer(start=None, by="person")),
+                            ("a person, no limit", self.answer(by="person", limit=False)),
+                            ("a person, this commit answered", self.answer(by="person", **{cg.FACT_ANSWERED: [HEAD]})),
+                            ("an older collector", self.answer(**{"small_points_answered": False})),
+                            ("an older collector, true", self.answer(**{"small_points_answered": True}))):
+            with self.subTest(case=name):
+                self.assertEqual(lines, {"start": "false", "reason": closed})
         cases = {
-            "a second time": ({cg.FACT_SMALL_POINTS: True}, "factory", "the answer on the small points ran on this change request already"),
-            "a second time, by a person": ({cg.FACT_SMALL_POINTS: True}, "person", "the answer on the small points ran"),
-            "a reviewer at the limit": ({cg.FACT_REVIEW_REPORTS: ["medium", "high", "low"]}, "factory",
-                                        "the reviewer of intents is at round 3 of 3: a person decides"),
-            "reports at none": ({cg.FACT_CODE_REVIEW_REPORTS: ["none"]}, "factory", "no reviewer has an open finding at medium or above"),
+            "a reviewer at the limit": ({cg.FACT_REVIEW_REPORTS: ["medium", "high", "low"]}, "factory", closed),
+            "reports at none": ({cg.FACT_CODE_REVIEW_REPORTS: ["none"]}, "factory", closed),
             "a person starts an answer": ({}, "person-contract", "the contract says that a person starts an answer"),
             "no limit, the factory": ({}, "no-limit", "the contract holds no limit of rounds"),
             "an older report": ({cg.FACT_CODE_REVIEW_COMMIT: OLDER}, "factory", "is not for the head commit"),
-            "the factory answered this commit": ({cg.FACT_ANSWERED: [HEAD]}, "factory", f"answered the reports for the head commit {HEAD}"),
         }
         for case, (changes, who, reason) in cases.items():
             with self.subTest(case=case):
@@ -155,18 +149,17 @@ class Decision(Temp):
                 self.assertEqual(set(lines), {"start", "reason"}, lines)
                 self.assertEqual(lines["start"], "false")
                 self.assertIn(reason, lines["reason"])
-        # A facts file of an older collector lacks the fact: it reads as false.
-        self.assertEqual(self.answer(**{cg.FACT_SMALL_POINTS: ...})["small"], "true")
         # With an open finding the answer of today starts, and names itself as no answer on the small points.
         lines = self.answer(**{cg.FACT_CODE_REVIEW_REPORTS: ["medium", "medium"]})
         self.assertEqual((lines["start"], lines["small"], lines["round"]), ("true", "false", "2"))
         self.assertTrue(lines["reason"].startswith("answer: round 2 of 3, open at medium or above"), lines["reason"])
+        # The key of an older collector in another form is no fact any more and ends with no error.
         bad = self.dir / "bad.json"
-        bad.write_text(json.dumps({**FACTS, cg.FACT_SMALL_POINTS: "yes"}))
+        bad.write_text(json.dumps({**FACTS, "small_points_answered": "yes"}))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = cg.main([cg.CMD_ANSWER, f"--{cg.ARG_FACTS}", str(bad), f"--{cc.ARG_CONTRACT}", str(REPO), f"--{cc.ARG_SOURCE}", str(ORG)])
-        self.assertEqual(code, cc.CANNOT_RUN, out.getvalue())
+        self.assertEqual(code, cc.PASS, out.getvalue())
 
 
 class Briefs(Temp):
@@ -225,12 +218,13 @@ class Answers(Temp):
         self.assertIn(line, text.splitlines())
         self.assertIn("- Moved: the log has no time", text.splitlines())
         self.assertNotIn("False finding", text)
-        self.assertTrue(cf.small_points_answered([comment(text)], BOT))
-        self.assertFalse(cf.small_points_answered([comment(text, PERSON)], BOT))
-        self.assertFalse(cf.small_points_answered([comment(cr.outcome(cr.STATE_ANSWERED, "", agent, URL, HEAD, answers))], BOT))
+        # The collector reads no line `Small points:` (decision E42): the comment is one answer of the fact
+        # `answer_reports`, with no report before it; a comment of another account is none.
+        self.assertFalse(hasattr(cf, "small_points_answered"))
+        self.assertEqual(cf.answer_reports([comment(text)], BOT), [{}])
+        self.assertEqual(cf.answer_reports([comment(text, PERSON)], BOT), [])
         blocked = cr.outcome(cr.STATE_BLOCKED, "the gate failed", agent, None, HEAD, answers, small=True)
         self.assertNotIn("Small points:", blocked)
-        self.assertFalse(cf.small_points_answered([comment(blocked)], BOT))
         # The command prints the same comment.
         code, printed = run_cli("outcome", "--state", "answered", "--agent", str(agent), "--url", URL, "--answered", HEAD,
                                 "--answers", str(answers), "--small")
@@ -239,8 +233,9 @@ class Answers(Temp):
         pr = {cf.PR_NUMBER: 8, cf.PR_TITLE: "t", cf.PR_BODY: "Closes #7\n", cf.PR_STATE: "open",
               cf.PR_HEAD: {cf.HEAD_SHA: HEAD, cf.BASE_REF: "run/7", cf.REPO: {cf.FULL_NAME: "o/r"}},
               cf.PR_BASE: {cf.BASE_REF: "main", cf.REPO: {cf.FULL_NAME: "o/r"}}}
-        self.assertIs(cf.build_facts(pr, [], {}, 0, {}, answered=[HEAD], small=True)[cg.FACT_SMALL_POINTS], True)
-        self.assertNotIn(cg.FACT_SMALL_POINTS, cf.build_facts(pr, [], {}, 0, {}))
+        self.assertEqual(cf.build_facts(pr, [], {}, 0, {}, answered=[HEAD], answers=[{}])[cg.FACT_ANSWER_REPORTS], [{}])
+        self.assertNotIn(cg.FACT_ANSWER_REPORTS, cf.build_facts(pr, [], {}, 0, {}))
+        self.assertNotIn("small_points_answered", cf.build_facts(pr, [], {}, 0, {}, answered=[HEAD], answers=[{}]))
         # The text of the change request: in the section for the leader, else under the closing line; once.
         old = self.dir / "old.md"
         changed = self.dir / "changed"
@@ -506,14 +501,12 @@ class Workflow(Temp):
         self.assertEqual(code, 0, out)
         written = (folder / "comment.md").read_text()
         self.assertIn("Small points: 1 corrected, 1 dropped, 2 moved", written.splitlines())
-        self.assertTrue(cf.small_points_answered([comment(written)], BOT))
         self.assertEqual(calls(folder / "gh.txt")[-1][:3], ["issue", "comment", "8"])
         # A move that failed: the comment holds no line of the counts, so a person can start the answer on the small points again.
         code, out = run_step(run_block(text, OUTCOME_STEP), folder, {**env, "MOVED": "failure"}, folder / "bin")
         self.assertEqual(code, 0, out)
         written = (folder / "comment.md").read_text()
         self.assertNotIn("Small points:", written)
-        self.assertFalse(cf.small_points_answered([comment(written)], BOT))
 
     def run_the_move(self) -> None:
         """The step that moves the points: the script of the run writes them to a file, and the script of the
@@ -555,8 +548,8 @@ class Texts(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertNotIn(part, skill)
         contract = (ROOT / "docs" / "contract.md").read_text()
-        section = one_line(contract[contract.index("### The answer on the small points\n"):contract.index("### A planned run\n")])
-        for part in ("`small=true`", "`limits.review_loop`", "also for a person", "--small", "charter-run moved",
+        section = one_line(contract[contract.index("### A change request below the threshold\n"):contract.index("### A planned run\n")])
+        for part in ("`small=false`", "ready with no further answer", "`limits.review_loop`", "also for a person", "--small", "charter-run moved",
                      "charter-milestone small", "`Corrected: <the point>: <what changed>`", "`Moved: <the point>`",
                      "`planner=false`", "`## For the leader`", "`small_points_answered`", "`- [ ] #<change request>: <the point>`",
                      f'"{cm.SMALL_TITLE}"', "no milestone", "only through the file", "`review-loop`"):
@@ -568,7 +561,7 @@ class Texts(unittest.TestCase):
             self.assertIn(part, milestone)
         product = (ROOT / "docs" / "product.md").read_text()
         build = re.search(r"^\| Build \| (.*)$", product, re.M).group(1)
-        self.assertIn("decides each small point of the reviewers one time", build)
+        self.assertIn("ready with no further answer of the agent", build)
         decisions = (ROOT / "docs" / "decisions.md").read_text()
         rows = decisions[decisions.index("## E. Agent boundary"):decisions.index("## F.")].splitlines()
         row = [r for r in rows if r.startswith("| E18 |")]

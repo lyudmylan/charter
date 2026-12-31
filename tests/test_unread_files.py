@@ -57,7 +57,6 @@ RUN_FACTS = {
     **FACTS,
     cg.FACT_RUN: {cg.RUN_COMMIT: HEAD, cg.RUN_TURNS: 20, cg.RUN_DURATION: 84, cg.RUN_COST: 0.35},
     cg.FACT_ANSWERED: [],
-    cg.FACT_SMALL_POINTS: False,
     cg.FACT_HEAD_BRANCH: "run/7",
     cg.FACT_STATE: "open",
     cg.FACT_FROM_FORK: False,
@@ -259,12 +258,13 @@ class Verdict(Temp):
         self.assertIn("merge: the verdict merges", out)
         code, out = self.verdict(True, approver="agent", **unread)
         self.assertIn("merge: a person merges: the verdict is not ready", out)
-        # No answer of the factory, and no answer on the small points, also for a person.
+        # No answer of the factory, and no answer of the documents, also for a person (decision E42: a report at low
+        # alone starts no answer).
         reason = "no answer: the newest report of the reviewer of the code names 2 changed files that it did not read: a person decides"
         for by in ("factory", "person"):
             with self.subTest(by=by):
                 self.assertEqual(self.answer(by, **unread), {"start": "false", "reason": reason})
-                self.assertEqual(self.answer(by)["small"], "true")
+                self.assertEqual(self.answer(by), {"start": "false", "reason": "no answer: no reviewer has an open finding at medium or above"})
         opened = {cg.FACT_CODE_REVIEW_REPORTS: ["medium"]}
         self.assertEqual(self.answer("factory", **opened, **unread), {"start": "false", "reason": reason})
         lines = self.answer("person", **opened, **unread)
@@ -410,8 +410,8 @@ class Texts(unittest.TestCase):
                      "names a changed file that the reviewer did not read"):
             with self.subTest(part=part):
                 self.assertIn(part, section)
-        answer = one_line(contract[contract.index("### The answer to the findings of the reviewers\n"):contract.index("### The answer on the small points\n")])
-        self.assertIn("the factory starts no answer and no answer on the small points starts", answer)
+        answer = one_line(contract[contract.index("### The answer to the findings of the reviewers\n"):contract.index("### A change request below the threshold\n")])
+        self.assertIn("the factory starts no answer and no answer of the documents starts", answer)
         merge = one_line(contract[contract.index("## The merge by the verdict\n"):contract.index("## The evidence record\n")])
         self.assertIn("and it names no changed file that the reviewer did not read", merge)
         record = contract[contract.index("## The evidence record\n"):contract.index("## The setup step\n")]

@@ -96,8 +96,10 @@ DONE_INTENT_TEXT = ("# Intent: the app\n\n## Goal\n\nA user sees the list.\n\n##
 DONE_LINES = {"lines": [{"issue": 1, "intents": [DONE_INTENT, "intents/work-item-1.md"], "line": "A user sees the list",
                          "approved": True, "by": "alice", "date": "2026-11-29"}]}
 WORKFLOW_ACCOUNT = "github-actions[bot]"
-# The small points: the change request of a run whose reviewer of the code closed at `low` on the head commit.
-SMALL_FACTS = {**ANSWER_FACTS, "code_review_reports": ["medium", "low"]}
+# The small points: the change request of a run whose reviewer of the code closed at `low` on the head commit; its
+# text holds a reason, so the gate of the documents passes.
+SMALL_FACTS = {**ANSWER_FACTS, "code_review_reports": ["medium", "low"],
+               "reason_for_no_document_change": "the change is inside one function"}
 SMALL_ANSWERS = "Corrected: the name: renamed\nMoved: the log has no time\n"
 # The files not read: a change request of code whose reviewer of the code closed at `low` on the head commit.
 UNREAD_FACTS = {**FACTS, "head_commit": HEAD, "code_review_reports": ["low"], "code_review_commit": HEAD}
@@ -458,14 +460,21 @@ def done_line(repo: Path, work: Path) -> bool:
 
 
 def small_points(repo: Path, work: Path) -> bool:
-    """The scenario "small points": the decision starts the answer on the small points for a change request of a run
-    with a report at `low`, the comment of that answer holds the line of the counts, and after that comment the
-    decision starts no second one."""
+    """The scenario "small points" (work-item-338, decision E42): for a change request of a run whose reviewer of the
+    code closed at `low` on the head commit, the decision starts no answer, prints no `small=true`, and gives the
+    reason of the closed loops; the verdict of the same facts names no answer on the small points. The commands of
+    the small points stay: the comment of `outcome --small` holds the line of the counts, and `moved` lists the
+    moved points."""
     facts = work / "small.json"
     facts.write_text(json.dumps(SMALL_FACTS))
     decision = ["answer", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, "--by", "person"]
     if not step("small points, the decision", command("charter-gate", *decision, cwd=repo), 0,
-                "start=true", "small=true", "round=2", "answer on the small points", absent=("start=false",)):
+                "start=false", "no answer: no reviewer has an open finding at medium or above",
+                absent=("start=true", "small=true", "answer on the small points")):
+        return False
+    if not step("small points, the verdict", command(
+            "charter-gate", "verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, cwd=repo), 0,
+            "ready", absent=("not ready", "small points")):
         return False
     answers = work / "small-answers.md"
     answers.write_text(SMALL_ANSWERS)
@@ -476,12 +485,8 @@ def small_points(repo: Path, work: Path) -> bool:
             "--answered", HEAD, "--answers", str(answers), "--small", cwd=repo), 0,
             "Small points: 1 corrected, 0 dropped, 1 moved", "The line above counts the small points of the reviews of this change request"):
         return False
-    if not step("small points, the moved points", command("charter-run", "moved", "--answers", str(answers), cwd=repo), 0,
-                "the log has no time", absent=("the name",)):
-        return False
-    facts.write_text(json.dumps({**SMALL_FACTS, "small_points_answered": True}))
-    return step("small points, no second answer", command("charter-gate", *decision, cwd=repo), 0,
-                "start=false", "the answer on the small points ran on this change request already", absent=("start=true",))
+    return step("small points, the moved points", command("charter-run", "moved", "--answers", str(answers), cwd=repo), 0,
+                "the log has no time", absent=("the name",))
 
 
 def files_not_read(repo: Path, work: Path) -> bool:
@@ -705,53 +710,62 @@ def reviewer_judges(repo: Path, work: Path) -> bool:
 
 
 def gate_of_the_documents(repo: Path, work: Path) -> bool:
-    """The scenario "the gate of the documents": the change request of a run changed a file under a code path, no
-    necessary document, and holds no reason, and the reports of the reviewers are at `none`. The decision names the
-    fault, and the fault alone starts the answer on the small points. The brief of that answer names the fault and
-    the form of the line. The text of the change request after the answer holds the line with the words that name
-    the agent. On the facts of that text the gate of the documents passes, and the decision names no fault."""
+    """The scenario "the gate of the documents" (work-item-338, decision E42): the change request of a run changed a
+    file under a code path, no necessary document, and holds no reason, and the reports of the reviewers are below
+    the threshold. The fault alone starts the answer of the documents, with `small=false` and `documents=true`. The
+    brief of that answer, written with `--documents` and without `--small`, names the fault and the form of the line.
+    The text of the change request after the answer holds the line with the words that name the agent, through `body`
+    without `--small`. On the facts of that text the gate of the documents passes, and the decision names no fault.
+    With the fault and the fact `answer_reports` holding an answer below the threshold, the decision starts none."""
     facts = work / "documents.json"
     fault = {**ANSWER_FACTS, "code_review_reports": ["medium", "none"]}
     facts.write_text(json.dumps(fault))
     decision = ["answer", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, "--by", "person"]
     if not step("the gate of the documents, the fault alone starts the answer", command("charter-gate", *decision, cwd=repo), 0,
-                "start=true", "small=true", "documents=true", "closed below medium: the gate of the documents",
-                absent=("start=false",)):
+                "start=true", "small=false", "documents=true",
+                "reason=answer: round 2 of 3, closed below medium: the gate of the documents fails",
+                absent=("start=false", "small=true", "answer on the small points")):
         return False
     issue, comments, brief = work / "documents-issue.json", work / "documents-comments.json", work / "documents-brief.md"
     issue.write_text(json.dumps(PLANNED_ISSUE))
     comments.write_text(json.dumps([{"user": {"login": WORKFLOW_ACCOUNT}, "body": "<!-- charter-code-review -->\nCommit: "
                                      + HEAD + "\n\n| item | finding |\n\nHighest open severity: none\n"}]))
     made = command("charter-run", "brief", "--issue", str(issue), "--intent", PLANNED_INTENT, "--reports", str(comments),
-                   "--threshold", "medium", "--small", "--documents", "--out", str(brief), cwd=repo)
+                   "--threshold", "medium", "--documents", "--out", str(brief), cwd=repo)
     if not step("the gate of the documents, the brief is written", made, 0):
         return False
     if not step("the gate of the documents, the brief names the fault", file(brief), 0,
-                "The gate of the documents fails for this change request", "`No document change: <the reason>`"):
+                "The gate of the documents fails for this change request", "`No document change: <the reason>`",
+                absent=("You answer the small points",)):
         return False
     answers, old, changed = work / "documents-answers.md", work / "documents-old.md", work / "documents-changed"
     answers.write_text("No document change: the change is inside one function, and no document names it\n")
     old.write_text("Closes #1\n\nThe sample change.\n")
     changed.write_bytes(b"")
     line = "No document change: by the agent of a run: the change is inside one function, and no document names it"
-    body = ["body", "--body", str(old), "--answers", str(answers), "--changed", str(changed), "--small"]
-    if not step("the gate of the documents, the text of the change request", command("charter-run", *body, cwd=repo), 0, line):
-        return False
-    facts.write_text(json.dumps({**fault, "reason_for_no_document_change": line.split(": ", 1)[1], "small_points_answered": True}))
-    if not step("the gate of the documents, the gate passes", command(
-            "charter-gate", "verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, cwd=repo), 0,
-            "ready", absent=("not ready",)):
+    body = ["body", "--body", str(old), "--answers", str(answers), "--changed", str(changed)]
+    if not step("the gate of the documents, the text of the change request", command("charter-run", *body, cwd=repo), 0, line,
+                absent=("Small points:",)):
         return False
     facts.write_text(json.dumps({**fault, "reason_for_no_document_change": line.split(": ", 1)[1]}))
-    return step("the gate of the documents, no fault with the reason", command("charter-gate", *decision, cwd=repo), 0,
-                "start=false", "no answer: no reviewer has an open finding at medium or above", absent=("documents=true",))
+    if not step("the gate of the documents, the gate passes", command(
+            "charter-gate", "verdict", "--facts", str(facts), "--contract", CONTRACT, *SOURCE, cwd=repo), 0,
+            "ready", absent=("not ready", "small points")):
+        return False
+    if not step("the gate of the documents, no fault with the reason", command("charter-gate", *decision, cwd=repo), 0,
+                "start=false", "no answer: no reviewer has an open finding at medium or above", absent=("documents=true",)):
+        return False
+    facts.write_text(json.dumps({**fault, "answer_reports": [{"code_review": "high"}, {"code_review": "low"}]}))
+    return step("the gate of the documents, a second fault starts no answer", command("charter-gate", *decision, cwd=repo), 0,
+                "start=false", "the answer of the documents ran on this change request already: a person decides",
+                absent=("start=true",))
 
 
 def answer_at_the_limit(repo: Path, work: Path) -> bool:
     """The scenario "the answer at the limit": the reviewer of the code of the change request of a run is open at
     round 3 of 3. The verdict says that a person can start one more answer of the agent. The decision starts that
     answer for a person, in round 3. With the newest report below the threshold at the same round, the decision
-    starts no answer on the small points for a person."""
+    starts no answer for a person and names no answer on the small points (work-item-338): the loops are closed."""
     facts = work / "limit.json"
     at_limit = {**ANSWER_FACTS, "code_review_reports": ["medium", "high", "medium"]}
     facts.write_text(json.dumps(at_limit))
@@ -766,9 +780,11 @@ def answer_at_the_limit(repo: Path, work: Path) -> bool:
                 "answer: round 3 of 3, at the limit, by the start of a person, open at medium or above: the reviewer of the code",
                 absent=("start=false",)):
         return False
-    facts.write_text(json.dumps({**at_limit, "code_review_reports": ["medium", "medium", "low"]}))
+    facts.write_text(json.dumps({**at_limit, "code_review_reports": ["medium", "medium", "low"],
+                                 "reason_for_no_document_change": "the change is inside one function"}))
     return step("the answer at the limit, no answer on the small points", command("charter-gate", *decision, cwd=repo), 0,
-                "start=false", "no answer: the reviewer of the code is at round 3 of 3: a person decides", absent=("start=true",))
+                "start=false", "no answer: no reviewer has an open finding at medium or above",
+                absent=("start=true", "small points"))
 
 
 def person_points(repo: Path, work: Path) -> bool:
@@ -1558,9 +1574,10 @@ def answers_of_a_local_run(work: Path) -> bool:
     reports[-1].unlink()
     run = subprocess.run(answer, cwd=work, capture_output=True, text=True, check=False,
                          env={**env, "FAKE_HEAD": after[0] if after else before, "FAKE_SEVERITY": "low"})
+    # work-item-338: the loops are closed, no agent starts, and no answer on the small points is named.
     if not step("the answers of a local run, the small points at the limit", run, 0,
-                "with only small points open, and the answer on the small points does not start at the limit: the "
-                "next step is the verdict, charter-local --verdict", absent=("a person decides", "refused")):
+                "for the person: no answer: no reviewer has an open finding at medium or above",
+                absent=("a person decides", "refused", "small points", "starts on")):
         return False
     status = subprocess.run(["git", "status", "--porcelain", "--ignored", "--branch"], cwd=clone, capture_output=True,
                             text=True)

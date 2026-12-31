@@ -29,7 +29,6 @@ TEST = "tests/test_app.py"
 SKILL = ROOT / "charter-practices" / "skills" / "change-review"
 GIT = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
 DROPPED = cg.AGENT_DROP + "the port: the intent names 8080"
-SMALL_FIRST = "merge: no merge yet: the answer on the small points of the reviewers comes first"
 
 
 def one_line(text: str) -> str:
@@ -196,14 +195,15 @@ class Merge(Temp):
         return cg.merge_decision(facts, e, True, {cg.TIER_APPROVER: cg.APPROVER_AGENT})
 
     def test_the_answer_on_the_small_points_comes_first(self):
-        """reviewer-judges-tests-and-drops, check 5: for the change request of a run, the verdict does not merge
-        while the factory can still start the answer on the small points, and the line says so; it merges after
-        that answer ran, with reports that hold no small point, with a reviewer at the limit of rounds, when a
-        person starts each answer, and for a change request of no run; a condition that gives the merge to a
-        person comes first."""
+        """reviewer-judges-tests-and-drops, check 5, on the rule of ready-below-the-threshold (decision E42): for the
+        change request of a run whose newest reports are below the threshold, the verdict merges with no wait for an
+        answer on the small points, also with a facts file of an older collector, with reports that hold no small
+        point, with a reviewer at the limit of rounds, when a person starts each answer, and for a change request of
+        no run; a condition that gives the merge to a person comes first."""
         contract = self.factory()
-        self.assertEqual(self.decide(PLANNED, contract), (False, SMALL_FIRST))
-        for name, changes in (("the answer ran", {cg.FACT_SMALL_POINTS: True}),
+        merges, line = self.decide(PLANNED, contract)
+        self.assertTrue(merges, line)
+        for name, changes in (("an older collector", {"small_points_answered": False}),
                               ("no small point", {cg.FACT_CODE_REVIEW_REPORTS: ["none"], cg.FACT_REVIEW_REPORTS: ["none"]}),
                               ("a reviewer at the limit", {cg.FACT_REVIEW_REPORTS: ["medium", "high", "low"]}),
                               ("the factory answered this commit", {cg.FACT_ANSWERED: [HEAD]})):
@@ -227,8 +227,9 @@ class Merge(Temp):
             code = cg.main([cg.CMD_VERDICT, f"--{cg.ARG_FACTS}", str(path), f"--{cc.ARG_CONTRACT}", str(self.factory()),
                             f"--{cc.ARG_SOURCE}", str(REPO.parent / "organization.toml"), f"--{cg.ARG_RECORD}", str(record)])
         self.assertEqual(code, cc.PASS, out.getvalue())
-        self.assertEqual(self.merge_line(out.getvalue()), SMALL_FIRST)
-        self.assertIs(json.loads(record.read_text())[cg.RECORD_MERGE_BY_VERDICT], False)
+        self.assertTrue(self.merge_line(out.getvalue()).startswith("merge: the verdict merges"), out.getvalue())
+        self.assertNotIn("small points", out.getvalue())
+        self.assertIs(json.loads(record.read_text())[cg.RECORD_MERGE_BY_VERDICT], True)
 
 
 class Record(Temp):
@@ -370,7 +371,7 @@ class Texts(unittest.TestCase):
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
         for part in ("`code_review_test_changes`", "`code_review_drops`", "`test-changes.md`", "`Test change: <path>: <answer>`",
                      "`Dropped findings of the agent: <n> accepted, <n> not accepted`",
-                     "the answer on the small points of the reviewers comes first", "a commit with no changed file",
+                     "the merge by the verdict waits for no answer on the small points", "a commit with no changed file",
                      "Needs the version 0.3.45"):
             with self.subTest(file="contract.md", part=part):
                 self.assertIn(part, contract)

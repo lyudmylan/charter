@@ -497,7 +497,7 @@ class Texts(unittest.TestCase):
         # The row E39 came last in its group; the-workflows-call-the-last-commands adds the row E40 after it, and
         # work-item-329 the row E41.
         table = [r for r in rows if r.startswith("| E")]
-        self.assertEqual([r.split(" | ")[0] for r in table[table.index(row[0]) + 1:]], ["| E40", "| E41"])
+        self.assertEqual([r.split(" | ")[0] for r in table[table.index(row[0]) + 1:]], ["| E40", "| E41", "| E42"])
 
 
 if __name__ == "__main__":

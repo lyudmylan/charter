@@ -33,8 +33,8 @@ MARK = " (started by a person)"
 WORD = "Correct the finding of the test, not the code"
 PERSON_SAYS = "A person started this answer. The words of that person follow"
 NO_WORDS = "A person started this answer and gave no words."
-SMALL_LINE = ("no answer: the reviewer of the code is at round 3 of 3 with only small points open, and the answer on "
-              "the small points does not start at the limit: the next step is the verdict, charter-local --verdict")
+# At the limit with the newest report below the threshold, the loops are closed (decision E42).
+SMALL_LINE = "no answer: no reviewer has an open finding at medium or above"
 
 
 class Temp(tla.Temp):
@@ -271,7 +271,8 @@ class Record(Temp):
 
 class Limit(Temp):
     def test_only_small_points_at_the_limit_name_the_verdict(self):
-        """work-item-280, check 7."""
+        """work-item-280, check 7, on the rule of ready-below-the-threshold (decision E42): at the limit with the newest
+        report below the threshold, the decision is the one of the closed loops, the exit code 0, and no agent."""
         small = [self.report("high", OTHER), self.report("high", OTHER), self.report("low")]
         records = [{"kind": "answer", "answered": OTHER, "commit": self.head, "answers": [tla.CORRECTED]}]
         for more in ((), ("--by", "person")):
@@ -285,9 +286,9 @@ class Limit(Temp):
                 self.assertNotIn(MARK, result.stdout)
                 self.assertEqual(self.containers("developer"), [])
                 self.assert_back()
-        # The gate keeps its decision: no answer at the limit.
+        # The gate gives the same decision: the loops are closed, also at the limit.
         self.state_of(small, records)
-        self.assertEqual(self.expected(True)[1], "no answer: the reviewer of the code is at round 3 of 3: a person decides")
+        self.assertEqual(self.expected(True)[1], SMALL_LINE)
         # A report open at high at the limit: the exit code stays 3.
         self.state_of([self.report("high", OTHER), self.report("high", OTHER), self.report("high")], records)
         result = self.answer()
@@ -317,22 +318,22 @@ class Texts(unittest.TestCase):
         section = contract.split("### The answers of a local run", 1)[1].split("\n### ", 1)[0]
         flat = " ".join(section.split())
         for text in ("`--by person`", "`--word`", "`started_by`", "[--by {factory,person}] [--word TEXT]",
-                     "the next step is the verdict, charter-local --verdict", "(version 0.5.4)",
+                     "so `--queue` goes on to the verdict", "(version 0.5.4)",
                      "3 a person decides: the limit of rounds with an open finding",
                      "a contract whose `run.answer_start` is not `factory`",
                      "an open report of a head commit that an answer with no changed path handled already",
-                     "the limit of rounds with only small points open"):
+                     "also at the limit of rounds, no agent starts"):
             self.assertIn(text, flat)
         product = " ".join((ROOT / "docs" / "product.md").read_text().split())
         self.assertIn("A person then starts one more answer with `--by person`, also at the limit of rounds and after a "
                       "finding for a person", product)
-        self.assertIn("at the limit with only small points open, the next step is the verdict", product)
+        self.assertIn("no answer on the small points starts, on the code host and in a local run, and the next step is the verdict", product)
         decisions = (ROOT / "docs" / "decisions.md").read_text()
         self.assertRegex(decisions, r"(?m)^\| B\d+ \| A person starts one more answer of a local run with "
                                     r"`charter-local --answer --by person`[^\n]*\| 2026-12-16 \|$")
         doc = cl.__doc__
         self.assertIn("[--by {factory,person}] [--word TEXT]", doc)
-        self.assertIn("also at the limit of rounds with only small points open", " ".join(doc.split()))
+        self.assertIn("also at the limit of rounds with the newest report below the threshold", " ".join(doc.split()))
 
 
 if __name__ == "__main__":

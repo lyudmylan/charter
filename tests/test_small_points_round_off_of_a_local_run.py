@@ -1,7 +1,7 @@
 """Tests of the round for the small points of a local run turned off: `[review] small_points = "list"` in the contract
 of a person. With it, `charter-local --answer` starts no agent for the small points of the reviewer of the code; each
 finding below the threshold and each note goes into `small-points.md` of the folder of the person, and the verdict of
-the local run treats the small points as answered. The decisions of the code host do not change. The fixtures are those
+the local run waits for no answer on them (decision E42). The decisions of the code host do not change. The fixtures are those
 of the tests of the answers and of the verdict of a local run: a fake `gh`, a fake `docker` with a stand-in reviewer and
 a stand-in developer, and a bare origin in a temporary folder. No container starts and no network is used.
 Run: python3 -m unittest discover -s tests
@@ -72,7 +72,9 @@ class Answer(la.Temp):
 
 class Field(Answer):
     def test_without_the_field_the_round_runs_as_today(self):
-        """work-item-316, check 1."""
+        """work-item-316, check 1, on the rule of ready-below-the-threshold (decision E42): without the field, or
+        with `answer`, a newest report below the threshold starts no agent, writes no list, and the verdict merges
+        with no wait for an answer on the small points."""
         for name, change in (("no value", None), ("answer", 'code_blocks = false\nsmall_points = "answer"')):
             with self.subTest(case=name):
                 self.setUp()
@@ -80,23 +82,23 @@ class Field(Answer):
                     self.set_contract("code_blocks = false", change)
                 result = self.answer(FAKE_SEVERITIES='["low"]', FAKE_NOTES=NOTES, FAKE_ANSWERS=la.CORRECTED)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn("decision: answer on the small points: round 1 of 3", result.stdout)
-                self.assertEqual(len(self.containers("developer")), 1)
-                self.assertEqual([r["kind"] for r in self.records()], ["small points"])
-                self.assertNotEqual(self.origin_head(), self.head)
+                self.assertIn("decision: no answer: no reviewer has an open finding at medium or above", result.stdout)
+                self.assertEqual(self.containers("developer"), [])
+                self.assertEqual(self.records(), [])
+                self.assertEqual(self.origin_head(), self.head)
                 self.assertFalse((self.folder / "small-points.md").exists())
                 self.assertEqual(self.list_records(), [])
                 self.assertNotIn("round for the small points is off", result.stdout)
-        # The verdict before the answer: the answer on the small points comes first, as today.
+        # The verdict: ready, and the merge, with no wait for an answer on the small points.
         verdict = Verdict("test_the_round_off_counts_as_answered_small_points")
         verdict.setUp()
         try:
             verdict.agent_tier()
             verdict.write_report(verdict.head, "low")
             done = verdict.verdict()
-            self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
-            self.assertIn(SMALL_FIRST, done.stdout)
-            self.assertEqual(verdict.merges(), [])
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertNotIn(SMALL_FIRST, done.stdout)
+            self.assertEqual(len(verdict.merges()), 1)
         finally:
             verdict.doCleanups()
         # Another value is refused at the start, with one line that names the field.
@@ -220,7 +222,8 @@ class Verdict(lv.Temp):
             (folder / f"2026121{i}T000000000000Z-issue-7-{commit}.md").write_text(lv.report_text(commit, severity))
 
     def test_the_round_off_counts_as_answered_small_points(self):
-        """work-item-316, check 6."""
+        """work-item-316, check 6, on the rule of ready-below-the-threshold (decision E42): with the round off or on,
+        the verdict names no answer on the small points and merges."""
         cases = (("before the merge", ["low"]), ("at the limit", ["medium", "medium", "low"]))
         for name, severities in cases:
             for off in (False, True):
@@ -236,17 +239,10 @@ class Verdict(lv.Temp):
                     self.assertEqual(lv.Temp.record(self)["verdict"], "ready", reasons)
                     small = [r for r in reasons + result.stdout.splitlines()
                              if SMALL_FIRST in r or NOT_STARTED in r]
-                    if off:
-                        # As a change request whose small points are answered: no reason on them, and the merge.
-                        self.assertEqual(small, [], out)
-                        self.assertEqual(result.returncode, 0, out)
-                        self.assertEqual(len(self.merges()), 1)
-                    else:
-                        # As today: before the merge the answer comes first; at the limit one line says that it was
-                        # not started.
-                        self.assertTrue(small, out)
-                        if name == "before the merge":
-                            self.assertEqual(self.merges(), [])
+                    # No reason on the small points, and the merge, with the round off or on.
+                    self.assertEqual(small, [], out)
+                    self.assertEqual(result.returncode, 0, out)
+                    self.assertEqual(len(self.merges()), 1)
                     self.assert_back()
         # The same verdict as with an answered small point: the record of an answer on the small points, round on.
         self.setUp()
@@ -321,10 +317,11 @@ class CodeHost(Answer):
             return found
 
         today = outputs()
-        self.assertIn("start=true", today[0][1])
-        self.assertIn("small=true", today[0][1])
-        self.assertIn(SMALL_FIRST, today[1][1])
-        self.assertIn(NOT_STARTED, today[3][1])
+        # ready-below-the-threshold (decision E42): no answer on the small points, no wait, and no line on them.
+        self.assertIn("start=false", today[0][1])
+        self.assertNotIn("small=true", today[0][1])
+        self.assertNotIn(SMALL_FIRST, today[1][1])
+        self.assertNotIn(NOT_STARTED, today[3][1])
         for value in ("list", "answer"):
             with self.subTest(value=value):
                 self.contract.write_text(original.replace("code_blocks = true",
@@ -332,7 +329,7 @@ class CodeHost(Answer):
                 self.assertEqual(outputs(), today)
                 e = cc.effective_contract(self.contract, cc.DEFAULT_SCHEMA, None, cc.DEFAULT_CACHE_DIR)
                 self.assertEqual(e.values.get(cl.FIELD_SMALL_POINTS), value)
-                self.assertTrue(cg.answer_of(facts, e, False)[0])
+                self.assertFalse(cg.answer_of(facts, e, False)[0])
         # The scripts of the code host never read the field.
         for name in ("charter_gate.py", "charter_run.py", "charter_facts_github.py"):
             self.assertNotIn("small_points\"", (ROOT / "charter" / "scripts" / name).read_text().replace(
