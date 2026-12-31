@@ -2099,7 +2099,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
 5. Each command of `checks.quality` runs in a fresh step of the same isolation, with no token of Claude. With the
    kind `container`: a fresh container of the same image, with the same mounts and firewall, as `--check COMMAND`:
    the entry script runs the one command with `sh -c` as the user that is not root, after the firewall, in place of
-   `claude`. With the kind `sandbox-runtime`: `srt` with a folder of its own, no host, and `.git` closed for writes,
+   `claude`. With the kind `sandbox-runtime`: `srt` with a folder of its own, the hosts of `isolation.check_hosts`,
+   none without a value, and `.git` closed for writes, with the open parts of "The hosts and the login of a check",
    and `sh -c COMMAND` in the clone. The agent changed the code that the checks run, so they do not run on the
    computer of the person outside the isolation. A failed command gives "failed check". The output of each check is
    one stream, the error output joined into the standard output, printed line by line while the check runs, in the

@@ -198,7 +198,8 @@ MSG = {
     "bad_variable": "refused: {path}: {field}: {value!r}: {problem}",
     "check_unset": "note: not set in the environment, so each check runs without them: {names}",
     "git_changed": "a check changed a closed part of the git folder of the clone: {parts}; no git command of the "
-                   "program runs on the clone after it, and a person looks at it",    "no_root": "refused: the clone is not a folder: {path}",
+                   "program runs on the clone after it, and a person looks at it",
+    "no_root": "refused: the clone is not a folder: {path}",
     "inside": "refused: the folder of the person is inside the work tree of the repo: {folder} is under {top}. "
               "Choose a folder beside the clone.",
     "toolchain_missing": cs.MSG["toolchain_missing"],

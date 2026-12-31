@@ -24,8 +24,8 @@ The program, not the agent, does each step, in this order, and stops at the firs
      `--model` with the model of the developer of the contract, and with no value no `--model`: the default model of
      the person;
   5. each command of `checks.quality` in a fresh step of the isolation, with no token of Claude and, with the sandbox
-     runtime, no host; its output is one stream, the error output joined into the standard output, and each line is
-     printed when the command writes it;
+     runtime, the hosts of `isolation.check_hosts`, none without a value; its output is one stream, the error
+     output joined into the standard output, and each line is printed when the command writes it;
   6. the gate `boundary` on the changed paths, and no changed file of `instructions.read`; then the check of private
      material, with the rules of the gate `private` of the verdict and the contract of the person, on the commits of
      `run/<N>` against its base, the filled title, the filled text, and the commit message of the form. On a hit, one
@@ -1082,7 +1082,7 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     start.effective = effective
     start.isolation = isolation
     ccont.say_unset(isolation, sys.stdout)
-    start.version =ccont.runtime_version() if isolation.kind == ccont.KIND_SANDBOX else None
+    start.version = ccont.runtime_version() if isolation.kind == ccont.KIND_SANDBOX else None
     start.image = ccont.image_of(isolation.repo)
     start.hosts, start.tokens = list(isolation.hosts), tokens
     start.main = str(data[cc.TABLE_REPO].get(KEY_MAIN_BRANCH) or DEFAULT_MAIN_BRANCH)
