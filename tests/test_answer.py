@@ -585,10 +585,11 @@ class Workflow(Temp):
                     with self.subTest(job="run", context=context):
                         self.assertEqual(evaluate(run_if, context), runs, run_if)
                 outputs = text.split("    outputs:\n", 1)[1].split("    steps:\n", 1)[0]
+                # work-item-334, check 2: the job `decide` gives no output `small`.
                 self.assertEqual(re.findall(r"^      (\w+): \$\{\{ steps\.(\w+)\.outputs\.(\w+) \}\}$", outputs, re.M),
                                  [("start", "answer", "start"), ("number", "pr", "number"), ("issue", "answer", "issue"),
                                   ("commit", "answer", "commit"), ("round", "answer", "round"), ("threshold", "answer", "threshold"),
-                                  ("small", "answer", "small"), ("documents", "answer", "documents")])
+                                  ("documents", "answer", "documents")])
 
     def decide(self, by: str, answer: str) -> tuple[int, str, Path]:
         """The step of the decision, with `bash -e`, a fake `git`, and a fake `python3` in the place of the three
