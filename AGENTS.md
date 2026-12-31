@@ -67,12 +67,12 @@ change made stale. [documents.necessary]
 Stop and ask a person after 3 failed runs of the acceptance checks, 3 review rounds, or 3 refusals in
 sequence. [limits.acceptance_loop] [limits.review_loop] [limits.refusals]
 The intent reviewer answers a closed list of questions for each intent; a question that does not hold is a
-finding, with the severity of the list, and each other thing is a note. A finding at the threshold
+finding, with the severity of the list. A reviewer writes no note. A finding at the threshold
 (medium) or above keeps the author-reviewer loop open; below it, or at the limit, the loop ends and a
 person decides. The author side is the skill `review-loop`.
-After the loop, each small point, a finding below the threshold or a note, is corrected, dropped with a
-reason, or moved to the issue of the small points of the milestone, one time; in a planned run, a point that
-only a change of its intent corrects is left on the intent, `Left on the intent:`.
+A finding below the threshold blocks nothing: the author corrects it in the same answer when the correction
+is small, or drops it with a reason, `Dropped finding: <reason>`; no later answer and no issue takes it.
+[review.threshold]
 One question checks the intent against the "done" line of its work item. An intent with no open finding at
 the end of the loop needs no read by the leader. [review.threshold] [limits.review_loop]
 The reviewer of the code, the workflow `review-code`, reviews each change of a file outside `intents/` and

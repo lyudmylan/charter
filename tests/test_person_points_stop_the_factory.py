@@ -240,15 +240,18 @@ class Points(unittest.TestCase):
                     self.assertIn(part, line)
 
     def test_the_repository_instructions(self):
-        """person-points-stop-the-factory, check 8: both files of the repository instructions name the fourth outcome
-        of a small point, `Left on the intent:`. This repo names `docs/decisions.md` for a choice of the architecture,
-        and the template keeps `docs/architecture.md`."""
+        """person-points-stop-the-factory, check 8, and work-item-334, check 3: both files of the repository
+        instructions say that a finding below the threshold blocks nothing and that no later answer and no issue takes
+        it; they name no small point and no form `Left on the intent:` any more. This repo names `docs/decisions.md`
+        for a choice of the architecture, and the template keeps `docs/architecture.md`."""
         mine, template = (one_line((path / "AGENTS.md").read_text()) for path in (ROOT, ROOT / "charter" / "templates"))
         for name, text in (("this repo", mine), ("the template", template)):
             with self.subTest(file=name):
-                self.assertIn("is corrected, dropped with a reason, or moved to the issue of the small points of the milestone, "
-                              "one time; in a planned run, a point that only a change of its intent corrects is left on the "
-                              "intent, `Left on the intent:`.", text)
+                self.assertIn("A finding below the threshold blocks nothing: the author corrects it in the same answer when the "
+                              "correction is small, or drops it with a reason, `Dropped finding: <reason>`; no later answer and "
+                              "no issue takes it. [review.threshold]", text)
+                self.assertNotIn("`Left on the intent:`", text)
+                self.assertNotIn("small point", text)
         self.assertIn("A choice of the architecture and its reason go into `docs/decisions.md`, in a row of its group.", mine)
         self.assertNotIn("docs/architecture.md", mine)
         self.assertIn("A choice of the architecture and its reason go into `docs/architecture.md`, in the row of the part.", template)

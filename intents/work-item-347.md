@@ -85,7 +85,7 @@ branch in before those checks. With no value, each command works as today.
     a merge and not a rebase, with no second try. Its reason names the check command of a real repo that refuses a
     commit that does not hold the newest main branch.
 - Both manifests, `charter/.claude-plugin/plugin.json` and `charter-practices/.claude-plugin/plugin.json`, name the
-  version 0.5.32. A new field with no value asks nothing of an adopter, so the last digit rises (decision D20).
+  version 0.5.33. A new field with no value asks nothing of an adopter, so the last digit rises (decision D20).
 - A new test file `tests/test_newest_main_before_the_checks.py`. The tests of today of the main branch of a local run,
   `tests/test_local_main_branch.py`, pass as they are.
 - The product test gets a new scenario, "the newest main branch before the checks of a local run", in

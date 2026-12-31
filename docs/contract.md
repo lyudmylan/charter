@@ -627,8 +627,8 @@ The job `run` then works as for an issue, with these differences:
 
 ```
 charter-run brief  --issue issue.json --intent intents/<part>.md --reports comments.json --threshold <severity> --out brief.md [--documents]
-charter-run body --body body.md --answers answers.md [--changed <file>] [--small]
-charter-run outcome --state answered|blocked --agent agent.json --url URL --answered <commit> --answers answers.md [--small]
+charter-run body --body body.md --answers answers.md [--changed <file>]
+charter-run outcome --state answered|blocked --agent agent.json --url URL --answered <commit> --answers answers.md
 ```
 
 The push starts the reviewers again, and their reports start the next decision. The loop ends when no
@@ -642,9 +642,9 @@ Since the version 0.5.30 (decision E42), a change request whose newest reports a
 with no further answer of the agent. When each reviewer that takes part has its newest report on the head commit
 below the threshold, and the gate of the documents passes, no answer starts, for the factory and for a person, with
 the reason `no answer: no reviewer has an open finding at <threshold> or above`. A report at `low` starts nothing.
-No decision is the answer on the small points: the decision prints `small=false` on each start, so the workflow
-`run` takes none of its steps of the small points, and the verdict prints no line on the small points and does not
-wait for such an answer before the merge. A facts file of an older collector that holds `small_points_answered` is
+No decision is the answer on the small points: the decision prints `small=false` on each start, the verdict prints
+no line on the small points and does not wait for such an answer before the merge, and since the version 0.5.32 the
+workflow `run` and its template hold no step, no output, and no flag of the small points. A facts file of an older collector that holds `small_points_answered` is
 read with no error, and the key changes nothing.
 
 ### The answer of the documents
@@ -675,9 +675,11 @@ that loop names the fault in its brief, as before.
 
 ### The commands of the small points
 
-The commands below stay until the workflow files call them no more; since the version 0.5.30 no decision reaches
-them, because the decision prints `small=false` on each start. They describe the answer on the small points of
-before: one more answer after the loops ended below the threshold, which decided each small point one time.
+The commands below stay until the scripts lose them, a later part of the epic #331; since the version 0.5.30 no
+decision reaches them, because the decision prints `small=false` on each start, and since the version 0.5.32 no
+workflow file calls them: the workflow `run` holds no step that moves the points, and it gives `--small` to no
+command. They describe the answer on the small points of before: one more answer after the loops ended below the
+threshold, which decided each small point one time.
 
 ```
 charter-run brief  --issue issue.json --intent intents/<part>.md --reports comments.json --threshold <severity> --small --out brief.md
@@ -711,12 +713,10 @@ charter-milestone small --repo owner/name --issue N --change-request M --points 
    small points of the reviews of this change request, not the points of the issue of the small points. Each
    line `Dropped finding:` goes into the text as before.
 4. `outcome --small` puts the same line into the comment of an answer with the state `answered`. Since the
-   version 0.5.30 the facts collector reads no such line: the fact `small_points_answered` is gone. The workflow
-   gives `--small` to `outcome` only when the step that moves the points passed. After a move that failed, a person can start the answer
-   again; the factory starts it again only when the answer pushed a commit, because it answers a head commit
-   one time.
-5. After the push and before the comment, one more step writes the moved points to a file with `moved`, and
-   `charter-milestone small` adds each one as a line `- [ ] #<change request>: <the point>`, with the point in
+   version 0.5.30 the facts collector reads no such line: the fact `small_points_answered` is gone. Before the
+   version 0.5.32, the workflow gave `--small` to `outcome` only when the step that moved the points passed.
+5. Before the version 0.5.32, one more step of the workflow, after the push and before the comment, wrote the moved
+   points to a file with `moved`. `charter-milestone small` adds each one as a line `- [ ] #<change request>: <the point>`, with the point in
    marks of code so that a `@` or a `#` in it links nothing, to the issue of
    the small points: the open issue of the milestone of the work item with the title "Each small point of
    this milestone is corrected or dropped with a reason". The line goes at the end of its text, before a last

@@ -29,7 +29,7 @@ import charter_gate as cg  # noqa: E402
 import charter_review as rv  # noqa: E402
 import charter_run as cr  # noqa: E402
 from test_run import (AGENT_STEP, AGAIN_STEP, ANSWER_PUBLISH_STEP, BRANCH_STEP, BRIEF_STEP, CORRECTED_STEP,  # noqa: E402
-                      CORRECTION_STEP, DECIDE_STEP, FETCH_STEP, FIND_STEP, FORM_STEP, GATE_STEP, INSTALL_STEP, MOVE_STEP,
+                      CORRECTION_STEP, DECIDE_STEP, FETCH_STEP, FIND_STEP, FORM_STEP, GATE_STEP, INSTALL_STEP,
                       NO_NUMBER_STEP, ORG, OUTCOME_STEP, OWN_STEP, PLANNED_STEP, PLANNER_BRIEF_STEP, PLANNER_STEP,
                       PRIVATE_STEP, PUBLISH_STEP, READY_STEP, RECORD, REPO, RESULT_STEP, SETTINGS_STEP, TEMPLATES,
                       WORKFLOWS, calls, fake, run_step, steps_of)
@@ -55,7 +55,7 @@ COMMANDS = {
                      ("charter_run.py", "private")},
     PUBLISH_STEP: {("charter_run.py", "text"), ("charter_run.py", "record")},
     ANSWER_PUBLISH_STEP: {("charter_run.py", "body"), ("charter_run.py", "record")},
-    MOVE_STEP: {("charter_run.py", "moved"), ("charter_milestone.py", "small")},
+    # work-item-334, check 2: no step calls `moved` or `small`, the commands of the small points.
     OUTCOME_STEP: {("charter_run.py", "outcome"), ("charter_run.py", "link")},
     FIND_STEP: {("charter_facts_github.py", "find")},
     DECIDE_STEP: {("charter_check.py", "source"), ("charter_facts_github.py", "collect"), ("charter_gate.py", "answer")},
