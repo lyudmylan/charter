@@ -261,6 +261,8 @@ def steps(repo: Path, work: Path) -> bool:
         return False
     if not review_of_a_local_run(work):
         return False
+    if not architecture_of_a_local_review(work):
+        return False
     if not second_try_of_a_local_review(work):
         return False
     if not local_review_reads_the_change_request(work):
@@ -1341,6 +1343,46 @@ def review_of_a_local_run(work: Path) -> bool:
                             text=True)
     return step("the review of a local run, the clone has no change", status, 0, "## main",
                 absent=("?", " M", "reviews", "HEAD (no branch)"))
+
+
+def architecture_of_a_local_review(work: Path) -> bool:
+    """The scenario "the architecture documents of a local review" (work-item-333): a copy of the clone of the scenario
+    "a local run" holds `docs/architecture.md` in a commit of its own, and a copy of the folder of the person names it
+    in `documents.architecture`. `charter-local --review --issue 7` with the fake `gh` and the fake `docker` writes a
+    report, and the brief in the logged command of the container of the reviewer names
+    `/workspace/docs/architecture.md`."""
+    clone, folder = work / "architecture-app", work / "architecture-person"
+    origin, fake = work / "local-origin.git", work / "fake"
+    shutil.copytree(work / "local-app", clone, symlinks=True)
+    shutil.copytree(work / "local-person", folder, symlinks=True,
+                    ignore=shutil.ignore_patterns("reviews", "records"))
+    (folder / "records").mkdir()
+    (clone / "docs").mkdir()
+    (clone / "docs" / "architecture.md").write_text("# The architecture of the sample app\n\nThe app calls no network.\n")
+    for args in (["add", "docs/architecture.md"], ["commit", "-q", "-m", "the architecture"]):
+        subprocess.run(["git", *args], cwd=clone, capture_output=True, check=True)
+    contract = folder / CONTRACT
+    contract.write_text(contract.read_text() + '\n[documents]\narchitecture = ["docs/architecture.md"]\n')
+    if not step("the architecture documents of a local review, the contract checks",
+                command("charter-check", "all", str(contract), "--root", str(clone), cwd=work), 0,
+                "pass: all contract checks"):
+        return False
+    head = subprocess.run(["git", "-C", str(origin), "rev-parse", "run/7"], capture_output=True, text=True).stdout.strip()
+    log = work / "architecture.log"
+    env = {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")},
+           "PATH": f"{fake}:{os.environ['PATH']}", "CLAUDE_CODE_OAUTH_TOKEN": "fake-" + "token",
+           "FAKE_LOG": str(log), "FAKE_HEAD": head}
+    run = subprocess.run([str(BIN / "charter-local"), "--contract", str(contract), "--root", str(clone),
+                          "--issue", "7", "--review"], cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the architecture documents of a local review, the report", run, 0, f"review: {folder / 'reviews'}",
+                "Highest open severity: low", absent=("not written", "refused")):
+        return False
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    containers = [c for c in calls if c[:1] == ["docker"] and any(a.endswith(",target=/review,readonly") for a in c)]
+    shown = subprocess.CompletedProcess([], 0 if len(containers) == 1 else 1, json.dumps(containers), "")
+    return step("the architecture documents of a local review, the brief", shown, 0,
+                "The architecture documents of the repo: `/workspace/docs/architecture.md`.",
+                "check the change against them")
 
 
 def second_try_of_a_local_review(work: Path) -> bool:

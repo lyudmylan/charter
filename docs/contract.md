@@ -59,6 +59,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `documents.code_paths` | set | Paths whose change needs a document change or a recorded reason |
 | `documents.text_checked` | set | Files that must contain none of the text-checked patterns |
 | `documents.absent` | set | Path patterns that the repo must not hold: the contract checks fail when a file is under one of them. The setup step writes the folders of decision files. Needs the version 0.3.5 of the core |
+| `documents.architecture` | set | The architecture documents of the repo, relative to the root of the code, in the contract of a repo or of a person: the reviewer of the code checks each change against them, and a change that does not fit is a high finding. `charter-check all` fails and names a document that is missing, or a path that is absolute, leaves the root, or holds a space or a line break. Without a value: no check of the architecture. See "The reviewer of the code". Needs the version 0.5.28 of the core |
 | `instructions.file` | text | The instruction file of the repo |
 | `instructions.read` | set | The instruction files of the repo that an agent reads, relative to the root of the code: for a repo that Charter does not control, its own rule files. `charter-check all` fails and names a file that is missing, or a path that is absolute or leaves the root. Needs the version 0.3.62 of the core |
 | `isolation.kind` | text | The isolation of a local run, in the contract of a person: `sandbox-runtime`, the sandbox runtime of Anthropic, or `container`, a container tool. `charter-person` writes `sandbox-runtime`, or with `--isolation container` the other kind. Without a value: `sandbox-runtime`. A command of the local run refuses another value, and names the field. Needs the version 0.4.0 of the core |
@@ -1267,6 +1268,22 @@ the workflow `review-intents` reads `--role intent_reviewer` in a step of its ow
 run on `claude-sonnet-5-5`. The output of the step holds the whole flag `--model <name>`, and it is the first
 line of the flags of both runs of the reviewer, so the two runs keep the same flags. A fetched Charter without
 the command gives an empty output and one line in the log, and the action takes its own model.
+
+The reviewer of the code checks each change against the architecture documents that `documents.architecture`
+names (version 0.5.28). The workflow `review-code` reads them from the contract of the base branch, so a change
+request that sets the field gets no check of it before its merge: a step of its own before the reviewer runs
+`charter-review architecture --contract <base contract>`, which prints one line that names each document, or
+nothing with no value, and the prompt of the first run and of the second read holds that line. The command
+refuses, with exit 2, a path that holds a space or a line break, that is absolute, that leaves the root, or that
+holds a backtick, also in a base contract that `charter-check all` did not check. A fetched Charter
+without the command gives an empty line and one line in the log. In a local run the documents come from the
+contract of the person, and the brief of the review and of the second read names each one under the clone,
+`/workspace/<path>`, with the line of the same function; the prototype mode does not change. The skill
+`change-review` holds the rule: a change that breaks a rule, an invariant, or a boundary between parts that a named
+document states, that adds a part that the documents do not hold, or that needs a change of the architecture that
+its work item does not name, is a finding `high` that names the sentence of the document with its path; a change
+that also changes the named document, as its work item asks, fits. A high finding keeps the loop open, and at its
+end a person decides, by the rules of the loop. With no value, the briefs are the briefs of before.
 
 The collecting step, given `--code-review-workflow review-code.yml`, writes `code_review_reports`, the
 severity line of each report of the code review, oldest first, apart from the reports of the intent
