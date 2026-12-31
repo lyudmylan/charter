@@ -152,7 +152,9 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(text.count('            if [ "${DOCUMENTS:-}" = "true" ]; then KIND+=(--documents); fi\n'), 1)
                 flag = text.index('KIND+=(--documents)')
                 self.assertLess(flag, text.index('--out "$RUN/brief.md" "${CORRECTED[@]}" "${KIND[@]}"'))
-                self.assertLess(text.index('if [ "${SMALL:-}" = "true" ]; then KIND=(--small); fi', flag - 300), flag)
+                # work-item-334, check 2: the list of the flags starts empty, with no flag of the small points before it.
+                self.assertLess(text.index("            KIND=()\n", flag - 300), flag)
+                self.assertNotIn("--small", text)
 
 
 class Texts(unittest.TestCase):

@@ -11,7 +11,6 @@ import io
 import json
 import os
 import re
-import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -27,7 +26,7 @@ import charter_gate as cg  # noqa: E402
 import charter_milestone as cm  # noqa: E402
 import charter_run as cr  # noqa: E402
 from test_run import (ANSWER_PUBLISH_STEP, BRIEF_STEP, OUTCOME_STEP, PLANNER_BRIEF_STEP,  # noqa: E402
-                      RECORD, RUNS_A_FILE, Temp, calls, env_of, evaluate, fake, if_of, run_cli, run_step, steps_of)
+                      RECORD, Temp, calls, env_of, fake, run_cli, run_step, steps_of)
 from test_workflows import run_block, step_text  # noqa: E402
 
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -409,52 +408,28 @@ class Order(unittest.TestCase):
 
 class Workflow(Temp):
     def test_the_answer_on_the_small_points(self):
-        """small-points-of-a-review, check 6: in the template and in this repo, the answer on the small points gets its
-        brief, the planner writes none, the step that moves the points runs after the push and before the comment, the
-        text of a point reaches the code host through a file, and no step after the agent runs a file of the folder.
-        The steps run with `bash -e`, the scripts of this repo, and stand-ins."""
+        """small-points-of-a-review, check 6, as work-item-334, check 2, changed it: in the template and in this repo,
+        the workflow `run` holds no step, output, environment line, flag, or comment of the answer on the small points
+        and of the move of points to the issue of the small points; the steps of the answer give no such flag. The
+        steps run with `bash -e`, the scripts of this repo, and stand-ins."""
         for name, text in FILES.items():
             with self.subTest(file=name):
                 outputs = text.split("    outputs:\n", 1)[1].split("    steps:\n", 1)[0]
-                self.assertIn("      small: ${{ steps.answer.outputs.small }}\n", outputs)
+                self.assertNotIn("small", outputs)
+                for part in ("SMALL", "--small", "MOVED", "steps.moved", "moved.md", "charter_milestone.py", "Small points"):
+                    self.assertNotIn(part, text, part)
+                self.assertNotIn(MOVE_STEP, steps_of(text))
+                self.assertNotIn("small point", one_line(text).lower())
                 for step in (PLANNER_BRIEF_STEP, BRIEF_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP):
-                    self.assertEqual(env_of(step_text(text, step))["SMALL"], "${{ needs.decide.outputs.small }}", step)
-                    self.assertIn('if [ "${SMALL:-}" = "true" ]', run_block(text, step), step)
-                # The comment holds the line of the counts only after the move passed: after a move that failed, a person
-                # can start the answer again.
-                self.assertEqual(env_of(step_text(text, OUTCOME_STEP))["MOVED"], "${{ steps.moved.outcome }}")
-                self.assertIn('if [ "${SMALL:-}" = "true" ] && [ "${MOVED:-}" = "success" ]; then ANSWERED+=(--small); fi',
-                              run_block(text, OUTCOME_STEP))
-                self.assertIn("        id: moved\n", step_text(text, MOVE_STEP))
-                steps = steps_of(text)
-                self.assertEqual(steps.index(MOVE_STEP), steps.index(OUTCOME_STEP) - 1)
-                self.assertLess(steps.index(ANSWER_PUBLISH_STEP), steps.index(MOVE_STEP))
-                block = step_text(text, MOVE_STEP)
-                self.assertEqual(env_of(block), {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}", "ISSUE": "${{ steps.ready.outputs.number }}",
-                                                 "CHANGE_REQUEST": "${{ needs.decide.outputs.number }}"})
-                script = run_block(text, MOVE_STEP)
-                self.assertNotIn("${{", script)
-                self.assertNotIn("uses:", block)
-                self.assertIsNone(RUNS_A_FILE.search(script), script)
-                self.assertEqual(re.findall(r"python3\s+(\S+)", script),
-                                 ['"$CHARTER_SCRIPTS/charter_run.py"', '"$CHARTER_SCRIPTS/charter_milestone.py"'])
-                self.assertNotRegex(script, r"(?<![\w-])git\s")
-                self.assertIn('--points "$RUN/moved.md"', script)
-                move_if = if_of(block)
-                base = {"success": True, "needs.decide.outputs.small": "true", "steps.answered.outputs.url": URL}
-                self.assertTrue(evaluate(move_if, base))
-                for wrong in ({"success": False}, {"needs.decide.outputs.small": "false"}, {"steps.answered.outputs.url": ""}):
-                    self.assertFalse(evaluate(move_if, {**base, **wrong}), wrong)
-                self.assertIn("answer on the small points", one_line(text.split("name: run", 1)[0]))
-        for step in (PLANNER_BRIEF_STEP, BRIEF_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP, MOVE_STEP):
+                    self.assertNotIn("SMALL", env_of(step_text(text, step)), step)
+        for step in (PLANNER_BRIEF_STEP, BRIEF_STEP, ANSWER_PUBLISH_STEP, OUTCOME_STEP):
             self.assertEqual(run_block(FILES["this workflow"], step), run_block(FILES["the template"], step), step)
         self.run_the_briefs()
         self.run_the_publishing()
-        self.run_the_move()
 
     def run_the_briefs(self) -> None:
-        """The brief steps of an answer on the small points: the planner writes none, the developer gets the brief
-        of the small points."""
+        """The brief steps of an answer after the loops closed below the threshold: the planner writes none, and the
+        developer gets the brief of an answer, also with a value `SMALL` in the environment of an older decision."""
         run = self.dir / "runner" / "run"
         run.mkdir(parents=True)
         (run / "issue.json").write_text(json.dumps({"number": 7, "title": "A user sees the list", "body": "", "state": "OPEN"}))
@@ -467,15 +442,12 @@ class Workflow(Temp):
         self.assertEqual(code, 0, out)
         self.assertEqual(output.read_text(), "planner=false\n")
         self.assertFalse((run / "planner-brief.md").exists())
-        self.assertTrue((run / "brief.md").read_text().startswith(cr.SMALL_BRIEF.split("\n", 1)[0]))
-        env["SMALL"] = "false"
-        code, out = run_step(run_block(text, BRIEF_STEP), self.dir, env, self.dir / "bin")
-        self.assertEqual(code, 0, out)
         self.assertTrue((run / "brief.md").read_text().startswith(cr.ANSWER_BRIEF.split("\n", 1)[0]))
+        self.assertFalse((run / "brief.md").read_text().startswith(cr.SMALL_BRIEF.split("\n", 1)[0]))
 
     def run_the_publishing(self) -> None:
-        """The step that publishes the answer puts the line of the counts into the text, and the step of the
-        outcome puts it into the comment on the change request."""
+        """The step that publishes the answer and the step of the outcome put no line `Small points:` into the text
+        and into the comment on the change request."""
         folder = self.dir / "publish"
         run = folder / "runner" / "run"
         (run / "out" / "agent").mkdir(parents=True)
@@ -496,39 +468,13 @@ class Workflow(Temp):
         code, out = run_step(run_block(text, ANSWER_PUBLISH_STEP), folder, env, folder / "bin")
         self.assertEqual(code, 0, out)
         body = (folder / "new-body.md").read_text()
-        self.assertTrue(body.startswith("Closes #7\nSmall points: 1 corrected, 1 dropped, 2 moved\n"), body)
+        self.assertTrue(body.startswith("Closes #7\n"), body)
+        self.assertNotIn("Small points:", body)
         code, out = run_step(run_block(text, OUTCOME_STEP), folder, env, folder / "bin")
         self.assertEqual(code, 0, out)
         written = (folder / "comment.md").read_text()
-        self.assertIn("Small points: 1 corrected, 1 dropped, 2 moved", written.splitlines())
-        self.assertEqual(calls(folder / "gh.txt")[-1][:3], ["issue", "comment", "8"])
-        # A move that failed: the comment holds no line of the counts, so a person can start the answer on the small points again.
-        code, out = run_step(run_block(text, OUTCOME_STEP), folder, {**env, "MOVED": "failure"}, folder / "bin")
-        self.assertEqual(code, 0, out)
-        written = (folder / "comment.md").read_text()
         self.assertNotIn("Small points:", written)
-
-    def run_the_move(self) -> None:
-        """The step that moves the points: the script of the run writes them to a file, and the script of the
-        milestone gets that file and the numbers; a stand-in takes the place of the script of the milestone."""
-        folder = self.dir / "move"
-        run = folder / "runner" / "run"
-        (run / "out" / "agent").mkdir(parents=True)
-        (run / "out" / "agent" / "answers.md").write_text(ANSWERS + "Moved: `$(touch pwned)` and $HOME\n")
-        scripts = folder / "charter" / "scripts"
-        shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
-        (scripts / "charter_milestone.py").write_text(
-            "import os, shutil, sys\nargs = sys.argv[1:]\nopen(os.environ['ARGS'], 'w').write('\\n'.join(args))\n"
-            "shutil.copy(args[args.index('--points') + 1], os.environ['POINTS'])\n")
-        env = {"RUNNER_TEMP": str(folder / "runner"), "CHARTER_SCRIPTS": str(scripts), "GITHUB_TOKEN": "workflow-token",
-               "ISSUE": "7", "CHANGE_REQUEST": "8", "GITHUB_REPOSITORY": "owner/name", "ARGS": str(folder / "args.txt"),
-               "POINTS": str(folder / "points.txt")}
-        code, out = run_step(run_block(FILES["this workflow"], MOVE_STEP), folder, env, folder / "bin")
-        self.assertEqual(code, 0, out)
-        self.assertEqual((folder / "args.txt").read_text().splitlines(),
-                         ["small", "--repo", "owner/name", "--issue", "7", "--change-request", "8", "--points", str(run / "moved.md")])
-        self.assertEqual((folder / "points.txt").read_text(), "the log has no time\nthe help text is long\n`$(touch pwned)` and $HOME\n")
-        self.assertFalse((folder / "pwned").exists())
+        self.assertEqual(calls(folder / "gh.txt")[-1][:3], ["issue", "comment", "8"])
 
 
 class Texts(unittest.TestCase):
@@ -572,8 +518,9 @@ class Texts(unittest.TestCase):
         for path in (ROOT / "AGENTS.md", ROOT / "charter" / "templates" / "AGENTS.md"):
             with self.subTest(file=str(path.relative_to(ROOT))):
                 text = one_line(path.read_text())
-                self.assertIn("After the loop, each small point, a finding below the threshold or a note, is corrected, dropped with a "
-                              "reason, or moved to the issue of the small points of the milestone, one time", text)
+                # work-item-334, check 3: the sentence of the small points is gone; a finding below the threshold blocks nothing.
+                self.assertNotIn("After the loop, each small point", text)
+                self.assertIn("A finding below the threshold blocks nothing", text)
                 self.assertIn("[review.threshold] [limits.review_loop]", text)
         self.assertIn("With `done`, `small`, and `collect` of `charter/scripts/charter_milestone.py`", (ROOT / "README.md").read_text())
         versions = [json.loads((ROOT / plugin / ".claude-plugin" / "plugin.json").read_text())["version"]
