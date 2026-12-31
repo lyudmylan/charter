@@ -344,6 +344,41 @@ class Git(Base):
                 program = [line for line in after if line.startswith(f"git {self.home} ")]
                 self.assertEqual(program, [], "no git command of the program after the check")
 
+    def test_a_stop_holds_only_the_copy_whose_check_changed_it(self):
+        """work-item-343, check 5: the lines of one queue each work in a copy; a check that changes a closed part of
+        the `.git` of one copy stops git in that copy only, and the other line goes on."""
+        cl = tio.cl
+        other = self.dir / "other"
+        shutil.copytree(self.clone, other, symlinks=True)
+        start = mock.Mock(root=self.clone)
+
+        @tio.contextlib.contextmanager
+        def changed(*_args, **_kwargs):
+            raise ccont.GitChanged("a closed part of the git folder changed: .git/config")
+            yield
+
+        with mock.patch.dict(cl.GIT_STOPPED, clear=True), mock.patch.object(cl, "isolated", changed):
+            with self.assertRaises(cl.Ended) as stop:
+                cl.step_run(start, [ccont.CHECK_ARG, "make test"], [])
+            self.assertEqual(stop.exception.outcome, cl.FAILED_CHECK)
+            with self.assertRaises(cl.Ended):
+                cl.git(self.clone, "status")
+            self.assertNotEqual(cl.git(self.clone, "status", check=False).returncode, 0)
+            self.assertEqual(cl.git(other, "status", check=False).returncode, 0)
+            self.assertEqual(cl.copy_git(other, "rev-parse", "HEAD").returncode, 0)
+
+    def test_a_change_after_a_first_error_keeps_the_first_error(self):
+        """work-item-343, check 5: a check that changed a closed part and then failed with an error stops the run, and
+        the reason names the first error, chained to it."""
+        isolation = ccont.isolation_of(self.contract)
+        with self.assertRaises(ccont.GitChanged) as caught:
+            with ccont.check_step(isolation, self.clone, self.dir, "true"):
+                (self.clone / ".git" / "config").write_text("[core]\n")
+                raise OSError("first error")
+        self.assertIsInstance(caught.exception.__cause__, OSError)
+        self.assertIn("first error", str(caught.exception))
+        self.assertIn(".git/config", str(caught.exception))
+
 
 # ---------------------------------------------------------------------------
 # Check 7: the schema, the template, the documents, and the version

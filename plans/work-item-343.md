@@ -21,22 +21,27 @@ Intent: `intents/work-item-343.md`, checks 1 to 9; check 10 is manual, by the le
    - `settings_of`: a check gets `allowedDomains` = `check_hosts`; with hosts for checks, `denyWrite` holds `config`,
      `hooks`, `info`, `HEAD`, and `refs/heads` of `.git` in the place of the whole `.git` (when `.git` is a folder);
      else as today. The settings of an agent and of a reviewer do not change.
-   - `environment_of(step, tokens, variables=())`: each named variable that is set goes in with its value.
+   - `environment_of(step, tokens, variables=())`: each named variable that is set goes in with its value; a named
+     variable that is not set is left out of the environment of the step.
    - `unset_variables(isolation)` and the line `check_unset`, printed once at the start of `checks` and of each
      command of `charter-local` that reads the isolation (`check_start`).
    - The proof: `git_state(git_dir)` reads, as files only, `config`, `config.worktree`, `commondir`, `HEAD`,
      `objects/info/alternates`, each entry under `hooks`, `info`, `refs/heads` (content, mode, link target), and the
      lines of `refs/heads/` of `packed-refs`; `git_changed(before, after)` names the first changed part. `check_step`
      takes the state before the step and compares it after the step, with hosts for checks and the kind
-     `sandbox-runtime`, and raises `GitChanged` with the reason line `git_changed`.
+     `sandbox-runtime`, and raises `GitChanged` with the reason line `git_changed`; when the step already raised an
+     error, the reason names that first error and `GitChanged` is chained to it.
    - `checks`: on `GitChanged` it prints the reason line, runs no other command, and returns 1.
    - The docstring names the two fields.
 3. `charter/scripts/charter_local.py`:
    - `check_start` prints the line of the named variables that are not set.
-   - `step_run` turns `GitChanged` into `Ended(FAILED_CHECK, reason)` and marks the process as stopped (`GIT_STOPPED`).
-   - `git`, `gh`, `copy_git`, `git_out`, and the clone of `make_copy` run no command once a check changed a closed
-     part: `git` and `git_out` end with that reason, `gh` and `copy_git` return a failure with it; the `finally` of
-     `steps` skips the tidy and the checkout back when the run stopped so.
+   - `step_run` turns `GitChanged` into `Ended(FAILED_CHECK, reason)` and marks the clone or copy of the step as
+     stopped: `GIT_STOPPED` holds the reason by the resolved path of `start.root`, so the other lines of a queue, each
+     in its own copy, go on.
+   - `git`, `gh`, `copy_git`, `git_out`, and the clone of `make_copy` run no command in a clone or copy once a check
+     changed a closed part of its `.git` (`stop_of(root)`): `git` and `git_out` end with that reason, `gh` and
+     `copy_git` return a failure with it; the `finally` of `steps` skips the tidy and the checkout back when the run
+     stopped so.
 4. `charter/schema/contract.toml`: the fields `isolation.check_hosts` and `isolation.check_variables`, kind `set`.
 5. `charter/templates/person.toml`: both fields as comment lines with the example, and one line on the risk.
 6. Documents: `docs/contract.md` (two rows of the table of the fields, a part "The hosts and the login of a check" in
@@ -62,6 +67,10 @@ New `tests/test_hosts_of_a_check.py`, with the stand-in `srt` of `tests/test_iso
 - `Git.test_a_change_of_a_closed_part_stops_the_run_with_its_reason` (check 5): each closed part, in `charter-local`
   (no git command after the check: the stand-in `git` on the search path logs each call) and in `charter-container
   checks` (exit code 1).
+- `Git.test_a_stop_holds_only_the_copy_whose_check_changed_it` (check 5): a stop of one copy leaves git in another copy
+  running.
+- `Git.test_a_change_after_a_first_error_keeps_the_first_error` (check 5): the reason names the first error, and
+  `GitChanged` is chained to it.
 - `Documents.test_the_schema_the_template_the_documents_and_the_version` (check 7).
 
 The tests of today of the isolation run as they are (check 8); the product test (check 9).

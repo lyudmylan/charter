@@ -812,10 +812,15 @@ def check_step(isolation: Isolation, root: Path, folder: Path, command: str,
     try:
         with sandbox(isolation, root, folder, args, [], create=create) as launch:
             yield launch
-    finally:
+    except BaseException as first:
+        # The change of a closed part stops the run, and its reason names the first error of the step, chained to it.
         reason = git_changed(before, git_state(root)) if before is not None else None
         if reason:
-            raise GitChanged(reason)
+            raise GitChanged(f"{reason}; first: {type(first).__name__}: {first}") from first
+        raise
+    reason = git_changed(before, git_state(root)) if before is not None else None
+    if reason:
+        raise GitChanged(reason)
 
 
 def emit_command(command: list[str], out) -> None:

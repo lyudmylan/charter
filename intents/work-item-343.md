@@ -37,8 +37,8 @@ reach the files, the logins, and the other repos of the person.
     the hosts of `isolation.hosts`; with no value, the list is empty, as today.
   - The environment of a check step, `environment_of`: the variables of today, and each variable of
     `isolation.check_variables` that is set in the environment of the person at the start, with its value. A named
-    variable that is not set goes in with no value, and the program says once, at the start of the run or of the
-    command `checks`, which named variables are not set; the run goes on. The value of a named variable is in no
+    variable that is not set is left out of the environment of the step, and the program says once, at the start of
+    the run or of the command `checks`, which named variables are not set; the run goes on. The value of a named variable is in no
     record, no report, no output of `--print`, and no file of a step: `--print` prints the names of the environment,
     never a value, as today. An agent step and a reviewer step get no named variable.
   - The git folder of the clone, with hosts for checks set: the check step can write the parts of the git folder that
@@ -127,7 +127,7 @@ model, and call no code host.
    test: `tests/test_hosts_of_a_check.py::Settings.test_an_agent_and_a_reviewer_keep_the_settings_of_today`
 3. A variable that `isolation.check_variables` names is in the environment of a check step with its value, and in no
    agent step, no reviewer step, no record, and no output of `--print`, which names it only; a named variable that is
-   not set is named in one line at the start and the run goes on.
+   not set is left out of the environment of the step, is named in one line at the start, and the run goes on.
    test: `tests/test_hosts_of_a_check.py::Environment.test_a_named_variable_goes_into_a_check_and_into_no_record`
 4. The checker refuses a contract that names a token of Claude, a name that starts with `ANTHROPIC_` or `CLAUDE_`, a
    name that the program sets in a step, and a value in place of a name, in `isolation.check_variables`; and a

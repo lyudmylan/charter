@@ -676,10 +676,11 @@ def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     """One git command in the clone, with no hook. With `check`, a failure ends the run with the outcome of a step.
     After a check changed a closed part of `.git`, no command runs: it fails with that reason, and with `check` the
     run ends as a failed check."""
-    if GIT_STOPPED:
+    reason = stop_of(root)
+    if reason:
         if check:
-            raise Ended(FAILED_CHECK, GIT_STOPPED[0])
-        return stopped((GIT, *args))
+            raise Ended(FAILED_CHECK, reason)
+        return stopped(root, (GIT, *args))
     result = subprocess.run([GIT, *GIT_SAFE, "-C", str(root), *args], capture_output=True, text=True, check=False,
                             stdin=subprocess.DEVNULL)
     if check and result.returncode != 0:
@@ -689,8 +690,8 @@ def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 def gh(root: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
     """One command of `gh` in the clone; none after a check changed a closed part of `.git`."""
-    if GIT_STOPPED:
-        return stopped((GH, *args))
+    if stop_of(root):
+        return stopped(root, (GH, *args))
     return subprocess.run([GH, *args], cwd=root, capture_output=True, text=True, check=False,
                           stdin=subprocess.DEVNULL, timeout=timeout)
 
@@ -753,16 +754,24 @@ KEPT_ISSUE = re.compile(r"^run/(\d+)(?:-answer-.+)?$")
 # The copies that this program made: `main` removes each one at its end, also after a refusal, a failure, a Ctrl-C,
 # or a SIGTERM.
 MADE: list[Path] = []
-# The reason of a check that changed a closed part of the `.git` folder of the clone (work-item-343), once a check
-# step found it: from then on the program runs no git command and no `gh`, which reads the settings of the clone.
-GIT_STOPPED: list[str] = []
+# The reason of a check that changed a closed part of the `.git` folder of a clone or of a copy (work-item-343), by the
+# resolved path of that clone or copy, once a check step found it: from then on the program runs no git command and no
+# `gh` in that clone or copy, which reads its settings. The other lines of a queue, each in its own copy, go on.
+GIT_STOPPED: dict[Path, str] = {}
 
 
-def stopped(args: tuple[str, ...]) -> subprocess.CompletedProcess | None:
-    """The failed result of a git or gh command that does not run, after a check changed a closed part of `.git`."""
-    if not GIT_STOPPED:
+def stop_of(root: Path) -> str | None:
+    """The reason of the stop of the clone or copy `root`, or None when no check changed a closed part of its `.git`."""
+    return GIT_STOPPED.get(Path(root).resolve())
+
+
+def stopped(root: Path, args: tuple[str, ...]) -> subprocess.CompletedProcess | None:
+    """The failed result of a git or gh command that does not run, after a check changed a closed part of the `.git`
+    of `root`."""
+    reason = stop_of(root)
+    if not reason:
         return None
-    return subprocess.CompletedProcess(list(args), cc.FAIL, "", GIT_STOPPED[0])
+    return subprocess.CompletedProcess(list(args), cc.FAIL, "", reason)
 
 
 def lines_on(contract: Path) -> bool:
@@ -837,8 +846,8 @@ def remove_tree(path: Path) -> str | None:
 def copy_git(path: Path, *args: str) -> subprocess.CompletedProcess:
     """One git command on the `.git` folder of a copy, named, so a folder that is no repo never reaches a repo above.
     None runs after a check changed a closed part of `.git`: the save of the copy then fails, and the copy stays."""
-    if GIT_STOPPED:
-        return stopped((GIT, *args))
+    if stop_of(path):
+        return stopped(path, (GIT, *args))
     return subprocess.run([GIT, *GIT_SAFE, "--git-dir", str(path / cc.GIT_DIR), *args], capture_output=True, text=True,
                           check=False, stdin=subprocess.DEVNULL)
 
@@ -957,8 +966,8 @@ def make_copy(folder: Path, clone: Path) -> tuple[Path, float]:
     and its index do not reach the copy. Prints one line with its path and its time in seconds; returns both."""
     if (clone / cc.GIT_DIR).is_symlink() or not (clone / cc.GIT_DIR).is_dir():
         raise Refused(msg("no_git", path=clone / cc.GIT_DIR))
-    if GIT_STOPPED:
-        raise Ended(FAILED_CHECK, GIT_STOPPED[0])
+    if stop_of(clone):
+        raise Ended(FAILED_CHECK, stop_of(clone))
     url = origin_url(clone)
     identity = {key: git(clone, "config", key, check=False).stdout.strip() for key in IDENTITY_KEYS}
     began = time.monotonic()
@@ -1363,7 +1372,7 @@ def step_run(start: Start, args: list[str], tokens: list[str], review: Path | No
     except ccont.GitChanged as e:
         # A check changed a closed part of `.git`: the run stops as a failed check, and no git command runs after it.
         reason = f"{args[1]}: {e}"
-        GIT_STOPPED.append(reason)
+        GIT_STOPPED.setdefault(Path(start.root).resolve(), reason)
         failed = Ended(FAILED_CHECK, reason)
         failed.command = args[1]
         raise failed
@@ -2238,7 +2247,7 @@ def steps(start: Start, record: Record, work: Path) -> str:
     finally:
         # A change that is in no commit stays where it is: the program removes no work of the agent. After a check
         # changed a closed part of `.git`, no git command runs, and the clone stays as the check left it.
-        if not GIT_STOPPED:
+        if not stop_of(start.root):
             if committed:
                 tidy(start.root)
             if committed or not git(start.root, "status", "--porcelain", check=False).stdout.strip():
@@ -2322,8 +2331,9 @@ def fetched(root: Path, ref: str) -> str:
 
 def git_out(root: Path, *args: str) -> bytes:
     """The output of one git command of the clone, as bytes, with no hook; a failure ends the review."""
-    if GIT_STOPPED:
-        raise Ended(FAILED_CHECK, GIT_STOPPED[0])
+    reason = stop_of(root)
+    if reason:
+        raise Ended(FAILED_CHECK, reason)
     result = subprocess.run([GIT, *GIT_SAFE, "-C", str(root), *args], capture_output=True, check=False,
                             stdin=subprocess.DEVNULL)
     if result.returncode != 0:
