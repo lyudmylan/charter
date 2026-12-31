@@ -519,7 +519,8 @@ class Record(Temp):
             self.assertEqual(set(record), {"issue", "branch", "outcome", "reason", "turns", "duration_seconds",
                                            "measured_seconds", "cost_usd", "commit", "url", "started", "isolation",
                                            "isolation_tool", "isolation_version", "model", "summary",
-                                           "request_title", "request_body"})
+                                           "request_title", "request_body", "main_merge"})
+            self.assertIsNone(record["main_merge"])      # work-item-347: no value of run.newest_main
             self.assertEqual((record["isolation"], record["isolation_tool"], record["isolation_version"],
                               record["model"]), ("container", "docker", None, None))
         # A failed agent also writes its record, with the numbers of its result.
