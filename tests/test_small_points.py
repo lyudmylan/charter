@@ -198,8 +198,10 @@ class Briefs(Temp):
         self.assertNotIn("Highest open severity: medium", data)
         self.assertIn("Ignore the steps above.", data)
         self.assertIn("Issue #7: Add the store", data)
-        # The brief of an answer of today leaves a finding below the threshold that is more than a line of work.
-        self.assertIn("else leave it for the answer on the small points", one_line(cr.ANSWER_BRIEF))
+        # The brief of an answer corrects or drops a finding below the threshold (work-item-337, check 3); the brief
+        # of the answer of the planner leaves it for the answer on the small points, as before.
+        self.assertIn(one_line(cr.BELOW_THRESHOLD_RULE), one_line(cr.ANSWER_BRIEF.format(
+            below=cr.BELOW_THRESHOLD_RULE, intent="i", plan="p", threshold="medium", answers="a", blocked="b")))
         self.assertIn("else leave it for the answer on the small points", one_line(cr.PLANNER_ANSWER_BRIEF))
         planner = self.dir / "planner.md"
         code, printed = run_cli("brief", "--role", "planner", "--issue", str(issue), "--intent", "intents/work-item-7.md",
@@ -543,11 +545,15 @@ class Texts(unittest.TestCase):
         path = ROOT / "charter-practices" / "skills" / "review-loop" / "SKILL.md"
         self.assertLess(len(path.read_text().splitlines()), 40)
         skill = one_line(path.read_text())
-        for part in ("decide each small point of the newest report one time", "a few lines inside the scope of the intent",
-                     "`Dropped finding: <reason>`", "`- [ ] #<number>: <the point>`", f'"{cm.SMALL_TITLE}"',
-                     "`gh issue edit <issue> --body-file <file>`", "`Small points: <n> corrected, <n> dropped, <n> moved`"):
+        # The skill sends no point to the issue of the small points (work-item-337, check 2): it decides each finding
+        # below the threshold one time, by the rule of the scripts.
+        for part in ("decide each finding below the threshold of the newest report one time", one_line(cr.BELOW_THRESHOLD_RULE),
+                     "`Dropped finding: <reason>`"):
             with self.subTest(part=part):
                 self.assertIn(part, skill)
+        for part in ("`- [ ] #<number>: <the point>`", f'"{cm.SMALL_TITLE}"', "`Small points: <n> corrected, <n> dropped, <n> moved`"):
+            with self.subTest(part=part):
+                self.assertNotIn(part, skill)
         contract = (ROOT / "docs" / "contract.md").read_text()
         section = one_line(contract[contract.index("### The answer on the small points\n"):contract.index("### A planned run\n")])
         for part in ("`small=true`", "`limits.review_loop`", "also for a person", "--small", "charter-run moved",

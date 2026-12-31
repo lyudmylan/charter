@@ -365,7 +365,9 @@ class Texts(Temp):
         of the issue; step 2 of the run has the sentence on the blocked run before the sentence on the secret; both
         manifests name one version, 0.3.40 or later."""
         tracker = one_line((ROOT / "charter-practices" / "skills" / "tracker" / "SKILL.md").read_text())
-        self.assertIn("adds it as a line of its text, not as a comment", tracker)
+        # The skill sends no point to the issue of the small points (work-item-337, check 2): the sentence on a point
+        # that a person adds to that issue went with it.
+        self.assertNotIn("issue of the small points", tracker)
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
         self.assertLess(contract.index("Else the run ends as blocked, with the reason on the issue."),
                         contract.index("the step reads whether the secret `CHARTER_RUN_TOKEN` has a value"))

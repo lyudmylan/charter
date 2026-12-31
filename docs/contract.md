@@ -582,8 +582,12 @@ The job `run` then works as for an issue, with these differences:
 2. The brief of an answer: the fixed text, then the newest report of each reviewer and the text of the
    issue, under a line that marks them as data. The agent corrects a finding at the threshold or above, or
    drops it with the reason. A finding that needs a change of a closed path, the intent among them, is for a
-   person. A finding below the threshold that is more than one line of work is left for the answer on the
-   small points. It marks no finding as false. It writes one line for each finding to `.charter-run/answers.md`.
+   person. A finding below the threshold is corrected in the same answer when the correction is cheap, a few
+   lines, and lies in the files that the change touches; else the agent drops it with one line `Dropped finding:
+   <the finding, in a few words>: <the reason>`, and the reason names which of the two does not hold: the file of
+   the correction that the change does not touch, or what the correction changes beyond a few lines. No point goes
+   to an issue of the small points. The constant `BELOW_THRESHOLD_RULE` of `charter_run.py` holds this rule, and the
+   brief of an answer of a local run takes it too (version 0.5.29). It marks no finding as false. It writes one line for each finding to `.charter-run/answers.md`.
    A correction that changes a file that the plan does not name adds that file to the plan: the brief of an
    answer and the brief of the answer on the small points say so, because the reviewer of the code gives a
    finding for a changed file that the plan does not name (version 0.3.50).
@@ -1048,7 +1052,7 @@ contract change: a person reviews it, and the new source applies after the merge
 
 The workflow `.github/workflows/review-intents.yml` runs on each change request that changes `intents/**` or `plans/**`.
 An agent that is not the author follows the skill `charter-practices/skills/intent-review/SKILL.md` and
-posts one comment: its answers to a closed list of questions for each intent, and its notes. Shadow mode: it
+posts one comment: its answers to a closed list of questions for each intent, and no note. Shadow mode: it
 approves nothing and blocks nothing; a person merges. It runs with a token of the owner's subscription, the secret
 `CLAUDE_CODE_OAUTH_TOKEN`, and with read-only tools plus the comment commands. A change request from a
 fork gets no secret and no review.
@@ -1118,10 +1122,15 @@ question 6 holds on this point, with no finding and no note. With no such line, 
 or with no approval, the rule of the instruction file stays as before.
 
 An answer is `holds`, `does not hold` with the sentence that fails, `unknown`, or `closed` for a finding
-that a line `Dropped finding:` or `False finding:` of the change request answers. Each other thing that the
-reviewer sees is a note, of severity `low`, and blocks nothing. The skill names the kinds: a check whose test
-tries the behaviour of its sentence and not a detail or a rare case of it; a contradiction that shows only
-in a rare case; a fact in two places; one name for two things; a count or a name that is wrong; wording.
+that a line `Dropped finding:` or `False finding:` of the change request answers. A question that does not
+hold is a finding. A finding is a fault with a concrete failure, of one of seven kinds: a wrong result, a crash,
+lost data, a security fault, a broken contract between parts, a stale document, or an acceptance check that is
+not met; a matter of taste, an edge case with no real way to occur, and a wish for more generality are not
+reported. Each other thing that the reviewer sees is not reported either, and a report has no section "Notes"
+(version 0.5.29). The skill names such things: a check whose test tries the behaviour of its sentence and not a
+detail or a rare case of it; a contradiction that shows only in a rare case; a fact in two places; one name for
+two things; a count or a name that is wrong; wording. Code still reads a report of an older version with a
+section "Notes" with no error, and its note keeps the severity `low`.
 The reviewer chooses no severity: the list gives it. A later round answers again each question that did not
 hold or was unknown, and each question for a changed line, and keeps each other answer.
 
@@ -1149,8 +1158,8 @@ of the fetched Charter, in this repo the scripts of the base branch, never the c
   answer for each intent with a line, a check of the intent in each answer `holds`, and no answer for an
   intent with no line. With no such file, Q9 is no part of a report. It
   adds each answer of code that does not hold, and it writes the line `Highest open severity: <level>`: the
-  highest severity of a question that does not hold; `low` with a note or an answer `unknown` and no such
-  question; `none` with neither. A report that lacks an answer is not complete: the step posts nothing, and
+  highest severity of a question that does not hold; `low` with an answer `unknown`, or a note of a report of an
+  older version, and no such question; `none` with neither. A report that lacks an answer is not complete: the step posts nothing, and
   the run fails and is no round. The reason names the intent and the question. For a question whose line
   holds none of the four answer words after the question, the reason says so, and it holds no word of the
   report (version 0.3.54). The verdict reads the line that code wrote.
@@ -1254,6 +1263,14 @@ with `Highest open severity: <level>`. The reviewer reads files and runs no code
 workflow `tests` runs the tests. It has the same secrets, the same tools, the same last step, and the same
 rules of the loop as the intent reviewer: the lines `Dropped finding: <reason>` and `False finding: <reason>`
 close its findings too. A change request from a fork gets no secret and no review.
+
+The reviewer of the code reports only a finding of the seven kinds of the reviewer of intents, and writes no note
+(version 0.5.29); each item of its checklist is a case of a kind, and `low` is a fault of the list with the least
+effect. The skill `prototype-review` of the prototype mode does the same, so its list of known faults holds
+findings only. In `judgments.md`, the reason of a dropped finding below the threshold is accepted when it names a
+file of the correction that the change does not touch, or what the correction changes beyond a few lines, and the
+reviewer can read that it is true; for a finding at the threshold or above, a reason that only says that the
+point is small or the work is large stays refused.
 
 The depth of the review follows `tiers.<tier>.review` of the tier of the change, read from the contract of
 the base branch: `light`, the changed lines and their tests; `deep`, also the code that calls them and the

@@ -45,8 +45,15 @@ the line of a person, and it is closed.
 Accept a reason when a fact that you can read in the intent, the plan, the code, or a document makes the finding
 wrong, or when the change corrected the finding since. Judge each line against the head commit, and not against
 the commit of the answer that wrote it: a line stays in the text after a later answer corrected its finding. Such
-a line counts as accepted, also when its reason was not true when the agent wrote it. Do not accept a reason that names no fact, that only says
-that the point is small or the work is large, or that you cannot check.
+a line counts as accepted, also when its reason was not true when the agent wrote it. Do not accept a reason that
+names no fact, that only says that the point is small or the work is large, or that you cannot check, for a finding
+at the threshold or above.
+
+A finding below the threshold is corrected in the same answer when the correction is cheap, a few lines, and lies in
+the files that the change touches; else the agent drops it. Accept the reason of such a drop when it names which of
+the two does not hold, a file of the correction that the change does not touch, or what the correction changes beyond
+a few lines, and you can read in the diff and the code that this is true. Do not accept such a reason when the
+correction is a few lines in a file that the change touches.
 
 A finding with an accepted reason is closed. A finding whose reason you do not accept is open: report it again
 with its severity when it is a finding of your reports, and name it in one sentence under the findings when it

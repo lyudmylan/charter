@@ -451,7 +451,8 @@ def lines_with_no_word(report: str) -> dict[str, set[int]]:
 
 
 def has_a_note(report: str) -> bool:
-    """The section "Notes" holds one item or more that is not the word for none."""
+    """The section "Notes" holds one item or more that is not the word for none. A report of today has no such
+    section (work-item-337); a report of an older version with one is still read, and its note keeps the severity `low`."""
     inside = False
     for line in report.splitlines():
         if HEADING.match(line):
@@ -497,7 +498,8 @@ def open_questions(answers: dict) -> list[tuple[str, int, str]]:
 
 def severity_of(report: str) -> str:
     """The highest open severity of a report in the form of the answers: the highest severity of a question
-    that does not hold; the one of a note with a note or an answer `unknown` and no such question; else none."""
+    that does not hold; the one of a note with an answer `unknown`, or a note of a report of an older version, and
+    no such question; else none."""
     answers, _ = read_answers(report)
     states = open_questions(answers)
     failed = [severity_of_question(number) for _, number, answer in states if answer == FAILS]

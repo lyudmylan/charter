@@ -19,9 +19,10 @@ Answer each with `yes`, `no`, or `cannot tell`, and give a short reason for an a
 An answer that is not `yes` is a finding at the severity `high`. `cannot tell` is not `yes`.
 
 ## Each other fault
-Report each other fault that you see, with its severity: `high` for a fault that makes the result untrue, `medium` for
-a fault with a small effect, `low` for a preference. Do not hold a fault back because of its severity: the program
-filters, not you. A remark with no fault is a note.
+A finding is a fault with a concrete failure, of one of seven kinds: a wrong result, a crash, lost data, a security fault, a broken contract between parts, a stale document, or an acceptance check that is not met. A matter of taste, an edge case with no real way to occur, and a wish for more generality are not reported: they are no finding and no note.
+Report each other fault of these kinds that you see, with its severity: `high` for a fault that makes the result
+untrue, `medium` for a fault with a small effect, `low` for a fault with the least effect. Do not hold a fault back
+because of its severity: the program filters, not you.
 
 ## The report
 Your final answer, in this form, and nothing before it or after it:
@@ -39,9 +40,6 @@ Your final answer, in this form, and nothing before it or after it:
     | # | Where | Finding | Severity |
     |---|---|---|---|
     | 1 | <path>:<line> | <the fault> | medium |
-
-    ## Notes
-    - <a note>
 
     Files not read: none
     Highest open severity: high|medium|low|none

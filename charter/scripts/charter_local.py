@@ -1755,7 +1755,8 @@ def unread_rows(report: str) -> list[str]:
 
 
 def note_items(report: str) -> list[str]:
-    """Each item under the heading `Notes` of a report, to the next heading or the line `Files not read:`."""
+    """Each item under the heading `Notes` of a report, to the next heading or the line `Files not read:`. A report
+    of today has no such heading and gives none; a report of an older version gives its notes, as before."""
     notes, inside = [], False
     for line in report.splitlines():
         if rv.NOTES_HEADING.match(line):
@@ -2696,7 +2697,7 @@ The change in this folder is the work of an earlier run on the issue below. The 
    when it contradicts the issue or a fact of the code, with a reason that the reviewer can check in the issue
    or in the code: the reviewer reads the reason of each dropped finding. Or give it to a person, when no
    change of the files of this folder can close it.
-3. A finding below that severity: correct it when it is one line of work.
+3. {below}
 4. Change only the files of this repo, in this folder. Run the check commands of the repo until they pass:
    {checks}.
 5. Commit nothing, push nothing, and comment on nothing: that is done after your end.
@@ -2938,7 +2939,8 @@ def answer_brief(start: Start, issue: dict, report: str, threshold: str, small: 
         fixed = f"{fixed}\n{prototype_part(start.issue_command or '')}"
     else:
         fixed = (SMALL_BRIEF if small else ANSWER_BRIEF).format(files=files, checks=commands, threshold=threshold,
-                                                                 headings=headings_text(start.headings))
+                                                                 headings=headings_text(start.headings),
+                                                                 below=cr.BELOW_THRESHOLD_RULE)
     if by_person:
         fixed = f"{fixed}\n{PERSON_PART.format(word=word) if word else PERSON_NO_WORD}"
     heading = cr.ISSUE_HEADING.format(number=issue.get("number") or start.number, title=issue.get("title") or "")

@@ -345,6 +345,14 @@ PRIVATE_COMMON = """   The patterns of the organization are not on this machine,
 PRIVATE_FIXED = ("You cannot change the title of the change request or the message of the commit: both come from the "
                  "title of the issue. A hit there stays, and a person decides on it.")
 
+# The rule for a finding below the threshold (work-item-337): the one copy, which the brief of an answer on the code
+# host and the brief of an answer of a local run both take (decision E39). The skill `review-loop` holds the same words.
+BELOW_THRESHOLD_RULE = ("A finding below the threshold: correct it in the same answer when the correction is cheap, a "
+                        "few lines, and lies in the files that the change touches; else drop it with one line "
+                        "`Dropped finding: <the finding, in a few words>: <the reason>`, and the reason names which of "
+                        "the two does not hold: the file of the correction that the change does not touch, or what the "
+                        "correction changes beyond a few lines. No point goes to an issue of the small points.")
+
 # The brief of an answer. The reports of the reviewers and the text of the issue follow the line ANSWER_DATA_LINE.
 ANSWER_BRIEF = """You answer the findings of the reviewers on the change request of one work item, with no person present.
 An agent built the plan, the code, and the tests of this folder for the intent `{intent}`.
@@ -354,9 +362,9 @@ An agent built the plan, the code, and the tests of this folder for the intent `
    above, in the order of the reports. Correct it, in the smallest way that answers the finding. Or drop it,
    when it contradicts the intent or a fact of the code, with the reason. The reviewer of the code reads
    the reason of each dropped finding, and a reason that it does not accept gives the merge to a person.
-   Give a fact that the reviewer can check in the intent or in the code. A finding below that severity:
-   correct it when it is one line of work; else leave it for the answer on the small points. When a
-   correction changes a file that the plan does not name, add that file to the plan `{plan}`: the reviewer
+   Give a fact that the reviewer can check in the intent or in the code.
+   {below}
+   When a correction changes a file that the plan does not name, add that file to the plan `{plan}`: the reviewer
    of the code gives a finding for a changed file that the plan does not name.
 3. A finding that needs a change of a file that the boundary of the contract closes, `boundary.no_write` in
    `charter.toml`, is for a person. The intent is such a file. Change no such file.
@@ -877,7 +885,7 @@ def answer_brief(issue: dict, intent: str, comments: list, threshold: str, autho
         fixed = SMALL_BRIEF.format(planned=SMALL_PLANNED.format(intent=intent) if planned else "",
                                    left_form=SMALL_LEFT_FORM if planned else "", **values)
     else:
-        fixed = ANSWER_BRIEF.format(**values)
+        fixed = ANSWER_BRIEF.format(below=BELOW_THRESHOLD_RULE, **values)
     if corrected and not small:
         first, rest = fixed.split("\n\n", 1)
         fixed = f"{first}\n{ANSWER_CORRECTED}\n{rest}"
