@@ -112,8 +112,6 @@ CODE_REVIEW_MARKER = "<!-- charter-code-review -->"
 REPORT_COMMIT_LINE = re.compile(r"Commit: ([0-9a-fA-F]{7,64})[ \t]*")
 # The comment of an answer of an agent on a change request names the head commit whose reports it answered.
 ANSWERED_LINE = re.compile(r"^Answered commit:\s*([0-9a-fA-F]{7,64})\s*$", re.MULTILINE)
-# The comment of the answer on the small points holds one more line: the counts of what the agent did.
-SMALL_POINTS_LINE = re.compile(r"^Small points:", re.MULTILINE)
 # A line of an answer that gives a finding to a person. The comment lists the lines of the answer after `- `.
 PERSON_LINE = re.compile(r"^(?:[-*][ \t]+)?For a person:", re.MULTILINE)
 SEVERITY_LINE = re.compile(r"^Highest open severity:\s*(" + "|".join(cg.SEVERITIES) + r")\b", re.IGNORECASE | re.MULTILINE)
@@ -458,15 +456,24 @@ def answered_commits(comments: list[dict], author: str) -> list[str]:
     return out
 
 
-def small_points_answered(comments: list[dict], author: str) -> bool:
-    """Whether the answer on the small points ran: a comment of the author with the marker of a run, the line
-    `Answered commit:`, and a line that starts with `Small points:`. A comment of another account is no fact."""
+def answer_reports(comments: list[dict], author: str) -> list[dict]:
+    """The fact `answer_reports`: one item for each comment of an answer of an agent (a comment of the author with the
+    marker of a run and the line `Answered commit:`), oldest first, as the API lists the comments. An item holds, for
+    each reviewer with a report before that comment, the severity line of its newest such report, or None for a report
+    with no such line; the key of a reviewer with no report before it is absent. A comment of another account is no
+    answer and no report (`is_report`)."""
+    out: list[dict] = []
+    newest: dict[str, str | None] = {}
+    markers = ((REVIEW_MARKER, cg.ANSWER_INTENT_REVIEW), (CODE_REVIEW_MARKER, cg.ANSWER_CODE_REVIEW))
     for comment in comments:
         body = comment.get(COMMENT_BODY) or ""
-        if ((comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and cg.RUN_MARKER in body
-                and ANSWERED_LINE.search(body) and SMALL_POINTS_LINE.search(body)):
-            return True
-    return False
+        for marker, key in markers:
+            if is_report(comment, author, marker):
+                match = SEVERITY_LINE.search(body)
+                newest[key] = match.group(1).lower() if match else None
+        if (comment.get(COMMENT_USER) or {}).get(USER_LOGIN) == author and cg.RUN_MARKER in body and ANSWERED_LINE.search(body):
+            out.append(dict(newest))
+    return out
 
 
 def person_points(comments: list[dict], author: str) -> int | None:
@@ -604,7 +611,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
                 plans: dict[str, bool | str | None] | None = None, removed: set[str] | None = None,
                 code_review: list[str | None] | None = None, code_commit: str | None = None,
                 head: str | None = None, review_commit: str | None = None,
-                answered: list[str] | None = None, small: bool | None = None, unread: list[str] | None = None,
+                answered: list[str] | None = None, answers: list[dict] | None = None, unread: list[str] | None = None,
                 approvals: dict[int, dict] | None = None, tests: dict[str, str] | None = None,
                 drops: list[int] | None = None, person: int | None = None, commits: list[dict] | None = None,
                 commit_count: object = None) -> dict:
@@ -619,7 +626,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
     `unread` holds the files that the newest did not read, and its fact is written only when that report has the line.
     `head` is the commit that the facts describe. The fact `run` is written only when the text of the change
     request holds a block of an agent run in the right form. `answered` holds the head commits that an answer
-    of an agent handled, and `small_points_answered` whether the answer on the small points ran; both are
+    of an agent handled, and `answers` the reports before each answer of an agent (`answer_reports`); both are
     written when the caller read the comments. `person` is the count of the lines `For a person:` of the newest
     answer, written only when such an answer exists. `approvals` holds, for each linked issue, whether it holds an approval
     of a milestone and the line `Tier:` of the newest one; each linked issue carries them when the caller gives them.
@@ -659,7 +666,7 @@ def build_facts(pr: dict, files: list[dict], issues: dict[int, dict | None], unr
         **code,
         **({} if run is None else {cg.FACT_RUN: run}),
         **({} if answered is None else {cg.FACT_ANSWERED: answered}),
-        **({} if small is None else {cg.FACT_SMALL_POINTS: small}),
+        **({} if answers is None else {cg.FACT_ANSWER_REPORTS: answers}),
         **({} if person is None else {cg.FACT_PERSON_POINTS: person}),
         **({} if unread is None else {cg.FACT_CODE_REVIEW_UNREAD: unread}),
         **({} if tests is None else {cg.FACT_CODE_REVIEW_TESTS: tests}),
@@ -786,12 +793,12 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
     if run_names:
         runs = github.get(f"/repos/{repo}/commits/{commit}/check-runs?per_page={PAGE_SIZE}")
         checks.update(conclusions(runs.get(RUNS, []), run_names))
-    review, review_commit, code_review, code_commit, answered, small, unread = None, None, None, None, None, None, None
+    review, review_commit, code_review, code_commit, answered, answers, unread = None, None, None, None, None, None, None
     tests, drops, person = None, None, None
     if review_workflow or code_review_workflow:
         comments = github.pages(f"/repos/{repo}/issues/{number}/comments")
         answered = answered_commits(comments, author)
-        small = small_points_answered(comments, author)
+        answers = answer_reports(comments, author)
         person = person_points(comments, author)
         if comments_out is not None:
             comments_out.write_text(json.dumps(comments), encoding="utf-8")
@@ -809,7 +816,7 @@ def collect(repo: str, number: int, given: dict[str, str], run_names: list[str],
                            if github.get(f"/repos/{repo}/contents/{found}?ref={commit}", optional=True) is not None), None)
              for intent in intent_paths(issues)}
     return build_facts(pr, files, issues, unresolved, checks, review, plans, removed_paths(files),
-                       code_review, code_commit, commit, review_commit, answered, small, unread, approvals, tests, drops,
+                       code_review, code_commit, commit, review_commit, answered, answers, unread, approvals, tests, drops,
                        person, commits, commit_count)
 
 

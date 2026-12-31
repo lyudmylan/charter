@@ -151,14 +151,15 @@ class Answer(la.Temp):
         self.assertNotEqual(new, self.head)
         self.assertEqual(self.message_of(new), f"Answer round 1 of the review: {la.TITLE}")
         self.assertNotEqual(self.message_of(new), first)
-        # The answer on the small points has its own message, with the title of the issue on one line.
+        # A newest report below the threshold starts no answer (decision E42): no commit. The message of the answer
+        # on the small points stays in the code, with the title of the issue on one line.
         self.setUp()
         result = self.answer(FAKE_SEVERITIES='["low"]', FAKE_ANSWERS=la.CORRECTED,
                              FAKE_TITLE="A person  sees\na greeting")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.records()[-1]["kind"], "small points")
-        # The one-line form of "A person  sees\na greeting" is `la.TITLE`.
-        self.assertEqual(self.message_of(self.origin_head()), f"Answer the small points of the review: {la.TITLE}")
+        self.assertEqual(self.records(), [])
+        self.assertEqual(self.origin_head(), self.head)
+        self.assertEqual(cl.answer_message({"title": "A  b\nc"}, 1, True), "Answer the small points of the review: A b c")
         self.assertEqual(cl.answer_message({"title": "A  b\nc"}, 1, False), "Answer round 1 of the review: A b c")
         # The form `commit` of `[request]` gives the message of the first commit only.
         self.assertEqual(cl.answer_message({"title": la.TITLE}, 2, False), f"Answer round 2 of the review: {la.TITLE}")
@@ -266,7 +267,6 @@ class Texts(unittest.TestCase):
         contract = " ".join((ROOT / "docs" / "contract.md").read_text().split())
         for text in ("on macOS with Docker Desktop", "`<stamp>-issue-<N>-review.json`", "the cost of the reviewer",
                      "`Answer round <round> of the review: <title of the issue>`",
-                     "`Answer the small points of the review: <title of the issue>`",
                      "An answer with no changed path makes no commit and pushes nothing",
                      "the review of the same head commit once more"):
             self.assertIn(text, contract)

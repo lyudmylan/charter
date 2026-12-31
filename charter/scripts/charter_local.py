@@ -108,14 +108,15 @@ The program does each step, in this order, and stops at the first step that fail
      data, on the model of the agent of the run; for an answer that a person started, the fixed text says so and
      holds the word of the person;
   5. the checks, the gate `boundary`, one commit of the program with the message `Answer round <round> of the review:
-     <title>`, or `Answer the small points of the review: <title>`, and the push of the commit to `run/<N>` of
-     `origin`, with no force; the record of the answer in `records/`. An answer that changed no path makes no commit
+     <title>`, and the push of the commit to `run/<N>` of `origin`, with no force; the record of the answer in `records/`. An answer that changed no path makes no commit
      and pushes nothing: its record has the commit null, and the head commit stays;
   6. the test of the main branch of --review, with its turn, then the review of the new head commit, or of the same
      head commit once more after an answer with no commit, so the reviewer reads its dropped findings; and the next
      decision. The turn is no round: it adds no report and no record of an answer. The loop ends at the first decision that starts no
-     answer, with one line for the person; when an answer handled that head commit already, a person decides. At the
-     limit of rounds with only small points open, the line names the next step, the verdict, `charter-local --verdict`.
+     answer, with one line for the person; when an answer handled that head commit already, a person decides. When
+     the newest report is below the threshold, the loops are closed and no agent starts, also at the limit of rounds;
+     only a failed gate of the documents then starts one answer of the documents, whose brief names the fault, one
+     time for the change request, under the limit of rounds.
 
 The text of the change request after an answer: the final text of the agent of an answer ends with one line
 `Summary:` and a new summary of the whole change. After a successful answer, after its push or with no changed path,
@@ -129,11 +130,12 @@ null for an answer that ended before.
 A failed answer pushes nothing: its changes stay as a commit on a local branch `run/<N>-answer-<stamp>`. It writes
 nothing to the code host but the push and the text of the change request; the word of the person goes to the agent and
 to the record of the answer only.
-Exit codes: 0 the loops closed, also at the limit of rounds with only small points open; 1 refused or a failed step;
+Exit codes: 0 the loops closed, also at the limit of rounds with the newest report below the threshold; 1 refused or a failed step;
 2 the command could not run (no `gh`, no tool of the isolation); 3 a person decides: a turn on the main branch that
 did not resolve, with its line `merge: a person merges: ...`, the limit of rounds with an open finding, a line `For a person:`, changed files that the report did not read, a contract with no limit of rounds, a
 contract whose `run.answer_start` is not `factory`, an open report of a head commit that an answer with no changed
-path handled already, or a new text of the change request with private material.
+path handled already, a failed gate of the documents after the answer of the documents ran, or a new text of the
+change request with private material.
 
   charter-local --contract FILE --root CLONE --issue N --verdict
 
@@ -333,11 +335,11 @@ of the prototype mode.
 
 The round for the small points, `review.small_points` in the contract of a person: `answer` (without a value: the
 same), the round runs as above; `list`, the round is off in a local run (another value is refused at the start of each
-command but `--stop`). With it off, when the loop closes below the threshold with small points open, or at the limit
-of rounds with only small points open, `--answer` starts no agent for them: each finding below the threshold and each
+command but `--stop`). With it off, when the loop closes below the threshold with small points open, also at the
+limit of rounds, `--answer` starts no agent, also not the answer of the documents: each finding below the threshold and each
 note of the newest report goes into `small-points.md` of the folder of the person, one line `- #N: <severity>: <text>
 (review of <commit>)`, each point once; a record of the kind `small points list` holds the count; the exit code is 0,
-and the next step is the verdict, which counts the small points as answered. A failed gate of the documents goes into
+and the next step is the verdict, which needs no answer for them. A failed gate of the documents goes into
 no list: the answer ends with the exit code 3, and a person corrects it. The code host does not read the field.
 """
 
@@ -2669,12 +2671,13 @@ ANSWER_RECORD = "{stamp}-issue-{number}-answer.json"
 ANSWER_MESSAGE = "Answer round {round} of the review: {title}"
 SMALL_MESSAGE = "Answer the small points of the review: {title}"
 RECORD_GLOB = "*-issue-{number}*.json"
+STAMP_END = "-issue-"   # the end of the stamp in the name of a report and of a record
 REPORT_HEADING = "The newest report of the reviewer of the code"
 # The reasons of the decision that end the loops closed, and those that give the decision to a person.
-CLOSED_REASONS = ("answer_closed", "answer_small_done")
+CLOSED_REASONS = ("answer_closed",)
 # `answer_done`: an answer with no commit handled the head commit already, and its new report is still open.
 PERSON_REASONS = ("answer_limit", "answer_person_points", "answer_unread", "answer_no_limit", "answer_not_factory",
-                  "answer_done")
+                  "answer_done", "answer_documents_done")
 PERSON_DECIDES = 3
 # The start of an answer: by the factory, or by a person with `--by person`, the words of `--by` of `charter_gate.py
 # answer`. A start by a person covers the first decision of the command only.
@@ -2751,9 +2754,6 @@ MSG.update({
     "answer_failed": "answer: the answer failed: {outcome}: {reason}",
     "pushed": "answer: the commit {commit} is pushed to {branch} of {remote}",
     "no_commit": "the answer changed no path: no commit and no push; the reviewer reads {head} again",
-    "small_at_limit": "no answer: {reviewer} is at round {rounds} of {limit} with only small points open, and the answer "
-                      "on the small points does not start at the limit: the next step is the verdict, "
-                      "charter-local --verdict",
     "text_written": "the text of the change request is written again from the form and the new summary: {url}",
     "text_no_summary": "the answer gave no new summary: the text of the change request stays as it is",
     "text_hit": "the new text of the change request holds private material: {hit}",
@@ -2784,8 +2784,11 @@ def answer_say(text: str) -> None:
     print(msg("answer_step", text=text), flush=True)
 
 
-def records_of(start: Start) -> list[dict]:
-    """The records of the answers of the issue in `records/` of the folder of the person, oldest first."""
+def answer_records(start: Start) -> list[tuple[Path, dict]]:
+    """The records of the answers of the issue in `records/` of the folder of the person, with their paths, oldest
+    first. A start with no folder of the person has none."""
+    if getattr(start, "folder", None) is None:
+        return []
     folder = start.folder / RECORDS_DIR
     found = []
     for path in sorted(folder.glob(RECORD_GLOB.format(number=start.number))) if folder.is_dir() else []:
@@ -2794,8 +2797,33 @@ def records_of(start: Start) -> list[dict]:
         except (OSError, json.JSONDecodeError):
             continue
         if isinstance(data, dict) and data.get("issue") == start.number and data.get("kind") in (KIND_ANSWER, KIND_SMALL):
-            found.append(data)
+            found.append((path, data))
     return found
+
+
+def records_of(start: Start) -> list[dict]:
+    """The records of the answers of the issue in `records/` of the folder of the person, oldest first."""
+    return [data for _, data in answer_records(start)]
+
+
+def stamp_of(path: Path) -> str:
+    """The stamp at the start of the name of a report in `reviews/` or of a record in `records/`: both names start
+    with the time of the step in one form, so the order of two stamps is the order of the two steps."""
+    return path.name.split(STAMP_END, 1)[0]
+
+
+def answer_report_items(start: Start) -> list[dict]:
+    """The fact `answer_reports` of a local run: for each record of an answer with the outcome `answered`, oldest
+    first, the severity of the newest report of the reviewer of the code in `reviews/` before that answer; an empty
+    item when no report came before it. The local run has no reviewer of intents."""
+    reports = earlier_reports(start)
+    items = []
+    for path, data in answer_records(start):
+        if data.get("outcome") != ANSWERED:
+            continue
+        before = [report for report in reports if stamp_of(report) < stamp_of(path)]
+        items.append({cg.ANSWER_CODE_REVIEW: severity_of(before[-1].read_text())} if before else {})
+    return items
 
 
 def dropped_lines(start: Start) -> list[str]:
@@ -2901,7 +2929,7 @@ def local_facts(start: Start, pr: dict, issue: dict, changed: list[str], head: s
         cg.FACT_CODE_REVIEW_COMMIT: commit.lower() if commit else None,
         cg.FACT_ANSWERED: [str(data["answered"]) for data in answered if data.get("answered")],
         cg.FACT_PERSON_POINTS: sum(1 for line in newest_lines if cr.PERSON_LINE.match(str(line))),
-        cg.FACT_SMALL_POINTS: any(data.get("kind") == KIND_SMALL for data in answered),
+        cg.FACT_ANSWER_REPORTS: answer_report_items(start),
     }
     unread = cg.unread_files(newest) if newest else None
     if unread is not None:
@@ -2918,6 +2946,20 @@ def reason_is(reason: str, keys: tuple[str, ...]) -> bool:
     return False
 
 
+def listed_case(facts: dict, effective: cc.Effective, begin: bool, reason: str) -> bool:
+    """Whether the step of the list of the small points runs, with the round for the small points off. The decision
+    gives no answer on the small points, so the local run tells the case itself: no finding at the threshold is open
+    (`closed_below`), the newest report holds a small point or the gate of the documents fails, and the decision is
+    the answer of the documents or ends the loops with the reason `answer_closed`, `answer_limit`, or
+    `answer_documents_done`."""
+    if not cg.closed_below(facts, effective):
+        return False
+    reports = facts.get(cg.FACT_CODE_REVIEW_REPORTS) or []
+    if reports and reports[-1] == cg.SEVERITIES[0] and not cg.documents_fault(facts, effective):
+        return False
+    return begin or reason_is(reason, ("answer_closed", "answer_limit", "answer_documents_done"))
+
+
 def exit_of(reason: str) -> int:
     """The exit code of a decision that starts no answer: 0 closed, 3 a person decides, 1 each other reason."""
     if reason_is(reason, CLOSED_REASONS):
@@ -2928,10 +2970,11 @@ def exit_of(reason: str) -> int:
 
 
 def answer_brief(start: Start, issue: dict, report: str, threshold: str, small: bool, by_person: bool = False,
-                 word: str | None = None) -> str:
+                 word: str | None = None, documents: bool = False) -> str:
     """The fixed text first, with the part of the start by a person for an answer that a person started, then the
     newest report, the text of the issue, and its part under the heading of the checks, under the line that marks them
-    as data."""
+    as data. With `documents`, the fixed text names the failed gate of the documents and the two ways to answer it,
+    `DOCUMENTS_FAULT` of `charter_run.py`, after its first paragraph."""
     files = ", ".join(f"`{name}`" for name in start.instructions) or NO_FILES
     commands = ", ".join(f"`{command}`" for command in start.checks) or NO_CHECKS
     if prototype(start):
@@ -2941,6 +2984,9 @@ def answer_brief(start: Start, issue: dict, report: str, threshold: str, small: 
         fixed = (SMALL_BRIEF if small else ANSWER_BRIEF).format(files=files, checks=commands, threshold=threshold,
                                                                  headings=headings_text(start.headings),
                                                                  below=cr.BELOW_THRESHOLD_RULE)
+        if documents:
+            first, rest = fixed.split("\n\n", 1)
+            fixed = f"{first}\n\n{cr.DOCUMENTS_FAULT}{rest}"
     if by_person:
         fixed = f"{fixed}\n{PERSON_PART.format(word=word) if word else PERSON_NO_WORD}"
     heading = cr.ISSUE_HEADING.format(number=issue.get("number") or start.number, title=issue.get("title") or "")
@@ -3059,7 +3105,8 @@ def answer_once(start: Start, issue: dict, report: str, head: str, values: dict,
     kind = KIND_SMALL if small else KIND_ANSWER
     record = AnswerRecord(start, kind, int(values.get(cg.OUT_ROUND) or 0), head, url, by_person, word)
     threshold = str(values.get(cg.OUT_THRESHOLD) or cg.DEFAULT_REVIEW_THRESHOLD)
-    text = answer_brief(start, issue, report, threshold, small, by_person, word)
+    text = answer_brief(start, issue, report, threshold, small, by_person, word,
+                        values.get(cg.OUT_DOCUMENTS) == "true")
     commit, done = None, False
     outcome, reason = FAILED_STEP, msg("step_failed", step="the answer", detail="an error of a tool")
     start.issue_result = None
@@ -3177,14 +3224,12 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None, by_perso
                 continue
             facts = local_facts(start, pr, issue, changed_paths(root, base), head)
             begin, reason, values = cg.answer_of(facts, effective, by_person)
-            at_limit = None if begin or not reason_is(reason, ("answer_limit",)) \
-                else cg.small_points_at_limit(facts, effective)
-            if round_off(start) and (at_limit is not None or (begin and values.get(cg.OUT_SMALL) == "true")):
+            if round_off(start) and listed_case(facts, effective, begin, reason):
                 # The round for the small points is off: the points go into the list, and no agent starts for them.
                 # A failed gate of the documents is no small point: a person corrects it, and the verdict is not
                 # ready until then.
                 threshold = str(effective.values.get(cg.FIELD_REVIEW_THRESHOLD, cg.DEFAULT_REVIEW_THRESHOLD))
-                round_ = int(values.get(cg.OUT_ROUND) or 0) if begin else at_limit[1]
+                round_ = cg.current_round(facts[cg.FACT_CODE_REVIEW_REPORTS], threshold)
                 reason = list_small_points(start, reports[-1].read_text(), head, round_, threshold, url)
                 code = cc.PASS
                 if cg.documents_fault(facts, effective):
@@ -3194,11 +3239,6 @@ def answer(contract: Path, root: Path, number: int, skill: Path | None, by_perso
                 return code
             if not begin:
                 code = exit_of(reason)
-                # At the limit with only small points open no answer starts, also not for a person; the verdict has no
-                # condition on the limit, so the loops are closed and the next step is the verdict.
-                if at_limit is not None:
-                    reason = msg("small_at_limit", reviewer=at_limit[0], rounds=at_limit[1], limit=at_limit[2])
-                    code = cc.PASS
                 print(msg("decision", reason=reason))
                 print(msg("end", reason=reason, url=url, report=reports[-1] if reports else msg("no_report")))
                 return code
@@ -3737,10 +3777,6 @@ def verdict_facts(start: Start, pr: dict, issue: dict, base: str, head: str, res
         # The mode: a report is open with an open high finding, else closed; a finding below `high` and a note are in
         # the list of known faults, so no small point is open.
         facts[cg.FACT_CODE_REVIEW_REPORTS] = [prototype_severity(path.read_text()) for path in reports]
-    elif round_off(start):
-        # The round for the small points is off: the small points go into the list, so the verdict treats them as
-        # answered (work-item-316). Each other reason of the verdict stays.
-        facts[cg.FACT_SMALL_POINTS] = True
     if reports:
         newest = reports[-1].read_text()
         facts[cg.FACT_CODE_REVIEW_TESTS] = cg.test_judgments(newest)

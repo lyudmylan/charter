@@ -131,7 +131,8 @@ class Decision(mbt.Temp):
 
     def test_a_person_and_the_small_points_start_as_before(self):
         """person-points-stop-the-factory, check 3: a start by a person starts an answer of the open loop, also at the
-        limit, and the answer on the small points starts as before, for the factory and for a person."""
+        limit; with each newest report below the threshold no answer starts, for the factory and for a person
+        (decision E42), and the answer of the documents starts as the answer on the small points did."""
         lines = self.answer("person")
         self.assertEqual((lines["start"], lines["small"], lines["round"]), ("true", "false", "2"))
         self.assertEqual(lines["reason"], "answer: round 2 of 3, open at medium or above: the reviewer of intents")
@@ -140,8 +141,11 @@ class Decision(mbt.Temp):
         for by in ("factory", "person"):
             with self.subTest(by=by):
                 lines = self.answer(by, **{cg.FACT_REVIEW_REPORTS: ["medium", "low"], cg.FACT_PERSON_POINTS: 2})
-                self.assertEqual((lines["start"], lines["small"]), ("true", "true"))
-                self.assertIn("answer on the small points: round 2 of 3, closed below medium", lines["reason"])
+                self.assertEqual(lines, {"start": "false", "reason": "no answer: no reviewer has an open finding at medium or above"})
+                lines = self.answer(by, **{cg.FACT_REVIEW_REPORTS: ["medium", "low"], cg.FACT_PERSON_POINTS: 2,
+                                           cg.FACT_REASON: None, cg.FACT_CHANGED_FILES: ["plans/a.md", "src/app.py"]})
+                self.assertEqual((lines["start"], lines["small"], lines["documents"]), ("true", "false", "true"))
+                self.assertIn("answer: round 2 of 3, closed below medium: the gate of the documents fails", lines["reason"])
 
 
 class Verdict(mbt.Temp):
@@ -376,7 +380,7 @@ class Texts(unittest.TestCase):
         contract = one_line(raw)
         for part in ("When the newest comment of an answer holds such a line, and a reviewer that takes part is still open at "
                      "the threshold on the head commit, the factory starts no answer, and a person decides. A start by a person "
-                     "still starts an answer. The answer on the small points does not change.",
+                     "still starts an answer. The answer of the documents does not change.",
                      "as the fact `person_points` (version 0.3.59).",
                      "An example of an env file with no secret gets a name that no pattern of `boundary.no_read` matches, such as "
                      "`example.env`",

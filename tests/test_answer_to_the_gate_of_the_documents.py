@@ -35,30 +35,31 @@ class Decision(Temp):
     answer = small.Decision.answer
 
     def test_the_decision_names_the_fault_and_the_fault_starts_an_answer(self):
-        """answer-to-the-gate-of-the-documents, check 1: the decision on an answer says whether the gate of the
-        documents fails; with no open finding and no small point, the fault alone starts the answer on the small
-        points, and the reason names the gate; not a second time; with a reason in the text, or with a changed
-        necessary document, the decision names no fault, and reports at `none` start no answer."""
+        """answer-to-the-gate-of-the-documents, check 1, on the rule of ready-below-the-threshold (decision E42): the
+        decision on an answer says whether the gate of the documents fails; with no open finding, the fault starts the
+        answer of the documents, with `small=false`, and the reason names the gate; not a second time; with a reason
+        in the text, or with a changed necessary document, the decision names no fault, and reports below the
+        threshold start no answer."""
         none = {cg.FACT_REVIEW_REPORTS: ["none"], cg.FACT_CODE_REVIEW_REPORTS: ["none"]}
+        gate = "answer: round 2 of 3, closed below medium: the gate of the documents fails"
         # An open finding and a fault: the answer of the loop starts, and the decision names the fault.
         lines = self.answer(**{cg.FACT_REASON: None, cg.FACT_REVIEW_REPORTS: ["medium"]})
         self.assertEqual((lines["start"], lines["small"], lines["documents"]), ("true", "false", "true"))
-        # A small point and a fault: the reason names both.
+        # A report at low and a fault: the answer of the documents.
         lines = self.answer(**{cg.FACT_REASON: None})
-        self.assertEqual((lines["start"], lines["small"], lines["documents"]), ("true", "true", "true"))
-        self.assertEqual(lines["reason"], "answer on the small points: round 2 of 3, closed below medium: "
-                                          "the reviewer of the code, the gate of the documents")
+        self.assertEqual((lines["start"], lines["small"], lines["documents"], lines["reason"]), ("true", "false", "true", gate))
         # The fault alone.
         lines = self.answer(**{cg.FACT_REASON: None, **none})
-        self.assertEqual((lines["start"], lines["small"], lines["documents"]), ("true", "true", "true"))
-        self.assertTrue(lines["reason"].endswith("closed below medium: the gate of the documents"), lines["reason"])
-        # Not a second time.
-        lines = self.answer(**{cg.FACT_REASON: None, cg.FACT_SMALL_POINTS: True, **none})
-        self.assertEqual(lines, {"start": "false", "reason": "no answer: the answer on the small points ran on this change request already"})
+        self.assertEqual((lines["start"], lines["small"], lines["documents"]), ("true", "false", "true"))
+        self.assertTrue(lines["reason"].endswith("closed below medium: the gate of the documents fails"), lines["reason"])
+        # Not a second time: an answer that ran with each newest report below the threshold.
+        lines = self.answer(**{cg.FACT_REASON: None, cg.FACT_ANSWER_REPORTS: [{cg.ANSWER_INTENT_REVIEW: "none", cg.ANSWER_CODE_REVIEW: "low"}], **none})
+        self.assertEqual(lines, {"start": "false", "reason": "no answer: the gate of the documents fails, and the answer of "
+                                                             "the documents ran on this change request already: a person decides"})
         # No fault: a reason in the text, a changed necessary document, and no changed file under a code path.
         for name, changes in (("a reason", {}), ("a changed document", {cg.FACT_REASON: None, cg.FACT_CHANGED_FILES: ["src/app.py", "docs/product.md"]})):
             with self.subTest(case=name):
-                self.assertEqual(self.answer(**changes)["documents"], "false")
+                self.assertEqual(self.answer(**changes, **{cg.FACT_CODE_REVIEW_REPORTS: ["medium"]})["documents"], "false")
                 self.assertEqual(self.answer(**changes, **none), {"start": "false", "reason": "no answer: no reviewer has an open finding at medium or above"})
         # No changed file under a code path: no fault, and reports at `none` start no answer.
         self.assertEqual(self.answer(**{cg.FACT_REASON: None, cg.FACT_CHANGED_FILES: ["plans/a.md"], **none}),
@@ -157,11 +158,11 @@ class Workflow(unittest.TestCase):
 class Texts(unittest.TestCase):
     def test_the_documents_and_the_version(self):
         """answer-to-the-gate-of-the-documents, check 5: the contract document says that an answer reads the failed
-        gate of the documents, the two ways to answer it, and that the fault alone starts the answer on the small
-        points; the decisions hold the row E26; both manifests name one version, 0.3.48 or later."""
+        gate of the documents, the two ways to answer it, and that the fault alone starts the answer of the documents
+        (decision E42); the decisions hold the row E26; both manifests name one version, 0.3.48 or later."""
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
         for part in ("the gate of the documents fails for the change request", "`documents=true`", "`--documents`",
-                     "`No document change: by the agent of a run: <reason>`", "The fault alone starts the answer on the small points",
+                     "`No document change: by the agent of a run: <reason>`", "the fault alone starts one answer of the developer, the answer of the documents",
                      "Needs the version 0.3.48"):
             with self.subTest(file="contract.md", part=part):
                 self.assertIn(part, contract)

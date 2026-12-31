@@ -275,8 +275,8 @@ CORRECTED_LINE = re.compile(r"^Corrected:")
 PERSON_LINE = re.compile(r"^For a person:")
 MOVED_LINE = re.compile(r"^Moved:\s*(\S.*)$")
 LEFT_LINE = re.compile(r"^Left on the intent:\s*(\S.*)$")
-# The counts of the answer on the small points, in its comment and in the text of the change request. The
-# facts collector reads the line in the comment back: the answer on the small points ran.
+# The counts of the answer on the small points, in its comment and in the text of the change request. No decision
+# starts the answer on the small points any more (decision E42); the command `--small` stays until no workflow calls it.
 SMALL_LINE = "Small points: {corrected} corrected, {dropped} dropped, {moved} moved"
 SMALL_LEFT = ", {left} left on the intent of the run"   # after the three counts, when the answer holds such a line
 SMALL_PREFIX = "Small points:"

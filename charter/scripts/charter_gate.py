@@ -38,8 +38,8 @@ Commands:
                                        and for a start the issue, the branch, the head commit, the round, and
                                        the threshold, one `name=value` on each line. The factory starts an
                                        answer only when the contract says so, `run.answer_start`. A start
-                                       also prints `small=true` for the answer on the small points, when the
-                                       loops closed below the threshold, and `small=false` for each other one.
+                                       also prints `small=false`, as no decision is the answer on the small
+                                       points, and `documents=true` when the gate of the documents fails.
 
 Options:
   --schema PATH, --source PATH, --cache-dir DIR   As in charter_check.
@@ -196,9 +196,13 @@ ANSWER_BY_FACTORY, ANSWER_BY_PERSON = "factory", "person"
 # the one writer of such a line.
 AGENT_DROP = "by the agent of a run: "
 FACT_ANSWERED = "answered_commits"   # optional: [commit], the head commits that an answer of an agent already handled
-# The answer on the small points: one time for each change request, after the loops closed below the threshold,
-# when a newest report holds a finding below it. A facts file of an older collector lacks the fact: false.
-FACT_SMALL_POINTS = "small_points_answered"   # optional: true when the comment of such an answer is on the change request
+# The reports before each answer of an agent: one item for each comment of an answer (the marker of a run and the
+# line `Answered commit:`), oldest first. An item holds, for each reviewer with a report before that comment, the
+# severity line of its newest such report, or null for a report with no such line. An item whose reviewers that take
+# part were each below the threshold is an answer of the documents. A facts file with no such fact holds none.
+# The key `small_points_answered` of an older collector is read with no error and changes nothing.
+FACT_ANSWER_REPORTS = "answer_reports"   # optional: [{"intent_review": "low", "code_review": "low"}]
+ANSWER_INTENT_REVIEW, ANSWER_CODE_REVIEW = "intent_review", "code_review"
 # The lines `For a person:` of the newest comment of an answer of an agent. Such a line gives a finding to a person,
 # so the factory starts no more answers while a reviewer is open. A facts file with no comment of an answer lacks it.
 FACT_PERSON_POINTS = "person_points"   # optional: whole number, the count of those lines
@@ -385,15 +389,13 @@ MSG = {
     "answer_person_points": "no answer: the newest answer of the agent gave findings to a person, {count} in all: a person decides",
     "answer_person_stop": "answer: the newest answer of the agent gave findings to a person, {count} in all, and the factory starts no answer: a person decides, and can start one more answer of the agent, with a start of the workflow `run` by hand for this change request",
     "answer_no_limit": "no answer: the contract holds no limit of rounds, {field}, so only a person starts an answer",
-    "answer_small_done": "no answer: the answer on the small points ran on this change request already",
-    "small_not_started": "answer on the small points: not started, {reviewer} is at round {rounds} of {limit}: a person decides",
+    "answer_documents_done": "no answer: the gate of the documents fails, and the answer of the documents ran on this change request already: a person decides",
     "answer_unread": "no answer: the newest report of the reviewer of the code names {count} changed files that it did not read: a person decides",
-    "answer_small": "answer on the small points: round {rounds} of {limit}, closed below {threshold}: {reviewers}",
-    "answer_small_no_limit": "answer on the small points: round {rounds}, no limit in the contract, closed below {threshold}: {reviewers}",
+    "answer_documents": "answer: round {rounds} of {limit}, closed below {threshold}: {gate} fails",
+    "answer_documents_no_limit": "answer: round {rounds}, no limit in the contract, closed below {threshold}: {gate} fails",
     "merge_agent_drop": "an agent of a run dropped a finding, and a person reads the reason",
     "merge_drop_refused": "the reviewer of the code does not accept {count} of the reasons of the findings that an agent of a run dropped",
     "merge_drop_count": "the count of the reasons that the reviewer of the code accepted, {judged}, is not the count of the findings that an agent of a run dropped, {count}",
-    "merge_small_first": "merge: no merge yet: the answer on the small points of the reviewers comes first",
     "answer_not_open": "no answer: the change request is not open, its state is {state}",
     "answer_fork": "no answer: the change request is not known to come from a branch of this repo",
     "answer_no_branch": "no answer: the branch {branch} is not the branch of a run, {form}",
@@ -548,8 +550,9 @@ def load_facts(path: Path) -> dict:
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_ADDED_TEXT, path=path))
     if not isinstance(facts.get(FACT_CHARTER_MOVE, False), bool):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_CHARTER_MOVE, path=path))
-    if not isinstance(facts.get(FACT_SMALL_POINTS, False), bool):
-        raise cc.CannotRun(msg("facts_bad_value", key=FACT_SMALL_POINTS, path=path))
+    answers = facts.get(FACT_ANSWER_REPORTS, [])
+    if not (isinstance(answers, list) and all(_is_answer_reports(a) for a in answers)):
+        raise cc.CannotRun(msg("facts_bad_value", key=FACT_ANSWER_REPORTS, path=path))
     points = facts.get(FACT_PERSON_POINTS, 0)
     if not (isinstance(points, int) and not isinstance(points, bool) and points >= 0):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_PERSON_POINTS, path=path))
@@ -567,6 +570,13 @@ def load_facts(path: Path) -> dict:
             and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in drops)):
         raise cc.CannotRun(msg("facts_bad_value", key=FACT_CODE_REVIEW_DROPS, path=path))
     return facts
+
+
+def _is_answer_reports(value: object) -> bool:
+    """One item of the fact `answer_reports`: a table whose keys are among the two reviewers, each with a severity
+    or null."""
+    return (isinstance(value, dict) and all(key in (ANSWER_INTENT_REVIEW, ANSWER_CODE_REVIEW) for key in value)
+            and all(v in (None, *SEVERITIES) for v in value.values()))
 
 
 def _is_number(value: object) -> bool:
@@ -1072,89 +1082,116 @@ def review_loop_state(facts: dict, e: cc.Effective) -> str:
     return msg("review_open", **values)
 
 
-def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, str, int, bool]:
-    """Whether an agent answers the findings of the reviewers on the change request of a run now, the reason,
-    the round of the answer, and whether it is the answer on the small points. A reviewer takes part when the
-    change request changes a file that it reviews. Each reviewer that takes part has its newest report on the
-    head commit; else the answer waits. An answer starts when a report is open at the threshold or has no
-    severity line, no open loop is at the limit of the contract for a start by the factory, and no answer handled
-    this head commit before.
-    The factory starts an answer only when the contract says so, and only under a limit of rounds: without one
-    nothing ends the loop. A person can start an answer in each of these cases, also a second one for the same
-    commit, and also one more answer of an open loop at the limit: that start is the decision of the person, and
-    the commit of the answer stays a commit of a run. When no report is open, the answer on the small points starts under the same conditions: a newest
-    report holds a finding below the threshold, each reviewer that takes part is below the limit, and no answer
-    on the small points ran on this change request before, also for a person. When the newest report of the
-    reviewer of the code names a changed file that it did not read, the factory starts no answer and no answer
-    on the small points starts; a person can still start an answer of an open loop. When the newest answer of
-    an agent gave a finding to a person, with a line `For a person:`, and a loop is open, the factory starts no
-    answer; a person can start one."""
-    start = e.values.get(FIELD_ANSWER_START, ANSWER_BY_PERSON)
-    if not by_person and start != ANSWER_BY_FACTORY:
-        return False, msg("answer_not_factory", field=FIELD_ANSWER_START, value=start), 0, False
-    if facts.get(FACT_RUN) is None:
-        return False, msg("answer_no_run"), 0, False
-    head = facts.get(FACT_HEAD_COMMIT)
-    if not head:
-        return False, msg("answer_no_head"), 0, False
-    threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
-    limit = e.values.get(FIELD_REVIEW_LOOP)
+def taking_reviewers(facts: dict) -> list[tuple[str, str, str, str]]:
+    """The reviewers that take part in the change request: the name, the key of its reports, the key of the commit of
+    its newest report, and its key in an item of `answer_reports`. A reviewer takes part when the change request
+    changes a file that it reviews."""
     changed = facts[FACT_CHANGED_FILES]
     reviewers = []
     if any(not is_code(f) for f in changed):
-        reviewers.append((msg("reviewer_intents"), FACT_REVIEW_REPORTS, FACT_REVIEW_COMMIT))
+        reviewers.append((msg("reviewer_intents"), FACT_REVIEW_REPORTS, FACT_REVIEW_COMMIT, ANSWER_INTENT_REVIEW))
     if any(is_code(f) for f in changed):
-        reviewers.append((msg("reviewer_code"), FACT_CODE_REVIEW_REPORTS, FACT_CODE_REVIEW_COMMIT))
+        reviewers.append((msg("reviewer_code"), FACT_CODE_REVIEW_REPORTS, FACT_CODE_REVIEW_COMMIT, ANSWER_CODE_REVIEW))
+    return reviewers
+
+
+def below(severity: str | None, threshold: str) -> bool:
+    """A severity line below the threshold; a report with no such line counts as open."""
+    return severity is not None and SEVERITIES.index(severity) < SEVERITIES.index(threshold)
+
+
+def closed_below(facts: dict, e: cc.Effective) -> bool:
+    """Each reviewer that takes part has a newest report below the threshold: no finding at the threshold is open."""
+    threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
+    taking = taking_reviewers(facts)
+    return bool(taking) and all(bool(facts.get(key)) and below(facts[key][-1], threshold) for _, key, _, _ in taking)
+
+
+def documents_answered(facts: dict, e: cc.Effective) -> bool:
+    """The answer of the documents ran on this change request: an item of `answer_reports` holds, for each reviewer
+    that takes part, a severity below the threshold. An answer of an open loop, and one before the first report of a
+    reviewer that takes part, is no answer of the documents."""
+    threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
+    keys = [key for _, _, _, key in taking_reviewers(facts)]
+    return bool(keys) and any(all(key in item and below(item[key], threshold) for key in keys)
+                              for item in facts.get(FACT_ANSWER_REPORTS) or [])
+
+
+def answer_state(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, str, int]:
+    """Whether an agent answers the findings of the reviewers on the change request of a run now, the reason, and
+    the round of the answer. A reviewer takes part when the change request changes a file that it reviews. Each
+    reviewer that takes part has its newest report on the head commit; else the answer waits. An answer starts when
+    a report is open at the threshold or has no severity line, no open loop is at the limit of the contract for a
+    start by the factory, and no answer handled this head commit before.
+    The factory starts an answer only when the contract says so, and only under a limit of rounds: without one
+    nothing ends the loop. A person can start an answer in each of these cases, also a second one for the same
+    commit, and also one more answer of an open loop at the limit: that start is the decision of the person, and
+    the commit of the answer stays a commit of a run.
+    When each newest report is below the threshold, the change request needs no further answer: no answer starts,
+    for the factory and for a person. Only a failed gate of the documents then starts one answer of the developer,
+    the answer of the documents: each reviewer that takes part is below the limit, no changed file is unread, the
+    factory did not answer the head commit before, and no answer of the documents ran on this change request
+    before, also for a person. When the newest report of the reviewer of the code names a changed file that it did
+    not read, the factory starts no answer and no answer of the documents starts; a person can still start an
+    answer of an open loop. When the newest answer of an agent gave a finding to a person, with a line
+    `For a person:`, and a loop is open, the factory starts no answer; a person can start one."""
+    start = e.values.get(FIELD_ANSWER_START, ANSWER_BY_PERSON)
+    if not by_person and start != ANSWER_BY_FACTORY:
+        return False, msg("answer_not_factory", field=FIELD_ANSWER_START, value=start), 0
+    if facts.get(FACT_RUN) is None:
+        return False, msg("answer_no_run"), 0
+    head = facts.get(FACT_HEAD_COMMIT)
+    if not head:
+        return False, msg("answer_no_head"), 0
+    threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
+    limit = e.values.get(FIELD_REVIEW_LOOP)
+    reviewers = taking_reviewers(facts)
     if limit is None and not by_person:
-        return False, msg("answer_no_limit", field=FIELD_REVIEW_LOOP), 0, False
+        return False, msg("answer_no_limit", field=FIELD_REVIEW_LOOP), 0
     open_loops: list[tuple[str, int]] = []
     taking: list[tuple[str, list]] = []
-    for name, reports_key, commit_key in reviewers:
+    for name, reports_key, commit_key, _ in reviewers:
         reports = facts.get(reports_key) or []
         if not reports or (facts.get(commit_key) or "").lower() != head.lower():
-            return False, msg("answer_wait", reviewer=name, head=head), 0, False
+            return False, msg("answer_wait", reviewer=name, head=head), 0
         taking.append((name, reports))
-        if reports[-1] is None or SEVERITIES.index(reports[-1]) >= SEVERITIES.index(threshold):
+        if not below(reports[-1], threshold):
             open_loops.append((name, current_round(reports, threshold)))
     unread = facts.get(FACT_CODE_REVIEW_UNREAD) or []
-    if unread and any(key == FACT_CODE_REVIEW_REPORTS for _, key, _ in reviewers) and (not by_person or not open_loops):
-        return False, msg("answer_unread", count=len(unread)), 0, False
-    small = not open_loops
-    if small:
-        # Each newest report is below the threshold. A report of the severity `none` holds no small point.
-        named = [name for name, reports in taking if reports[-1] != SEVERITIES[0]]
-        # A failed gate of the documents is a point of this answer too: with no small point of a reviewer, it
-        # alone starts the answer, one time as each answer on the small points.
-        if documents_fault(facts, e):
-            named.append(msg("gate_documents_name"))
-        if not named:
-            return False, msg("answer_closed", threshold=threshold), 0, False
-        if facts.get(FACT_SMALL_POINTS) is True:
-            return False, msg("answer_small_done"), 0, False
+    if unread and any(key == FACT_CODE_REVIEW_REPORTS for _, key, _, _ in reviewers) and (not by_person or not open_loops):
+        return False, msg("answer_unread", count=len(unread)), 0
+    documents = not open_loops
+    if documents:
+        # Each newest report is below the threshold: ready with no further answer, unless the gate of the documents
+        # fails. Then one answer of the developer, one time for each change request.
+        if not documents_fault(facts, e):
+            return False, msg("answer_closed", threshold=threshold), 0
+        if documents_answered(facts, e):
+            return False, msg("answer_documents_done"), 0
         open_loops = [(name, current_round(reports, threshold)) for name, reports in taking]
     at_limit = [(name, rounds) for name, rounds in open_loops if limit is not None and rounds >= limit]
-    if at_limit and (small or not by_person):
+    if at_limit and (documents or not by_person):
         name, rounds = at_limit[0]
-        return False, msg("answer_limit", reviewer=name, rounds=rounds, limit=limit), 0, False
+        return False, msg("answer_limit", reviewer=name, rounds=rounds, limit=limit), 0
     # A line `For a person:` of the newest answer gives a finding to a person: no later answer of an agent can close
     # it, so the factory starts none while a loop is open. A start by a person still starts one.
     points = facts.get(FACT_PERSON_POINTS) or 0
-    if not small and not by_person and points > 0:
-        return False, msg("answer_person_points", count=points), 0, False
+    if not documents and not by_person and points > 0:
+        return False, msg("answer_person_points", count=points), 0
     if not by_person and head.lower() in [str(c).lower() for c in facts.get(FACT_ANSWERED) or []]:
-        return False, msg("answer_done", head=head), 0, False
+        return False, msg("answer_done", head=head), 0
     rounds = max(r for _, r in open_loops)
-    if small:
-        names = ", ".join(named)
+    if documents:
+        gate = msg("gate_documents_name")
         if limit is None:
-            return True, msg("answer_small_no_limit", rounds=rounds, threshold=threshold, reviewers=names), rounds, True
-        return True, msg("answer_small", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds, True
+            return True, msg("answer_documents_no_limit", rounds=rounds, threshold=threshold, gate=gate), rounds
+        return True, msg("answer_documents", rounds=rounds, limit=limit, threshold=threshold, gate=gate), rounds
     names = ", ".join(name for name, _ in open_loops)
     if limit is None:
-        return True, msg("answer_start_no_limit", rounds=rounds, threshold=threshold, reviewers=names), rounds, False
+        return True, msg("answer_start_no_limit", rounds=rounds, threshold=threshold, reviewers=names), rounds
     if at_limit:
-        return True, msg("answer_start_limit", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds, False
-    return True, msg("answer_start", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds, False
+        return True, msg("answer_start_limit", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds
+    return True, msg("answer_start", rounds=rounds, limit=limit, threshold=threshold, reviewers=names), rounds
 
 
 def documents_fault(facts: dict, e: cc.Effective) -> bool:
@@ -1177,7 +1214,7 @@ def answer_at_limit(facts: dict, e: cc.Effective) -> tuple[str, int, int] | None
     if limit is None or facts.get(FACT_RUN) is None:
         return None
     start, _, values = answer_of(facts, e, True)
-    if not start or values.get(OUT_SMALL) != "false" or values.get(OUT_ROUND, 0) < limit:
+    if not start or values.get(OUT_ROUND, 0) < limit:
         return None
     threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
     changed = facts[FACT_CHANGED_FILES]
@@ -1204,34 +1241,10 @@ def answer_person_stop(facts: dict, e: cc.Effective) -> int | None:
     start, reason, _ = answer_of(facts, e, False)
     if start or reason != msg("answer_person_points", count=points):
         return None
-    start, _, values = answer_of(facts, e, True)
-    if not start or values.get(OUT_SMALL) != "false":
+    start, _, _ = answer_of(facts, e, True)
+    if not start:
         return None
     return points
-
-
-def small_points_at_limit(facts: dict, e: cc.Effective) -> tuple[str, int, int] | None:
-    """The reviewer, the round and the limit, when the answer on the small points of a change request of a run
-    cannot start because a reviewer that takes part is at the limit of rounds: each newest report is below the
-    threshold, one of them holds a small point (a report at low stands for one), and no such answer ran before. Else None."""
-    limit = e.values.get(FIELD_REVIEW_LOOP)
-    if limit is None or facts.get(FACT_RUN) is None or facts.get(FACT_SMALL_POINTS) is True:
-        return None
-    threshold = e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD)
-    changed = facts[FACT_CHANGED_FILES]
-    taking = []
-    if any(not is_code(f) for f in changed):
-        taking.append((msg("reviewer_intents"), facts.get(FACT_REVIEW_REPORTS) or []))
-    if any(is_code(f) for f in changed):
-        taking.append((msg("reviewer_code"), facts.get(FACT_CODE_REVIEW_REPORTS) or []))
-    if not taking or any(not r or r[-1] is None or SEVERITIES.index(r[-1]) >= SEVERITIES.index(threshold) for _, r in taking):
-        return None
-    if all(r[-1] == SEVERITIES[0] for _, r in taking):
-        return None
-    for name, reports in taking:
-        if current_round(reports, threshold) >= limit:
-            return name, current_round(reports, threshold), limit
-    return None
 
 
 def code_review_round(facts: dict, e: cc.Effective) -> int:
@@ -1438,12 +1451,6 @@ def merge_decision(facts: dict, e: cc.Effective, ready: bool, spec: dict,
         commit = facts.get(FACT_REVIEW_COMMIT)
         if commit != head:
             return person("merge_plan_commit", commit=commit, head=head, **folders)
-    # The answer on the small points comes before the merge: while the factory can still start it, the verdict
-    # does not merge. The answer gives a new commit, and the verdict of that commit decides the merge.
-    if facts.get(FACT_RUN) is not None:
-        starts, _, _, small = answer_state(facts, e, False)
-        if starts and small:
-            return False, msg("merge_small_first")
     # The gate of private material: a person merges when it read nothing, when it could not read a changed file,
     # and when a line `False failure: private` closes its hits, because any writer of the text can write that line.
     if cc.checked_patterns(e):
@@ -1579,9 +1586,6 @@ def gate_verdict(facts: dict, e: cc.Effective) -> tuple[bool, list[str], dict]:
         waiting.append(WAIT_CODE_REVIEW)
     elif code_blocks:
         blocked = True
-    at_limit = small_points_at_limit(facts, e)
-    if at_limit is not None:
-        reasons.append(msg("small_not_started", reviewer=at_limit[0], rounds=at_limit[1], limit=at_limit[2]))
     open_at_limit = answer_at_limit(facts, e)
     if open_at_limit is not None:
         reasons.append(msg("answer_person_limit", reviewer=open_at_limit[0], rounds=open_at_limit[1], limit=open_at_limit[2]))
@@ -1794,18 +1798,19 @@ def answer_of(facts: dict, e: cc.Effective, by_person: bool) -> tuple[bool, str,
     if not any(i.get(ISSUE_NUMBER) == number and str(i.get(ISSUE_STATE)).lower() == STATE_OPEN
                for i in facts[FACT_LINKED_ISSUES]):
         return False, msg("answer_no_issue", number=number), {}
-    start, reason, rounds, small = answer_state(facts, e, by_person)
+    start, reason, rounds = answer_state(facts, e, by_person)
+    # No decision is the answer on the small points: `small=false` on each start, for the workflows that read it.
     values = {OUT_ISSUE: number, OUT_BRANCH: branch, OUT_COMMIT: facts.get(FACT_HEAD_COMMIT), OUT_ROUND: rounds,
               OUT_THRESHOLD: e.values.get(FIELD_REVIEW_THRESHOLD, DEFAULT_REVIEW_THRESHOLD),
-              OUT_SMALL: "true" if small else "false",
+              OUT_SMALL: "false",
               OUT_DOCUMENTS: "true" if documents_fault(facts, e) else "false"}
     return start, reason, values if start else {}
 
 
 def cmd_answer(args) -> int:
     """Print the decision as lines `name=value`, for the outputs of a step: `start`, `reason`, and, when the
-    answer starts, the issue, the branch, the head commit, the round, the threshold, and whether it is the
-    answer on the small points. A decision ends with
+    answer starts, the issue, the branch, the head commit, the round, the threshold, `small=false`, and whether the
+    gate of the documents fails. A decision ends with
     0 in both cases; only a command that could not run ends with another code."""
     start, reason, values = answer_of(load_facts(args.facts), effective(args), args.by == ANSWER_BY_PERSON)
     out = {OUT_START: "true" if start else "false", OUT_REASON: reason, **values}

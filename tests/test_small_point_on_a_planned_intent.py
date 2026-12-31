@@ -56,7 +56,6 @@ FACTS = {
     cg.FACT_CODE_REVIEW_REPORTS: ["low", "none"],
     cg.FACT_CODE_REVIEW_COMMIT: HEAD,
     cg.FACT_RUN: {cg.RUN_COMMIT: HEAD, cg.RUN_TURNS: 20, cg.RUN_DURATION: 84, cg.RUN_COST: 0.35},
-    cg.FACT_SMALL_POINTS: True,
     cg.FACT_HEAD_BRANCH: "run/7",
     cg.FACT_STATE: "open",
     cg.FACT_FROM_FORK: False,
@@ -138,8 +137,9 @@ class Answer(Temp):
     def test_the_counts_name_the_points_left_on_the_intent(self):
         """small-point-on-a-planned-intent, check 3: the line of the counts ends with the count of the points left
         on the intent when the answer holds such a line, in the text of the change request and in the comment of
-        the answer; with no such line the counts are the three of before. The comment names the point, and it is
-        the fact that the answer on the small points ran."""
+        the answer; with no such line the counts are the three of before. The comment names the point; the
+        collector reads no line of the counts any more (decision E42), and the comment is one answer of the fact
+        `answer_reports`."""
         said, old, changed, agent = self.files(ANSWERS)
         line = "Small points: 2 corrected, 0 dropped, 0 moved, 1 left on the intent of the run"
         self.assertEqual(cr.small_line(cr.answer_lines(said)), line)
@@ -149,7 +149,7 @@ class Answer(Temp):
         posted = cr.outcome(cr.STATE_ANSWERED, "", agent, URL, HEAD, said, small=True)
         self.assertIn(line, posted.splitlines())
         self.assertIn(f"- {LEFT}", posted.splitlines())
-        self.assertTrue(cf.small_points_answered([comment(posted)], BOT))
+        self.assertEqual(cf.answer_reports([comment(posted)], BOT), [{}])
         code, printed = run_cli("body", "--body", str(old), "--answers", str(said), "--changed", str(changed), "--small")
         self.assertEqual((code, printed), (cc.PASS, text))
         said.write_text("Corrected: the name of the test: renamed\nMoved: the log has no time\n")
@@ -218,7 +218,7 @@ class Texts(unittest.TestCase):
         """small-point-on-a-planned-intent, check 6: the contract document, the product document, and the list of
         the decisions say the rule, and both manifests name one version, 0.3.43 or later."""
         contract = one_line((ROOT / "docs" / "contract.md").read_text())
-        section = contract[contract.index("### The answer on the small points "):contract.index("### A planned run ")]
+        section = contract[contract.index("### The commands of the small points "):contract.index("### A planned run ")]
         for part in ("`Left on the intent: <the point>`", "The point is not dropped and not moved",
                      "Such a line is no dropped finding, so it alone gives no merge to a person",
                      "The brief names this form only for the intent of a planned run",
@@ -226,7 +226,7 @@ class Texts(unittest.TestCase):
                      "the counts end with `, <n> left on the intent of the run`", "Needs the version 0.3.43 of the core"):
             with self.subTest(part=part):
                 self.assertIn(part, section)
-        self.assertIn("a small point on the intent of a planned run is left, with a line that says so", contract)
+        self.assertIn("A small point that only a change of that intent corrects is left", contract)
         product = one_line((ROOT / "docs" / "product.md").read_text())
         self.assertIn("A point on the intent of a planned run is left, because no later run changes that intent; it is no dropped finding.", product)
         decisions = (ROOT / "docs" / "decisions.md").read_text()

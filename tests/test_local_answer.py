@@ -305,10 +305,12 @@ class Decision(Temp):
              "no answer: the contract holds no limit of rounds, limits.review_loop, so only a person starts an answer", False, 3),
             ("not factory", [report("medium")], [], ('answer_start = "factory"', 'answer_start = "person"'),
              "no answer: the contract says that a person starts an answer (run.answer_start is person)", False, 3),
+            # ready-below-the-threshold (decision E42): a newest report at low starts no answer; an older record of
+            # the answer on the small points changes nothing.
             ("closed with small points", [report("medium", other), report("low")], [record("answer", [CORRECTED])], None,
-             "answer on the small points: round 2 of 3, closed below medium: the reviewer of the code", True, None),
+             "no answer: no reviewer has an open finding at medium or above", False, 0),
             ("small points done", [report("medium", other), report("low")], [record("small points", [CORRECTED])], None,
-             "no answer: the answer on the small points ran on this change request already", False, 0),
+             "no answer: no reviewer has an open finding at medium or above", False, 0),
             ("closed with none", [report("medium", other), report("none")], [record("answer", [CORRECTED])], None,
              "no answer: no reviewer has an open finding at medium or above", False, 0),
         )
@@ -393,25 +395,16 @@ class Dropped(Temp):
 
 class Small(Temp):
     def test_the_small_points_get_one_answer_after_the_loop_closes(self):
-        """work-item-237, check 5."""
+        """work-item-237, check 5, on the rule of ready-below-the-threshold (decision E42): a newest report below the
+        threshold starts no agent; the loops end closed with the exit code 0, one review, and no record of an
+        answer."""
         result = self.answer(FAKE_SEVERITIES='["low"]', FAKE_ANSWERS=f"{CORRECTED}\n- {DROPPED}\n`{CORRECTED}`")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        developers = self.containers("developer")
-        self.assertEqual(len(developers), 1)
-        brief = self.brief_of(developers[0])
-        fixed = brief.split(cr.ANSWER_DATA_LINE)[0]
-        self.assertIn("small points", fixed)
-        self.assertIn("`Corrected:", fixed)
-        self.assertIn("`Dropped finding:", fixed)
-        self.assertNotIn("Moved", fixed)
-        self.assertNotIn("For a person", fixed)
-        self.assertEqual(len(self.containers("reviewer")), 2)
-        self.assertIn(f"-issue-7-{self.origin_head()}.md", self.reports()[1].name)
-        self.assertIn("no answer: the answer on the small points ran on this change request already", result.stdout)
-        records = self.records()
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]["kind"], "small points")
-        self.assertEqual((records[0]["corrected"], records[0]["dropped"]), (2, 1))
+        self.assertEqual(self.containers("developer"), [])
+        self.assertEqual(len(self.containers("reviewer")), 1)
+        self.assertIn("no answer: no reviewer has an open finding at medium or above", result.stdout)
+        self.assertNotIn("small points", result.stdout)
+        self.assertEqual(self.records(), [])
         self.assert_back()
 
 

@@ -86,10 +86,14 @@ class Decision(Temp):
 
     def test_the_answer_on_the_small_points_does_not_start_at_the_limit(self):
         """answer-at-the-limit, check 3: with each newest report below the threshold and a reviewer at the limit,
-        the answer on the small points starts for no one, also not for a person."""
+        no answer starts for anyone, also not for a person (ready-below-the-threshold, decision E42: the loops are
+        closed); with a failed gate of the documents, the answer of the documents does not start at the limit."""
         for by in ("person", "factory"):
             with self.subTest(by=by):
                 lines = self.answer(by, **{cg.FACT_CODE_REVIEW_REPORTS: ["medium", "medium", "low"]})
+                self.assertEqual(lines["start"], "false")
+                self.assertEqual(lines["reason"], "no answer: no reviewer has an open finding at medium or above")
+                lines = self.answer(by, **{cg.FACT_CODE_REVIEW_REPORTS: ["medium", "medium", "low"], cg.FACT_REASON: None})
                 self.assertEqual(lines["start"], "false")
                 self.assertEqual(lines["reason"], f"no answer: the reviewer of the code {PERSON_DECIDES}")
 
@@ -173,7 +177,7 @@ class Texts(unittest.TestCase):
         for words in ("At the limit the factory starts no answer, and a person can start one more answer of an open loop",
                       "answer: <reviewer> is at round <n> of <limit>, and the factory starts no answer: a person can start one more "
                       "answer of the agent, with a start of the workflow `run` by hand for this change request",
-                      "The answer on the small points does not start at the limit, also not for a person"):
+                      "The answer of the documents does not start at the limit, also not for a person"):
             self.assertIn(words, contract)
         product = one_line((ROOT / "docs" / "product.md").read_text())
         self.assertIn("At that limit a person decides, and one start by a person runs one more answer of the agent", product)

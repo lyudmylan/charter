@@ -282,10 +282,10 @@ class Field(Temp):
                               FAKE_RESULT="Corrected: the greeting has no test: a line")
         out = answered.stdout + answered.stderr
         self.assertEqual(answered.returncode, 0, out)
-        # The answer on the small points runs as today.
+        # A newest report below the threshold starts no answer (decision E42): the loops are closed.
         kinds = [r.get("kind") for r in self.records(f"*-issue-{number}-answer.json")]
-        self.assertEqual(kinds, ["small points"], out)
-        self.assertNotEqual(self.origin_head(number), head)
+        self.assertEqual(kinds, [], out)
+        self.assertEqual(self.origin_head(number), head)
         verdict = self.local("--issue", str(number), "--verdict", FAKE_BODY=NO_COMMAND)
         self.assertEqual(verdict.returncode, 3, verdict.stdout + verdict.stderr)
         self.assertFalse((self.folder / "known-faults.md").exists())

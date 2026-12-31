@@ -70,7 +70,7 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `lines.count` | count | The number of lines of a list of a local run, in the contract of a person: a whole number of 1 or more. Only `charter-local --queue` with the flag `lines.on` reads it: the list works on that number of lines at the same time, each line in a copy of its own, from one common list; `--lines N` of the command wins over it for one start. Without a value: 3. A value of 0, a negative number, a number that is not whole, a text, or a flag fails the checks, and the message names the field; a contract with no value reads as before, and `charter-person` writes none. With the flag off, no command reads it. See "The list of a local run". Needs the version 0.5.11 of the core |
 | `lines.merge_line` | flag | The flag of the merge line of a list of a local run, in the contract of a person. Only `charter-local --queue` with the flag `lines.on` reads it. With `true`, each line of the list is a build line that takes an issue to `ready`, the decision of the verdict with no merge, and takes the next issue, and one merge line of the program of the list, in a copy of its own, merges the ready change requests one at a time, in the order in which they became ready; the merge line is not in the number of lines. Without a value: `false`, and each line merges as before; a contract with no value reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. With the flag `lines.on` off, no command reads it. See "The list of a local run". Needs the version 0.5.16 of the core |
 | `run.mode` | text | The mode of a local run, in the contract of a person: `product` or `prototype`. Without a value: `product`, and each command of `charter-local` works as before; `charter-person` writes no value, and its template names the field in a comment. A command of the local run refuses another value at its start, and its line names the field and its values. See "The prototype mode of a local run". Needs the version 0.5.20 of the core |
-| `review.small_points` | text | The round for the small points of a local run, in the contract of a person: `answer` or `list`. Without a value: `answer`, and the round runs as before, with each output, record, and exit code of before; `charter-person` writes no value, and both templates of a contract name the field in a comment. With `list` the round is off: the small points go into a list of the folder of the person, and no agent starts for them. It acts in a local run only: the code host does not read it. A command of the local run refuses another value at its start, and its line names the field and its values. See "The list of the small points of a local run". Needs the version 0.5.22 of the core |
+| `review.small_points` | text | The small points of a local run, in the contract of a person: `answer` or `list`. Since the version 0.5.30 no agent starts for a small point with either value, and the verdict does not wait for one. Without a value: `answer`, and a local run writes no list; `charter-person` writes no value, and both templates of a contract name the field in a comment. With `list` the small points go into a list of the folder of the person, and a failed gate of the documents gets no answer of an agent. It acts in a local run only: the code host does not read it. A command of the local run refuses another value at its start, and its line names the field and its values. See "The list of the small points of a local run". Needs the version 0.5.22 of the core |
 | `issue.goal`, `issue.checks`, `issue.out_of_scope` | text | The heading lines of a ready issue of a local run, in the contract of a person: the goal, the acceptance checks, and what is out of scope. Each is a whole heading line with its level, such as `### Done when`: one to six `#`, one space, and a name, on one line. A value that is not a text, holds a line break, or is not of that form fails the checks, and so do two fields with the same heading; the message names the field. Without a value: `## Goal`, `## Acceptance checks`, `## Out of scope`; a contract with no table `[issue]` reads as before. Needs the version 0.3.73 of the core |
 | `boundary.no_write` | set | Path patterns that a run of an agent without a person never changes, adds, or deletes. The plan of a work item passes. Needs the version 0.3.6 of the core |
 | `boundary.no_read` | set | Path patterns that a run without a person never reads. Needs the version 0.3.6 of the core |
@@ -553,12 +553,12 @@ The command reads the facts of the change request and the contract of the main b
   `For a person:` gives a finding that no change of a file open to a run can close, so no later answer of an
   agent closes it either. When the newest comment of an answer holds such a line, and a reviewer that takes
   part is still open at the threshold on the head commit, the factory starts no answer, and a person decides.
-  A start by a person still starts an answer. The answer on the small points does not change. The facts
+  A start by a person still starts an answer. The answer of the documents does not change. The facts
   collector counts these lines of the newest comment of an answer of the account of the workflow, the
   comment with the line `Answered commit:`, as the fact `person_points` (version 0.3.59).
 - No answer handled this head commit before. A person can start a second answer for the same commit.
 - The newest report of the reviewer of the code names no changed file that the reviewer did not read. With
-  such a file, the factory starts no answer and no answer on the small points starts; a person can still
+  such a file, the factory starts no answer and no answer of the documents starts; a person can still
   start an answer of an open loop.
 
 When the factory starts no answer because of a line `For a person:`, the verdict of the change request
@@ -618,8 +618,9 @@ The job `run` then works as for an issue, with these differences:
    answers, `No document change: <the reason>`. `body` puts the first such line into a text that holds none,
    as `No document change: by the agent of a run: <reason>`, and the gate reads it there. The reviewer of the
    code reads each necessary document against the change in each round, so a reason that is not true comes
-   back as a finding. The fault alone starts the answer on the small points, one time, when no finding is open
-   and no reviewer holds a small point. Needs the version 0.3.48 of the core.
+   back as a finding. With no finding open at the threshold, the fault alone starts one answer of the
+   developer, the answer of the documents: see "The answer of the documents" (version 0.5.30). Needs the
+   version 0.3.48 of the core.
 
 ```
 charter-run brief  --issue issue.json --intent intents/<part>.md --reports comments.json --threshold <severity> --out brief.md [--documents]
@@ -632,21 +633,48 @@ report is open at the threshold, or, for the factory, at the limit of the contra
 is off. A script
 counts the rounds from the reports of the reviewers; the agent does not.
 
-### The answer on the small points
+### A change request below the threshold
 
-A small point is a finding below the threshold, or a note, in the newest report of a reviewer on the head
-commit. When the loops end below the threshold, one more answer decides each small point, one time for each
-change request. The decision prints `small=true` for it, and `small=false` for each other answer. It starts
-when each line below holds:
+Since the version 0.5.30 (decision E42), a change request whose newest reports are below the threshold is ready
+with no further answer of the agent. When each reviewer that takes part has its newest report on the head commit
+below the threshold, and the gate of the documents passes, no answer starts, for the factory and for a person, with
+the reason `no answer: no reviewer has an open finding at <threshold> or above`. A report at `low` starts nothing.
+No decision is the answer on the small points: the decision prints `small=false` on each start, so the workflow
+`run` takes none of its steps of the small points, and the verdict prints no line on the small points and does not
+wait for such an answer before the merge. A facts file of an older collector that holds `small_points_answered` is
+read with no error, and the key changes nothing.
 
-- No reviewer that takes part has an open finding at the threshold, and a newest report has a severity
-  above `none`.
+### The answer of the documents
+
+When no finding at the threshold is open and the gate of the documents fails, one answer of the developer starts:
+the answer of the documents. The decision prints `start=true`, `small=false`, `documents=true`, and the reason
+`answer: round <n> of <limit>, closed below <threshold>: the gate of the documents fails`; the workflow gives
+`--documents` to the brief, and the brief names the fault (item 6 of "The answer to the findings of the
+reviewers"). It starts when each line below holds:
+
 - Each reviewer that takes part is below `limits.review_loop`. The round of the answer is the highest round of
-  those reviewers. The answer on the small points does not start at the limit, also not for a person: the
-  loops are closed there, and the verdict decides the merge.
-- No answer on the small points ran on this change request before, also for a person.
-- The other conditions of an answer hold: the change request of a run, the start by the factory or by a
-  person, and no answer of the factory for the same head commit before.
+  those reviewers. The answer of the documents does not start at the limit, also not for a person: the
+  decision gives the reason of the limit, and a person decides.
+- No newest report of the reviewer of the code names a changed file that it did not read.
+- The factory did not answer the head commit before.
+- No answer of the documents ran on this change request before, also for a person. A second fault after it
+  starts no answer, with the reason `no answer: the gate of the documents fails, and the answer of the
+  documents ran on this change request already: a person decides`.
+
+An answer of the documents is an answer of an agent that ran while each reviewer that takes part had its newest
+report before that answer below the threshold. The facts collector writes the fact `answer_reports` from the
+comments that it reads: one item for each comment of an answer of an agent (the marker of a run and the line
+`Answered commit:`), oldest first, each a table with the keys `intent_review` and `code_review`, the severity line
+of the newest report of that reviewer before the comment, or null for a report with no such line; a key is absent
+when that reviewer had no report before the comment. A value in another form ends the command with the code 2 and
+names the fact. A facts file with no such fact holds no answer of the documents. With an open loop, the answer of
+that loop names the fault in its brief, as before.
+
+### The commands of the small points
+
+The commands below stay until the workflow files call them no more; since the version 0.5.30 no decision reaches
+them, because the decision prints `small=false` on each start. They describe the answer on the small points of
+before: one more answer after the loops ended below the threshold, which decided each small point one time.
 
 ```
 charter-run brief  --issue issue.json --intent intents/<part>.md --reports comments.json --threshold <severity> --small --out brief.md
@@ -679,11 +707,9 @@ charter-milestone small --repo owner/name --issue N --change-request M --points 
    counts end with `, <n> left on the intent of the run`. A second line under it, `The line above counts ...`, says what the first counts: the
    small points of the reviews of this change request, not the points of the issue of the small points. Each
    line `Dropped finding:` goes into the text as before.
-4. `outcome --small` puts the same line into the comment of an answer with the state `answered`. The facts
-   collector reads it back into the fact `small_points_answered`: true when a comment of the account of the
-   workflow holds the line `Answered commit:` and a line that starts with `Small points:`. A facts file of an
-   older collector lacks the fact, and the gate reads it as false. The workflow gives `--small` to `outcome`
-   only when the step that moves the points passed. After a move that failed, a person can start the answer
+4. `outcome --small` puts the same line into the comment of an answer with the state `answered`. Since the
+   version 0.5.30 the facts collector reads no such line: the fact `small_points_answered` is gone. The workflow
+   gives `--small` to `outcome` only when the step that moves the points passed. After a move that failed, a person can start the answer
    again; the factory starts it again only when the answer pushed a commit, because it answers a head commit
    one time.
 5. After the push and before the comment, one more step writes the moved points to a file with `moved`, and
@@ -1225,9 +1251,8 @@ the list; a finding of the reviewer of the code carries `blocker`, `high`, `medi
 with the line `Highest open severity: <level>`. The author answers each finding at `review.threshold` or above: a
 correction, or a line `Dropped finding: <reason>` in the change request, which closes the finding for the
 next round. The skill `charter-practices/skills/review-loop/SKILL.md` is the author side of the loop, for
-the agent in the session of the author. After the loop, each small point is corrected, dropped with a reason,
-or moved to the issue of the small points of the milestone, one time. In the answer of a run, a small point on
-the intent of a planned run is left, with a line that says so: see "The answer on the small points".
+the agent in the session of the author. A change request whose newest reports are below the threshold is ready
+with no further answer of the agent: see "A change request below the threshold".
 
 The loop ends when the highest open severity is below the threshold, or when the rounds reach
 `limits.review_loop`; then a person decides: with the merge, or, on the change request of a run, with a start
@@ -1247,10 +1272,7 @@ shell. The collecting step reads the severity line of each report, and the verdi
 prints `review loop: round <n> of <limit>, highest open severity <level>: ...`. Each report of the reviewer
 on the change request counts for the total, also a report of an earlier loop; when the total is more than the
 round, the line names it: `round <n> of <limit>, <total> reports in all`. In shadow mode, this line
-changes no verdict. When each newest report is below the threshold, one of them holds a small point (a newest report at low stands for one), no answer
-on the small points ran, and a reviewer is at the limit of rounds, the answer on the small points does not
-start, and the verdict prints the line `answer on the small points: not started, <reviewer> is at round <n> of
-<limit>: a person decides`.
+changes no verdict. The verdict prints no line on the small points (version 0.5.30).
 
 ## The reviewer of the code
 
@@ -1512,13 +1534,9 @@ not hold, and a person merges:
 - the gate of private material read the added text, read the patch of each changed file and each commit, and found no
   hit that a line `False failure: private` closes. Facts with no added text, a file whose patch the code host does not
   give, a commit not read, and such a line give the merge to a person (version 0.3.61);
-- for the change request of a run: the factory cannot start the answer on the small points now. While it can,
-  each other condition holds and the verdict still does not merge: its line says that the answer on the small
-  points of the reviewers comes first, and no person is named. That answer gives a new commit, and the
-  verdict of that commit decides the merge. The verdict does not wait when a person starts each answer
-  (`run.answer_start`), when a reviewer is at the limit of rounds, or when that answer ran already. When that
-  answer ends blocked, no new commit comes and no verdict runs again: a person merges, or starts the workflow
-  `verdict` by hand for the change request.
+- since the version 0.5.30, the merge by the verdict waits for no answer on the small points: a change request
+  whose newest reports are below the threshold is ready with no further answer. The answer of the documents needs
+  no wait: while the gate of the documents fails, the verdict is not ready.
 
 A missing fact means that a person merges. The collecting step writes `review_commit`, the line `Commit:` of
 the newest report of the intent reviewer. The verdict prints one line, `merge: the verdict merges: ...` or
@@ -1586,7 +1604,7 @@ person merges. Three steps by the hand of the leader turn the merge on in a repo
 
 The contract that the setup step writes sets none of them. Needs the version 0.3.11 of the core, the
 version 0.3.29 for the label, the intent of a planned run, and the test that exists, and the version 0.3.45
-for the two judgments of the reviewer of the code and for the answer on the small points before the merge.
+for the two judgments of the reviewer of the code.
 
 ## The verdict that waits
 
@@ -2312,7 +2330,8 @@ The program, not the agent, does each step, and stops at the first step that fai
    `run/<N>`, the open issue linked, a run, the head commit, the changed files against the merge base, the severities
    of the reports of the issue in `reviews/`, oldest first, the commit and the files not read of the newest report,
    the commits that the answered records of the issue answered, the count of the lines `For a person:` of the newest
-   answered record, and whether an answer on the small points ran. The program prints the reason of each decision.
+   answered record, and the fact `answer_reports`: for each answered record, the severity of the newest report in
+   `reviews/` before it, by the stamps of the names (version 0.5.30). The program prints the reason of each decision.
    The decision of the code host does not change. With `--by person`, the first decision of the command is a start
    by a person, `answer_of` with `by_person` true on the same facts, the decision of the workflow `run` that a person
    starts with the number of a change request, so both ways give the same result; each later decision is a start by
@@ -2328,9 +2347,10 @@ The program, not the agent, does each step, and stops at the first step that fai
    the part under the heading of the checks as the acceptance checks, then the newest report, the text of the issue, and
    its part under the heading of the checks under the line that marks them as data, each check with the number that
    the reviewer read in `checks.md` (version 0.5.6); it asks for one line for each finding, `Corrected: <finding>: <what changed>`,
-   `Dropped finding: <finding>: <reason>`, or `For a person: <finding>: <reason>`. For the answer on the small points
-   (`small=true` of the decision), the brief of the small points: each finding below the threshold and each note
-   decided one time, `Corrected:` or `Dropped finding:`; no point moves to an issue. The program takes a list
+   `Dropped finding: <finding>: <reason>`, or `For a person: <finding>: <reason>`. With `documents=true` of the
+   decision, the brief holds after its first paragraph the text of the failed gate of the documents, `DOCUMENTS_FAULT`
+   of `charter_run.py`, as on the code host (version 0.5.30). No decision gives `small=true`, so the brief of the
+   small points is not used. The program takes a list
    marker and the code marks off each line of the final text of the agent, and then reads the lines of the six forms
    of the code host with the function `answer_lines_in` of `charter_run.py` (version 0.3.78): a line `Moved:`,
    `Left on the intent:`, or `No document change:` goes into the record too, and no count reads it. A dropped line of
@@ -2343,7 +2363,7 @@ The program, not the agent, does each step, and stops at the first step that fai
 5. Each command of `checks.quality` in a fresh step with no token of Claude, the gate `boundary` on the changed
    paths of the answer, and no changed file of `instructions.read`. Then one commit of the program by the git identity
    of the person, with a message of its own (version 0.3.75): `Answer round <round> of the review: <title of the
-   issue>`, or `Answer the small points of the review: <title of the issue>`, with the title on one line; the form
+   issue>`, with the title on one line; the form
    `commit` of `[request]` gives the message of the first commit only. Then `git push` of the commit to `run/<N>` of
    `origin`, with no force and no hook. The local branch `run/<N>` moves to the new commit when that is a fast
    forward; else it stays, and the program says so. An answer with no changed path makes no commit and pushes
@@ -2360,12 +2380,10 @@ The program, not the agent, does each step, and stops at the first step that fai
    commit of the turn, and the changed paths count against the new tip of the base branch. The loop ends at the first decision that starts no answer, with one line for the person: the
    reason, the address of the change request, and the path of the newest report. When that decision is that an
    answer handled the head commit already (`answer_done` of `charter_gate.py`), a person decides: the exit code 3.
-   At the limit of rounds with only small points open (`small_points_at_limit` of `charter_gate.py` on the same
-   facts), no answer starts, also not for a person, and the program prints in its lines `decision:` and
-   `for the person:` its own reason in the place of the reason of the gate: `no answer: <reviewer> is at round
-   <rounds> of <limit> with only small points open, and the answer on the small points does not start at the limit:
-   the next step is the verdict, charter-local --verdict`, with the exit code 0, since the verdict has no condition
-   on the limit (version 0.5.4).
+   When the newest report is below the threshold, also at the limit of rounds, no agent starts, and the reason of
+   the closed loops ends the command with the exit code 0 (version 0.5.30). A failed gate of the documents with no
+   open finding starts the answer of the documents one time, as on the code host; a second fault ends with the exit
+   code 3.
 
 The text of the change request after an answer (version 0.5.23). The program writes the text of the change request
 at its creation, and the reviewer of the code reads that text; so that it says what the change is after each answer,
@@ -2415,15 +2433,14 @@ field reads as before); `request_text`, what happened to the text of the change 
 ended before, such as a failed answer (version 0.5.23; a record with no such field reads as before). Nothing of the
 record goes into the clone or the change request.
 
-The exit code: 0 the loops closed (no open finding at the threshold or above, and no answer on the small points left
-to run, and, since the version 0.5.4, the limit of rounds with only small points open, whose line names the next
-step, the verdict, `charter-local --verdict`; so `--queue` goes on to the verdict); 1 refused or a failed step; 2
+The exit code: 0 the loops closed (no open finding at the threshold or above, also at the limit of rounds, and no
+fault of the gate of the documents left to answer; so `--queue` goes on to the verdict); 1 refused or a failed step; 2
 cannot run (no `gh`, no tool of the isolation); 3 a person decides: the limit of rounds with an open finding, a line
 `For a person:` of the newest answer, changed files that the report did not read, a contract with no limit of
 rounds, a contract whose `run.answer_start` is not `factory`, an open report of a head commit that an answer with
-no changed path handled already, or a new text of the change request with private material (version 0.5.23). The
-line for the person names the cause; in each of these cases a person can start one more answer with `--by person`,
-and the answer on the small points at the limit does not start, also not for a person (version 0.5.4). The exit code 3 also ends a turn on the main branch that did not resolve, with its line
+no changed path handled already, a failed gate of the documents after the answer of the documents ran (version
+0.5.30), or a new text of the change request with private material (version 0.5.23). The line for the person names
+the cause; in the cases of an open loop a person can start one more answer with `--by person`. The exit code 3 also ends a turn on the main branch that did not resolve, with its line
 `merge: a person merges: ...` and no line `reason:` after it, so `--queue` stops the issue for a person with that
 line, by its prefix `merge: `, after the name of its step: `#N: waits for a person: answer: merge: a person merges:
 ...`; a person then merges the main branch by hand (version 0.5.5). The template of the contract of a person writes
@@ -2459,7 +2476,7 @@ The program, not an agent, does each step, and stops at the first step that fail
    of the newest report, its lines `Test change:` and its line `Dropped findings of the agent: <n> accepted, <n> not
    accepted`, the dropped findings of the answered records of the issue in `records/`, each
    `by the agent of a run: <finding>: <reason>`, the commits that an answer answered, the count of the lines
-   `For a person:` of the newest answer, whether an answer on the small points ran, and the run, from the newest
+   `For a person:` of the newest answer, the fact `answer_reports`, and the run, from the newest
    record of the local run of the issue in `records/` (a record with no `kind` and a commit). The facts hold no label
    and no approval of an issue: the tier comes from the paths.
 4. The decision: `gate_verdict` of `charter_gate.py`, with the effective values of the contract of the person, and the
@@ -2647,7 +2664,7 @@ workflows on the code host do not read it.
 7. The list of known faults. After each review of the mode, each finding below `high` and each note goes into one
    file of the folder of the person, `known-faults.md`, one line `- #N: <severity or note>: <text> (review of
    <commit>)`; a later review adds its points and keeps the earlier ones, and a point that the list holds for the issue
-   is not written again. The list blocks nothing, and no step corrects it. The answer on the small points does not run.
+   is not written again. The list blocks nothing, and no step corrects it.
 8. The values that are not used. In the mode, `review.threshold`, `limits.review_loop`, and the depth of the review of
    a tier are not used: the loop is the one answer above, and the verdict reads a report of the mode as open with an
    open high finding and as closed with none.
@@ -2663,20 +2680,25 @@ workflows on the code host do not read it.
 
 ### The list of the small points of a local run
 
-The round for the small points costs agent turns and time for points that are below the threshold by their
-definition: in one round of 56 issues on a real repo it ran 45 times and changed 43 files (version 0.5.22). The person
-turns it off with the field `review.small_points`, `[review] small_points = "list"`, in the contract of a person.
-Without a value, or with `answer`, each command works as before, with each output, record, and exit code of before.
+The round for the small points cost agent turns and time for points that are below the threshold by their
+definition: in one round of 56 issues on a real repo it ran 45 times and changed 43 files (version 0.5.22). Since the
+version 0.5.30 no agent starts for a small point, in a local run or on the code host, with either value of the field
+`review.small_points`. With `[review] small_points = "list"` in the contract of a person, a local run writes the
+small points into a list; the words "the round is off" in the points below mean this value. Without a value, or with
+`answer`, a local run writes no list, and an agent still answers a failed gate of the documents.
 Another value is refused at the start of each command but `--stop`, with the line `refused: <contract>: field
 review.small_points: expected answer or list: <value>`. The field acts in a local run only: the workflows on the code
 host and the commands `charter_gate.py answer` and `charter_gate.py verdict` on the facts of the code host do not read
-it, and there the round runs as before. In the prototype mode the round does not run already, and the field has no
+it, and there no round for the small points runs, since the version 0.5.30. In the prototype mode the field has no
 effect.
 
-1. The answer. With the round off, when the decision of `charter-local --answer` starts the answer on the small points
-   (the loops closed below `review.threshold` with a small point open), and also at the limit of rounds with only small
-   points open, the program starts no agent for them: no answer, no commit, no push, and no step of the isolation. A
-   finding at the threshold or above still gets the answer of the review loop as before.
+1. The answer. With the round off, when the loops closed below `review.threshold` (`closed_below` of
+   `charter_gate.py`) with a small point open or with a failed gate of the documents, and the decision is the answer of
+   the documents or ends the loops with `answer_closed`, `answer_limit`, or `answer_documents_done`, also at the limit
+   of rounds, the program starts no agent: no answer, no commit, no push, and no step of the isolation. Since the
+   version 0.5.30 the decision gives no answer on the small points, so the local run tells this case itself
+   (`listed_case` of `charter_local.py`). A finding at the threshold or above still gets the answer of the review loop
+   as before.
 2. The list. Each small point of the newest report of the reviewer of the code, each finding below the threshold and
    each note, goes into one file of the folder of the person, `small-points.md`, apart from `known-faults.md` of the
    prototype mode, one line `- #N: <severity>: <text> (review of <commit>)`, with the word `note` for a note. A report
@@ -2696,11 +2718,9 @@ effect.
    the report), `list` (the path of the list), `answered` (the head commit), and `round`. It holds no agent result:
    `turns`, `duration_seconds`, `measured_seconds`, and `cost_usd` are null, and the measure of a list counts no agent
    start for it. No step counts it as an answer or as the run.
-6. The verdict. With the round off, the verdict of a local run (both parts) treats the change request as one whose small
-   points are answered: the fact `small_points_answered` is true, so no reason `merge: no merge yet: the answer on the
-   small points of the reviewers comes first` and no reason that the answer on the small points was not started at the
-   limit. Each other reason stays. The verdict writes no list: only `charter-local --answer` fills it, so a person
-   runs `--answer` before the verdict.
+6. The verdict. The verdict of a local run (both parts) waits for no answer on the small points, with the round off
+   or on (version 0.5.30). Each other reason stays. The verdict writes no list: only `charter-local --answer` fills
+   it, so a person runs `--answer` before the verdict.
 
 ### The list of a local run
 
