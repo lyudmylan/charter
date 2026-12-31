@@ -34,4 +34,5 @@ Intent: `intents/work-item-332.md`, checks 1 to 6; check 7 is manual, by the lea
 - `docs/product.md`, `docs/decisions.md`
 - `charter/.claude-plugin/plugin.json`, `charter-practices/.claude-plugin/plugin.json`
 - `tests/test_architect.py` (new)
+- `README.md`: the line of `charter-practices/` says "light skills, most with eval cases", since the skill `architect` has none
 - `intents/work-item-332.md` (the intent, written by the planner), `plans/work-item-332.md` (this plan)

@@ -45,7 +45,7 @@ reviewers that are not its author. A person starts it and decides at its limits.
 | `charter/bin/` | The commands of the plugin: `charter-setup`, `charter-update`, `charter-person`, `charter-container`, `charter-local`, `charter-check`, `charter-gate`, `charter-facts-github`, `charter-run`, `charter-review`, `charter-milestone` |
 | `tests/` | The tests and the sample files |
 | `evals/` | The test set of the intent reviewer: real cases, and the command that runs them, `python3 evals/intent-review/run.py`. Each case is one run of the model |
-| `charter-practices/` | The practices plugin: light skills with their eval cases. To use it in a session: `claude --plugin-dir charter-practices` |
+| `charter-practices/` | The practices plugin: light skills, most with eval cases. To use it in a session: `claude --plugin-dir charter-practices` |
 
 ## Use Charter in a repo
 
