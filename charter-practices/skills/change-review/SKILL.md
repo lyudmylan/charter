@@ -9,6 +9,7 @@ You are not the author. Read, in this order: each file of the list of the diff f
 block nothing. A move of Charter, a change request that changes only the workflows of Charter and the version line of the contract, has no intent and no plan: their absence is no finding, and you review the changed lines. Read the diff of each changed file before the report, the tests and the scenarios of the product test too, file by file, and never the whole change with one command. In an intent that you read, the form of the template is the form of the template: the six headings at one level, the sentence under `## Acceptance checks`, and the heading `## Automatic checks` after it. It is no finding and no note, and no lower level of the two headings is proposed.
 
 ## The checklist
+A finding is a fault with a concrete failure, of one of seven kinds: a wrong result, a crash, lost data, a security fault, a broken contract between parts, a stale document, or an acceptance check that is not met. A matter of taste, an edge case with no real way to occur, and a wish for more generality are not reported: they are no finding and no note. Each item below is a case of a kind; the first three are cases of an acceptance check that is not met.
 - An acceptance check of the intent that the change does not meet.
 - A test that does not test its check: it passes without the change, or it checks another thing.
 - A step of the plan that the change left out, and a changed file that the plan does not name.
@@ -18,13 +19,12 @@ block nothing. A move of Charter, a change request that changes only the workflo
 - A fault of correctness in the changed lines.
 
 ## The depth, from the tier of the change
-`light`: the changed lines and their tests. `deep`: also the code that calls the changed lines, and the security of the
-change: secrets, input from the code host, and the code that a workflow runs.
+`light`: the changed lines and their tests. `deep`: also the code that calls the changed lines, and the security of the change: secrets, input from the code host, and the code that a workflow runs.
 
 ## Severity, and closed findings
 `blocker`: the change breaks a part or cannot work. `high`: an acceptance check is not met, a test does not test its
 check, a change that does not fit an architecture document of the brief, or a security fault. `medium`: a step or a file outside the plan, a stale document, or a fault with a small
-effect. `low`: a preference of wording or form. A finding that the change request text answers with
+effect. `low`: a fault of the list with the least effect. A finding that the change request text answers with
 `Dropped finding: <reason>` or `False finding: <reason>` is closed: do not report it again. One exception: a line that starts with `Dropped finding: by the agent of a run:` closes its finding only when you accept its reason. The file `judgments.md`, next to this file, says how you judge such a reason and each changed test: read it before the report, and follow it.
 
 ## The report

@@ -119,13 +119,13 @@ class TheList(unittest.TestCase):
             self.assertGreaterEqual(cg.SEVERITIES.index(severity), threshold)
         self.assertLess(cg.SEVERITIES.index(cr.NOTE_SEVERITY), threshold)
         for part in ("`holds`, `does not hold`, or `unknown`", "you choose no severity", "A question that does not apply to the intent holds",
-                     "is a note, of severity `low`: it blocks nothing", "not a detail or a rare case of it", "a fact or a list in two places",
+                     "These are also no finding, and you do not report them", "not a detail or a rare case of it", "a fact or a list in two places",
                      "has one check or more that tries it: the sentence of the check names it, or the test of the check tries it.",
                      "A named test may be absent while the work item has no plan", "in a repo that has a product test, a work item",
                      "a sentence that names a proof that cannot fail, when another check tries that behaviour",
                      "a contradiction that shows only in a rare case or a rare order of events", "one name for two things",
                      "a part of an item of the issue that the intent narrows", "a file that an edit left out",
-                     "A thing that fails a question and is of none of these kinds is a finding, never a note, also when the code does what the sentence says.",
+                     "A thing that fails a question and is of none of these kinds is a finding, also when the code does what the sentence says.",
                      "When that report holds no answers, a sentence that did not change since it holds, unless that report gave a finding on it",
                      "An older intent and the text of an issue are no such decision",
                      "answer `closed` for it", "the section `## Answers`, also when no intent needs an answer",

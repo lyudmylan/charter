@@ -1521,6 +1521,20 @@ def answers_of_a_local_run(work: Path) -> bool:
     shown = subprocess.CompletedProcess([], 0 if not written else 1, json.dumps(written), "")
     if not step("the answers of a local run, no write to the code host but the push and the text", shown, 0):
         return False
+    # The brief of each answer holds the rule for a finding below the threshold (work-item-337), in the logged
+    # command of the fake `docker`.
+    briefs = [c[c.index("-p") + 1] for c in calls if c[:1] == ["docker"] and "-p" in c
+              and c[c.index("-p") + 1].startswith("You answer the findings of the reviewer of the code")]
+    rule = ("A finding below the threshold: correct it in the same answer when the correction is cheap, a few lines, "
+            "and lies in the files that the change touches; else drop it with one line `Dropped finding: <the finding, "
+            "in a few words>: <the reason>`")
+    flat = [" ".join(brief.split()) for brief in briefs]
+    shown = subprocess.CompletedProcess([], 0 if len(flat) == 2 and all(rule in brief for brief in flat) else 1,
+                                        "\n".join(flat), "")
+    if not step("the answers of a local run, the rule for a finding below the threshold in the brief", shown, 0,
+                "No point goes to an issue of the small points",
+                absent=("when it is one line of work", "leave it for the answer on the small points")):
+        return False
     # A person starts one more answer at the limit, with a short text for the agent (work-item-280).
     before = pushed[0] if pushed else head
     answer = [str(BIN / "charter-local"), "--contract", str(folder / CONTRACT), "--root", str(clone), "--issue", "7",

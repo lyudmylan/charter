@@ -20,7 +20,7 @@ findings, so answer none and push nothing there; its comment on the change reque
    - correct: change the intent, in the smallest way that answers the finding;
    - drop: when the finding contradicts a decision of the leader or a fact of the code, add one line `Dropped finding: <reason>` to the
      text of the change request with `gh pr edit <number> --body-file`; name the finding in the reason, so that the reviewer and the leader recognize it.
-   A note, or a finding below the threshold: correct it when it is one line of work; else leave it for the small points. An answer `unknown`: give the reviewer what it could not read.
+   A finding below the threshold: correct it in the same answer when the correction is cheap, a few lines, and lies in the files that the change touches; else drop it with one line `Dropped finding: <the finding, in a few words>: <the reason>`, and the reason names which of the two does not hold: the file of the correction that the change does not touch, or what the correction changes beyond a few lines. No point goes to an issue of the small points. An answer `unknown`: give the reviewer what it could not read.
    Mark nothing as false: only the leader writes `False finding: <reason>`.
 3. Run the two commands of `AGENTS.md` ("Before a push"). Commit: `Answer the findings of review round <n>`. Push. The reviewer runs again.
 
@@ -28,10 +28,8 @@ findings, so answer none and push nothing there; its comment on the change reque
 
 The loop ends when the report's highest open severity is below the threshold, or when the rounds reach the limit. A round is a report in the current loop: a loop starts with the first report, and
 again after a report below the threshold. The verdict prints the round: `review loop: round <n> of <limit>`. Read the evidence record only after the verdict that follows the run of the reviewer: the
-time in the record is later than the newest report. Do not push a round beyond the limit. After a loop that ends below the threshold, decide each small point of the newest report one time: a finding
-below the threshold, or a note. Correct it when it is a few lines inside the scope of the intent. Else drop it with a line `Dropped finding: <reason>`, or move it: add `- [ ] #<number>: <the point>`
-with `gh issue edit <issue> --body-file <file>` to the open issue of the milestone with the title "Each small point of this milestone is corrected or dropped with a reason", or make that issue. Then
-add `Small points: <n> corrected, <n> dropped, <n> moved` to the text of the change request.
+time in the record is later than the newest report. Do not push a round beyond the limit. After a loop that ends below the threshold, decide each finding below the threshold of the newest report one
+time, by the rule of step 2, and add each line `Dropped finding: <reason>` to the text of the change request.
 
 ## The report to the leader
 
