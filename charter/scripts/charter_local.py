@@ -673,7 +673,13 @@ def isolation_of(contract: Path) -> ccont.Isolation:
 
 
 def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    """One git command in the clone, with no hook. With `check`, a failure ends the run with the outcome of a step."""
+    """One git command in the clone, with no hook. With `check`, a failure ends the run with the outcome of a step.
+    After a check changed a closed part of `.git`, no command runs: it fails with that reason, and with `check` the
+    run ends as a failed check."""
+    if GIT_STOPPED:
+        if check:
+            raise Ended(FAILED_CHECK, GIT_STOPPED[0])
+        return stopped((GIT, *args))
     result = subprocess.run([GIT, *GIT_SAFE, "-C", str(root), *args], capture_output=True, text=True, check=False,
                             stdin=subprocess.DEVNULL)
     if check and result.returncode != 0:
@@ -682,6 +688,9 @@ def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 
 def gh(root: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
+    """One command of `gh` in the clone; none after a check changed a closed part of `.git`."""
+    if GIT_STOPPED:
+        return stopped((GH, *args))
     return subprocess.run([GH, *args], cwd=root, capture_output=True, text=True, check=False,
                           stdin=subprocess.DEVNULL, timeout=timeout)
 
@@ -744,6 +753,16 @@ KEPT_ISSUE = re.compile(r"^run/(\d+)(?:-answer-.+)?$")
 # The copies that this program made: `main` removes each one at its end, also after a refusal, a failure, a Ctrl-C,
 # or a SIGTERM.
 MADE: list[Path] = []
+# The reason of a check that changed a closed part of the `.git` folder of the clone (work-item-343), once a check
+# step found it: from then on the program runs no git command and no `gh`, which reads the settings of the clone.
+GIT_STOPPED: list[str] = []
+
+
+def stopped(args: tuple[str, ...]) -> subprocess.CompletedProcess | None:
+    """The failed result of a git or gh command that does not run, after a check changed a closed part of `.git`."""
+    if not GIT_STOPPED:
+        return None
+    return subprocess.CompletedProcess(list(args), cc.FAIL, "", GIT_STOPPED[0])
 
 
 def lines_on(contract: Path) -> bool:
@@ -816,7 +835,10 @@ def remove_tree(path: Path) -> str | None:
 
 
 def copy_git(path: Path, *args: str) -> subprocess.CompletedProcess:
-    """One git command on the `.git` folder of a copy, named, so a folder that is no repo never reaches a repo above."""
+    """One git command on the `.git` folder of a copy, named, so a folder that is no repo never reaches a repo above.
+    None runs after a check changed a closed part of `.git`: the save of the copy then fails, and the copy stays."""
+    if GIT_STOPPED:
+        return stopped((GIT, *args))
     return subprocess.run([GIT, *GIT_SAFE, "--git-dir", str(path / cc.GIT_DIR), *args], capture_output=True, text=True,
                           check=False, stdin=subprocess.DEVNULL)
 
@@ -935,6 +957,8 @@ def make_copy(folder: Path, clone: Path) -> tuple[Path, float]:
     and its index do not reach the copy. Prints one line with its path and its time in seconds; returns both."""
     if (clone / cc.GIT_DIR).is_symlink() or not (clone / cc.GIT_DIR).is_dir():
         raise Refused(msg("no_git", path=clone / cc.GIT_DIR))
+    if GIT_STOPPED:
+        raise Ended(FAILED_CHECK, GIT_STOPPED[0])
     url = origin_url(clone)
     identity = {key: git(clone, "config", key, check=False).stdout.strip() for key in IDENTITY_KEYS}
     began = time.monotonic()
@@ -1048,7 +1072,8 @@ def check_start(contract: Path, root: Path, number: int, review: bool = False, t
     start.values = effective.values
     start.effective = effective
     start.isolation = isolation
-    start.version = ccont.runtime_version() if isolation.kind == ccont.KIND_SANDBOX else None
+    ccont.say_unset(isolation, sys.stdout)
+    start.version =ccont.runtime_version() if isolation.kind == ccont.KIND_SANDBOX else None
     start.image = ccont.image_of(isolation.repo)
     start.hosts, start.tokens = list(isolation.hosts), tokens
     start.main = str(data[cc.TABLE_REPO].get(KEY_MAIN_BRANCH) or DEFAULT_MAIN_BRANCH)
@@ -1324,17 +1349,25 @@ def step_run(start: Start, args: list[str], tokens: list[str], review: Path | No
     start, its end, and its exit code to the measure of the list."""
     check = review is None and args[:1] == [CHECK_ARG]
     began = utc_now()
-    with isolated(start, args, tokens, review) as launch:
-        try:
-            if stream is not None:
-                result = ccont.run_streamed(launch, stream)
-            else:
-                result = ccont.run_launch(launch, **options)
-        except OSError as e:
-            raise cc.CannotRun(msg("no_tool", tool=f"{launch.command[0]}: {e}"))
-        if check:
-            measure_entry(ENTRY_CHECK, command=args[1], start=began, end=utc_now(), code=result.returncode)
-        return result
+    try:
+        with isolated(start, args, tokens, review) as launch:
+            try:
+                if stream is not None:
+                    result = ccont.run_streamed(launch, stream)
+                else:
+                    result = ccont.run_launch(launch, **options)
+            except OSError as e:
+                raise cc.CannotRun(msg("no_tool", tool=f"{launch.command[0]}: {e}"))
+            if check:
+                measure_entry(ENTRY_CHECK, command=args[1], start=began, end=utc_now(), code=result.returncode)
+    except ccont.GitChanged as e:
+        # A check changed a closed part of `.git`: the run stops as a failed check, and no git command runs after it.
+        reason = f"{args[1]}: {e}"
+        GIT_STOPPED.append(reason)
+        failed = Ended(FAILED_CHECK, reason)
+        failed.command = args[1]
+        raise failed
+    return result
 
 
 def model_args(start: Start) -> list[str]:
@@ -2203,15 +2236,17 @@ def steps(start: Start, record: Record, work: Path) -> str:
         filled = corrected(start, record, issue, base, filled, work)
         return publish(start, filled)
     finally:
-        # A change that is in no commit stays where it is: the program removes no work of the agent.
-        if committed:
-            tidy(start.root)
-        if committed or not git(start.root, "status", "--porcelain", check=False).stdout.strip():
-            back = git(start.root, "checkout", "--quiet", original, check=False)
-            if back.returncode != 0:
-                print(msg("back_failed", ref=original, detail=detail_of(back)))
-        else:
-            print(msg("back_failed", ref=original, detail=msg("uncommitted", branch=start.branch)))
+        # A change that is in no commit stays where it is: the program removes no work of the agent. After a check
+        # changed a closed part of `.git`, no git command runs, and the clone stays as the check left it.
+        if not GIT_STOPPED:
+            if committed:
+                tidy(start.root)
+            if committed or not git(start.root, "status", "--porcelain", check=False).stdout.strip():
+                back = git(start.root, "checkout", "--quiet", original, check=False)
+                if back.returncode != 0:
+                    print(msg("back_failed", ref=original, detail=detail_of(back)))
+            else:
+                print(msg("back_failed", ref=original, detail=msg("uncommitted", branch=start.branch)))
 
 
 def run(contract: Path, root: Path, number: int) -> int:
@@ -2287,6 +2322,8 @@ def fetched(root: Path, ref: str) -> str:
 
 def git_out(root: Path, *args: str) -> bytes:
     """The output of one git command of the clone, as bytes, with no hook; a failure ends the review."""
+    if GIT_STOPPED:
+        raise Ended(FAILED_CHECK, GIT_STOPPED[0])
     result = subprocess.run([GIT, *GIT_SAFE, "-C", str(root), *args], capture_output=True, check=False,
                             stdin=subprocess.DEVNULL)
     if result.returncode != 0:

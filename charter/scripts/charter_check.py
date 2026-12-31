@@ -130,10 +130,24 @@ MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]*(\[1m\])?$")
 # and hyphens between dots. A scheme, a port, a path, a wildcard, or a space is no bare name. The value goes into the
 # firewall of the container or into the settings of the sandbox runtime, so the check takes one form of a name and
 # nothing else.
-HOST_FIELDS = ("isolation.hosts",)
+HOST_FIELDS = ("isolation.hosts", "isolation.check_hosts")
+# The variables of the environment of the person that go into a check step of a local run, `isolation.check_variables`
+# (work-item-343): each a name only, of upper case letters, digits, and `_`, not a digit first. A token of Claude, a
+# name that starts with a prefix of Claude, and a name that the program sets in a step itself are refused: the first
+# two would give a check the login of the model, the last would undo the home folder or the temporary folder of the
+# step. `charter_container.py` reads the token names and the names of a step from here.
+VARIABLE_FIELDS = ("isolation.check_variables",)
+VARIABLE_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+CLAUDE_TOKENS = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+CLAUDE_PREFIXES = ("ANTHROPIC_", "CLAUDE_")
+STEP_VARIABLES = ("HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR")
+# The two fields of a check step, for the kind sandbox-runtime only: the kind container takes them later.
+CHECK_FIELDS = ("isolation.check_hosts", "isolation.check_variables")
+FIELD_ISOLATION_KIND = "isolation.kind"
+KIND_OF_CONTAINER = "container"
 # The kinds of `isolation.kind` of the contract of a person: the sandbox runtime of Anthropic, the kind of a new
 # contract, and a container tool. `charter_person.py` writes one, and `charter_container.py` reads it.
-ISOLATION_KINDS = ("sandbox-runtime", "container")
+ISOLATION_KINDS = ("sandbox-runtime", KIND_OF_CONTAINER)
 BARE_HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
                        r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 
@@ -241,6 +255,12 @@ MSG = {
     "bad_model": "expected a full model name of Claude Code",
     "bad_positive": "expected a whole number of 1 or more",
     "bad_host": "expected bare host names, with no scheme, port, path, wildcard, or space: {hosts}",
+    "bad_variable": "expected names of variables only: {names}",
+    "variable_value": "a value in place of a name",
+    "variable_token": "a token of Claude, which a check never gets",
+    "variable_step": "a name that the program sets in a step itself",
+    "check_container": "{name}: field {field}: has no effect with the kind container: the kind container takes it "
+                       "later, when a repo needs it; remove it",
     "bad_request": "expected one text",
     "bad_place": "a place in braces that is not {{number}}, {{title}}, or {{summary}}: {places}",
     "bad_heading": "expected one heading line: one to six #, one space, and a name, on one line, such as "
@@ -327,6 +347,18 @@ class CannotRun(Exception):
 
 def msg(message_id: str, **values: object) -> str:
     return MSG[message_id].format(**values)
+
+
+def variable_problem(name: object) -> str | None:
+    """The one rule of a name of `isolation.check_variables`, for the contract checks and for the reading of the
+    isolation of a command of the local run: None for a good name, else the reason."""
+    if not (isinstance(name, str) and VARIABLE_NAME.fullmatch(name)):
+        return msg("variable_value")
+    if name in CLAUDE_TOKENS or name.startswith(CLAUDE_PREFIXES):
+        return msg("variable_token")
+    if name in STEP_VARIABLES:
+        return msg("variable_step")
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -495,6 +527,11 @@ def validate(data: dict, fields: dict, name: str) -> Validated:
                 errors.append(msg("bad_value", name=name, field=path,
                                   problem=msg("bad_host", hosts=", ".join(repr(host) for host in bad))))
                 continue
+        if path in VARIABLE_FIELDS:
+            bad = [f"{each!r}: {variable_problem(each)}" for each in value if variable_problem(each)]
+            if bad:
+                errors.append(msg("bad_value", name=name, field=path, problem=msg("bad_variable", names="; ".join(bad))))
+                continue
         if path in REQUEST_FIELDS:
             if not isinstance(value, str):
                 errors.append(msg("bad_value", name=name, field=path, problem=msg("bad_request")))
@@ -519,6 +556,11 @@ def validate(data: dict, fields: dict, name: str) -> Validated:
             if heading in seen:
                 errors.append(msg("same_heading", name=name, field=seen[heading], other=field, heading=heading))
             seen.setdefault(heading, field)
+
+    if values.get(FIELD_ISOLATION_KIND) == KIND_OF_CONTAINER:
+        for field in CHECK_FIELDS:
+            if field in values:
+                errors.append(msg("check_container", name=name, field=field))
 
     for lock in locks:
         if match_field(lock, fields) is None:

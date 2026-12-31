@@ -928,7 +928,9 @@ def isolation_of_a_run(work: Path) -> bool:
     says that the kind has no image, and `charter-container run --print` prints the command of `srt` and its settings,
     with the hosts of the contract and the folder of the person closed for reads, and `charter-container checks
     --print` prints the step of `srt` of the check command, with `sh -c`, an empty list of hosts, and no name of a
-    token; with the kind `container` and the tool `podman`, it prints the command of `podman`. With the tool
+    token; on a copy of the contract with `isolation.check_hosts = ["github.com"]` and `isolation.check_variables =
+    ["GH_TOKEN"]`, it prints `github.com` and no other host, the name `GH_TOKEN` and no value, and the settings file and
+    the hooks of `.git` in `denyWrite`; with the kind `container` and the tool `podman`, it prints the command of `podman`. With the tool
     `container`, the container tool of Apple, the printed command holds no option for the limit "no new privileges"; a
     run refuses with no record of a build, `charter-container build` writes the record, and a run then starts the
     tool, and `charter-container checks` ends with 0 and prints the line `pass` of the check command. A fake `claude`
@@ -967,6 +969,21 @@ def isolation_of_a_run(work: Path) -> bool:
     if not step("the isolation of a run, the checks of the contract", checked, 0, f"check: {PRODUCT_COMMAND}\nsrt\n",
                 "exec sh -c " + shlex.quote(PRODUCT_COMMAND) + "\n", '"allowedDomains": []',
                 absent=(value, "GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "--mount")):
+        return False
+    # The hosts and the login of a check (work-item-343), on a copy of the contract outside the clone.
+    hosts_folder = work / "isolation-hosts"
+    hosts_folder.mkdir()
+    copy = hosts_folder / CONTRACT
+    copy.write_text(contract.read_text().replace(
+        'hosts = ["api.anthropic.com"]\n',
+        'hosts = ["api.anthropic.com"]\ncheck_hosts = ["github.com"]\ncheck_variables = ["GH_TOKEN"]\n', 1))
+    git_dir = clone.resolve() / ".git"
+    hosted = subprocess.run([str(BIN / "charter-container"), "--contract", str(copy), "--root", str(clone), "checks",
+                             "--print"], cwd=work, capture_output=True, text=True, check=False, env=env)
+    if not step("the isolation of a run, the hosts and the login of a check", hosted, 0,
+                f"check: {PRODUCT_COMMAND}\nsrt\n", '"allowedDomains": [\n      "github.com"\n    ]', "GH_TOKEN",
+                f'"{git_dir / "config"}"', f'"{git_dir / "hooks"}"',
+                absent=(value, "api.anthropic.com", "CLAUDE_CODE_OAUTH_TOKEN", f'"{git_dir}"')):
         return False
     contract.write_text(contract.read_text().replace('kind = "sandbox-runtime"\n', 'kind = "container"\ntool = "podman"\n'))
     if not step("the isolation of a run, a container tool", printed(), 0, "podman\nrun\n--rm\n",

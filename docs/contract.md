@@ -66,6 +66,8 @@ any of its patterns. The `instructions` and `text` commands read this from the s
 | `isolation.tool` | text | The command of the container tool, for the kind `container`: one word, a name on the search path or a path, with no space, that does not start with `-`. Two values are tested: `docker`, and `container`, the container tool of Apple. Without a value: `docker`. A command of the local run refuses another value, and the field with the kind `sandbox-runtime`, since a setting with no effect misleads. Needs the version 0.4.0 of the core |
 | `isolation.hosts` | set | The hosts that the network of an agent of a local run reaches, for both kinds; `charter-person` writes `api.anthropic.com`, the host of the model, and the person adds the hosts of the tools of the repo, such as a package registry. Each is a bare host name: a scheme, a port, a path, a wildcard, or a space fails the checks, and the message names the host. It replaces `container.hosts` (version 0.3.63), which goes from the schema: a command of the local run refuses a contract that still holds it and names the new field. Needs the version 0.4.0 of the core |
 | `isolation.read` | set | More folders that a run with the kind `sandbox-runtime` can read, each an absolute path or a path that starts with `~/`, such as the tools of the repo in the home folder of the person. A command of the local run refuses another path, and the field with the kind `container`. Needs the version 0.4.0 of the core |
+| `isolation.check_hosts` | set | The hosts that a check step of a local run reaches, for the kind `sandbox-runtime` only: each a bare host name, by the rule of `isolation.hosts`, and the message of a bad one names the host. Without a value, or an empty list, a check reaches no host; no value opens each host. The hosts of `isolation.hosts` do not reach a check, and these do not reach an agent or a reviewer. With hosts for checks, a check can write the parts of `.git` that a fetch writes, and a change of a closed part stops the run. `charter-person` writes no value; the template names it in a comment. The contract checks and a command of the local run refuse it with the kind `container`. See "The hosts and the login of a check". Needs the version 0.5.31 of the core |
+| `isolation.check_variables` | set | The names of variables of the environment of the person that go into the environment of a check step, for the kind `sandbox-runtime` only, such as `GH_TOKEN`: by name only, upper case letters, digits, and `_`, not a digit first. A value in place of a name, a token of Claude (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, each name that starts with `ANTHROPIC_` or `CLAUDE_`), and a name that the program sets in a step (`HOME`, `TMPDIR`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_TMPDIR`) fail the checks, and the message names the field. No record, report, or output of `--print` holds a value. A named variable that is not set is named in one line at the start, and the check runs without it. The contract checks and a command of the local run refuse it with the kind `container`. Needs the version 0.5.31 of the core |
 | `lines.on` | flag | The flag of the lines of a local run, in the contract of a person: with `true`, each command of `charter-local` works in a copy of the repo that the program makes under `copies/` of the folder of the person, from the clone of `--root`, and removes at its end; the clone gets no change. Without a value: `false`, and each command works in the clone as before; a contract with no table `[lines]` reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. See "The list of a local run". Needs the version 0.5.10 of the core |
 | `lines.count` | count | The number of lines of a list of a local run, in the contract of a person: a whole number of 1 or more. Only `charter-local --queue` with the flag `lines.on` reads it: the list works on that number of lines at the same time, each line in a copy of its own, from one common list; `--lines N` of the command wins over it for one start. Without a value: 3. A value of 0, a negative number, a number that is not whole, a text, or a flag fails the checks, and the message names the field; a contract with no value reads as before, and `charter-person` writes none. With the flag off, no command reads it. See "The list of a local run". Needs the version 0.5.11 of the core |
 | `lines.merge_line` | flag | The flag of the merge line of a list of a local run, in the contract of a person. Only `charter-local --queue` with the flag `lines.on` reads it. With `true`, each line of the list is a build line that takes an issue to `ready`, the decision of the verdict with no merge, and takes the next issue, and one merge line of the program of the list, in a copy of its own, merges the ready change requests one at a time, in the order in which they became ready; the merge line is not in the number of lines. Without a value: `false`, and each line merges as before; a contract with no value reads as before, and `charter-person` writes none. A value that is not a flag fails the checks, and the message names the field. With the flag `lines.on` off, no command reads it. See "The list of a local run". Needs the version 0.5.16 of the core |
@@ -1875,8 +1877,10 @@ no tool, and ends with 0. `run`, and each step of `charter-local`, starts `srt -
    `isolation.read`, with `~/` the home folder of the person.
 5. Writes: open for the clone and the folder of the step; closed for `.git` of the clone, for an agent and for a
    check, as the read-only `.git` of a container, and for the settings file of the step: the program makes each
-   commit outside the sandbox.
-6. The network: an agent reaches only the hosts of `isolation.hosts`; a check has an empty list and reaches no host.
+   commit outside the sandbox. A check with hosts for checks is the one exception: see "The hosts and the login of a
+   check" below.
+6. The network: an agent reaches only the hosts of `isolation.hosts`; a check reaches only the hosts of
+   `isolation.check_hosts`, and with no value it has an empty list and reaches no host (version 0.5.31).
 7. The reviewer of the code: the clone is not open for writes, and the review folder is open for reads only. The
    brief and the lists of the allowed and the refused tools name the real places of the clone and of the review
    folder in the place of `/workspace` and `/review`. The agent of a run cannot read a report, since the folder of the
@@ -1901,13 +1905,15 @@ macOS. The runtime on Linux, with bubblewrap, is not tested.
 The token of Claude comes from the environment of the person: each of `ANTHROPIC_API_KEY` and
 `CLAUDE_CODE_OAUTH_TOKEN` that is set goes in by its name only (`--env NAME`) into a container, and into the new
 environment of `srt` for the sandbox runtime, so its value is in no argument, no printed line, and no file. With
-neither, `run` refuses and names the two. No token of the code host goes in, and no env file is used.
+neither, `run` refuses and names the two. No token of the code host goes in, and no env file is used; only a check
+step gets the variables that `isolation.check_variables` names, by name, with the kind `sandbox-runtime`.
 
 `checks` (version 0.5.1) runs only the commands of `checks.quality` of the contract of the person, read as
 `charter-local` reads it at its start (the effective contract), in the order of the contract, each in a fresh step of
 the isolation, the step of a check of step 5 of "The local run": one function builds it for both. With the kind
 `sandbox-runtime`, `srt` with a folder of a step of its own, no host, `.git` closed for writes, and `sh -c COMMAND` in
-the clone; with the kind `container`, a fresh container of the image with `--check COMMAND`. It starts no agent and
+the clone, or with the hosts, the variables, and the open parts of `.git` of "The hosts and the login of a check"
+when the contract names hosts for checks; with the kind `container`, a fresh container of the image with `--check COMMAND`. It starts no agent and
 passes no token, also when one is set, and it needs none: the refusal of `run` with no token does not hold for it. It
 calls no `gh`, needs no login, and reads no issue. It makes no commit, switches no branch, and does not reset or clean
 the work tree: it runs on the clone as it is, so a file of the person that is not committed stays, and only a file
@@ -1929,7 +1935,10 @@ prints the settings and the names of the environment too, never a value, and mak
 names the field, and no command: a contract with no `[person]`; a contract that still has `container.hosts`;
 another value of `isolation.kind`; an `isolation.tool` that is not one word, or one with the kind `sandbox-runtime`,
 also when the kind comes from the default; an `isolation.read` with the kind `container`, or a path of it that is not
-absolute and does not start with `~/`; no or an empty `isolation.hosts`, or a host that is not a bare name; a folder of
+absolute and does not start with `~/`; an `isolation.check_hosts` or an `isolation.check_variables` with the kind
+`container`, with a line that says that the kind `container` takes it later, when a repo needs it; a host of
+`isolation.check_hosts` that is not a bare name, or a name of `isolation.check_variables` that is a value, a token of
+Claude, or a name that a step sets; no or an empty `isolation.hosts`, or a host that is not a bare name; a folder of
 the person that is the clone or inside it; and a root that is no folder. A contract with no `isolation.kind` gets the
 kind `sandbox-runtime` (the leader decided the default on 2026-12-14). Each contract from before the version 0.4.0
 has `container.hosts` and is refused until the person moves the hosts, so no such contract changes its isolation
@@ -1972,6 +1981,48 @@ with the sandbox runtime, gaps G1 to G7 of issue 255.
 
 A field for a folder for a step to write and a field for ignored paths that a run removes do not exist: the wrapper
 does both today, and a field comes when a second repo needs the same.
+
+#### The hosts and the login of a check
+
+A check command of a real repo can need the code host: it fetches the main branch before its tests, or it asks the
+tracker for the state of issues. Two fields of `[isolation]` of the contract of the person give a check that, for the
+kind `sandbox-runtime` only (version 0.5.31, decision B40): `isolation.check_hosts`, the hosts that a check step
+reaches, and `isolation.check_variables`, the names of the variables of the environment of the person that go into a
+check step, such as `GH_TOKEN`. The check command of the repo then runs as it is, and the repo does not change. An
+agent and a reviewer get neither: their settings and their environment are those of the points above.
+
+What a person accepts with a host for checks: a check command can send what it reads to that host. A check runs code
+that the agent of the run wrote, and it can read the clone and the tool folders; with a host open, it can send them
+there. The documentation of the Bash sandbox of Claude Code of Anthropic names this risk for the code host itself:
+"A command can send anything it reads to a host you allow, so avoid broad hosts such as `github.com`." So the field
+is a choice of the person, with no value in a new contract, and the login for a check should be one that can only
+read the one repo, such as a fine-grained token with read access to that repo alone: with it, a check that sends
+what it reads, or writes with the login, reaches nothing more than the clone already holds.
+
+The git folder of the clone. With hosts for checks, a check can write the parts of `.git` that a fetch writes: the
+objects, the remote branches under `refs/remotes/`, `FETCH_HEAD`, `packed-refs`, the logs, and the shallow file. The
+settings file `config`, the folder `hooks`, the folder `info`, `HEAD`, and the local branches under `refs/heads/` stay
+closed, in `denyWrite` of the settings of the step. Since the runtime can let a write through (a local branch in
+`packed-refs`, a file that did not exist before the step, or a version of the runtime that ignores a denial), the
+program also takes the state of those parts before each check step, and of the files by which git takes its
+settings or its objects from another place (`config.worktree`, `commondir`, `objects/info/alternates`), and compares
+them after the step by reading files only. A local branch counts by its name and its commit, so a branch that the
+upkeep of git moves into `packed-refs` with the same commit is no change. On a difference, `charter-local` ends the
+run as a failed check, with a reason that names the changed part, and runs no git command and no `gh` after it: no
+tidy of the work tree, no checkout back, no push; the record of the run holds the reason, and a person looks at the
+clone. `charter-container checks` prints the same reason in one line, runs no other command, and ends with exit code
+1. Nothing is restored. With no hosts for checks, the whole `.git` stays closed, as before.
+
+The login of git in a check. Git in a check does not read the settings of the home folder of the person, since `HOME`
+is the home folder of the step, and the Keychain of a Mac is not reached from a check: tested with the version 0.5.25
+on 2026-12-31, a stored login of the code host and a stored token both came back empty. So when the remote of the clone
+needs a login, the check line sets a helper itself, with a token variable that `isolation.check_variables` names, such
+as `gh auth setup-git && <command>` with `GH_TOKEN`. The helper goes into the settings of git of the home folder of the
+step, which goes at the end of the step, not into `.git/config`, which is closed. The person gives the variable when
+the program starts; the program creates no login and keeps none, and a named variable that is not set is named in one
+line at the start, and the check runs without it. With `--print`, `checks` prints the hosts in the settings and the
+names of the environment, never a value. Prove a check line with the two fields with `charter-container --contract
+COPY --root CLONE checks`, as in point 7 above.
 
 The copies (version 0.5.10). With `[lines] on = true` in the contract of the person, a local run works in a copy of
 the repo, not in the clone: the program makes each copy under `copies/` of the folder of the person, from the clone of
