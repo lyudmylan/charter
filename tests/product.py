@@ -2696,7 +2696,9 @@ def main_branch_of_a_local_run(work: Path) -> bool:
     that conflicts with `run/7`: `charter-local --review` prints the line of the conflict, the agent of the fake
     `docker` writes the file again with no mark, one merge commit is pushed to `run/7` of the origin, the report names
     it, and a record of the kind `main branch` is written. The file that the agent writes holds a line `=======`
-    alone, as under a heading: it is no mark of a conflict (small-points-of-iteration-7). A second commit that conflicts, with an agent that fails:
+    alone, as under a heading: it is no mark of a conflict (small-points-of-iteration-7). Then a commit with no conflict
+    and a check command that writes `git remote get-url origin` of its work tree: in the copy of the test it is the
+    address of the bare origin, not the path of the clone (work-item-349). A second commit that conflicts, with an agent that fails:
     the exit code 3 and the line `merge: a person merges:`. The clone is on `main` with no change."""
     clone, folder, origin, fake = work / "local-app", work / "local-person", work / "local-origin.git", work / "fake"
     other = work / "main-other"
@@ -2741,6 +2743,38 @@ def main_branch_of_a_local_run(work: Path) -> bool:
                 f"main branch: the merge commit {new} is pushed to run/7 of origin", f"Commit: {new}\n",
                 '"kind": "main branch"', '"outcome": "resolved"', "the merged file:\n\"\"\"The sample product\n=======\n",
                 absent=("refused", "not written", "a mark of a conflict stays")):
+        return False
+    # The remote of the copy (work-item-349): the main branch moves with a new file and no conflict; the check command
+    # of a copy of the contract writes `git remote get-url origin` of its work tree to a file, and the file holds the
+    # address of the bare origin, the `origin` of the clone, not the path of the clone.
+    if not other.exists():
+        subprocess.run(["git", "clone", "-q", "-b", "main", str(origin), str(other)], capture_output=True, check=True)
+    (other / "notes.txt").write_text("the main branch moves with no conflict\n")
+    for args in (["add", "notes.txt"], ["-c", "user.name=ann", "-c", "user.email=ann@example.invalid", "commit", "-q",
+                                        "-m", "The main branch moves with no conflict"], ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", "-C", str(other), *args], capture_output=True, check=True)
+    address_file, copy_contract = work / "main-copy-origin.txt", folder / "charter-main-copy.toml"
+    written = (folder / CONTRACT).read_text()
+    changed = written.replace(f'quality = ["{PRODUCT_COMMAND}"]',
+                              f'quality = ["git remote get-url origin > {shlex.quote(str(address_file))}"]', 1)
+    if changed == written:
+        return step("the main branch of a local run, the remote of the copy, the contract",
+                    subprocess.CompletedProcess([], 1, written, ""), 0)
+    copy_contract.write_text(changed)
+    try:
+        run = subprocess.run([str(BIN / "charter-local"), "--contract", str(copy_contract), "--root", str(clone),
+                              "--issue", "7", "--review"], cwd=work, capture_output=True, text=True, check=False,
+                             env={**env, "FAKE_RUN_CHECKS": "1", "FAKE_HEAD": new})
+    finally:
+        copy_contract.unlink()
+    address = subprocess.run(["git", "-C", str(clone), "remote", "get-url", "origin"], capture_output=True,
+                             text=True).stdout.strip()
+    found = address_file.read_text().strip() if address_file.exists() else ""
+    shown = subprocess.CompletedProcess([], 0 if found == address and found != str(clone.resolve()) else 1,
+                                        f"{run.stdout}the address of origin in the copy: {found}\n", run.stderr)
+    if not step("the main branch of a local run, the remote of the copy", shown, 0,
+                "with no conflict, and each check passes", f"the address of origin in the copy: {address}\n",
+                absent=("refused",)):
         return False
     tip = move_main('print("the main branch greets again")\n')
     run = subprocess.run(review, cwd=work, capture_output=True, text=True, check=False,

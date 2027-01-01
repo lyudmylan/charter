@@ -3498,11 +3498,14 @@ def main_test(start: Start, base_ref: str, head: str) -> tuple[str, tuple[str, l
             raise Refused(msg("inside_review", path=place))
         name, mail = identity(root)
         git(place, "init", "--quiet")
-        # A git folder that a check command can fetch in and compare against (work-item-347): the remote `origin` with
-        # the address of the clone and the default fetch setting, the whole history of the two commits, and the ref
-        # of the remote main branch at the tip.
-        git(place, "remote", "add", REMOTE, str(root.resolve()))
-        git(place, "fetch", "--quiet", "--no-tags", REMOTE, head, tip)
+        # A git folder that a check command can fetch in and compare against (work-item-347): the whole history of the
+        # two commits, the ref of the remote main branch at the tip, and the default fetch setting. The two commits
+        # come from the clone by its path, in this one command outside the isolation, and no remote of the copy names
+        # the clone: the remote `origin` has the address of `origin` of the clone, so a fetch of a check command goes
+        # where it goes in the clone, also when the isolation closes the clone to the step (work-item-349).
+        address = git(root, "remote", "get-url", REMOTE).stdout.strip()
+        git(place, "fetch", "--quiet", "--no-tags", str(root.resolve()), head, tip)
+        git(place, "remote", "add", REMOTE, address)
         git(place, "update-ref", f"refs/remotes/{REMOTE}/{base_ref}", tip)
         git(place, "checkout", "--quiet", "--detach", head)
         merged = git(place, "-c", f"user.name={name}", "-c", f"user.email={mail}", "merge", "--quiet", "--no-ff",

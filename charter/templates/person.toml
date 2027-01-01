@@ -40,8 +40,11 @@ hosts = ["api.anthropic.com"]
 # environment that it gets, such as a token of the code host that can only read this repo. Without a value a check
 # reaches no host. The risk: a check command can send what it reads to such a host; see "The hosts and the login of a
 # check" in docs/contract.md of Charter.
+# The name of the variable is one that gh and git do not read, and the check line sets GH_TOKEN from it, such as
+# export GH_TOKEN="$CHECK_READ_TOKEN" && gh auth setup-git && <command>: the program's own commands of the code host
+# read your environment, and a token that can only read in GH_TOKEN breaks the push, the change request, and the merge.
 # check_hosts = ["github.com", "api.github.com"]
-# check_variables = ["GH_TOKEN"]
+# check_variables = ["CHECK_READ_TOKEN"]
 
 # The form of the change request of a local run, charter-local: its title, its text, and the message of its
 # commit. The places: {number}, the number of the issue; {title}, the title of the issue; {summary}, the summary
