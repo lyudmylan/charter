@@ -393,7 +393,7 @@ class Documents(unittest.TestCase):
             self.assertEqual(schema["fields"][field]["kind"], "set")
         template = (ROOT / "charter" / "templates" / "person.toml").read_text()
         self.assertIn('# check_hosts = ["github.com", "api.github.com"]', template)
-        self.assertIn('# check_variables = ["GH_TOKEN"]', template)
+        self.assertIn('# check_variables = ["CHECK_READ_TOKEN"]', template)
         self.assertFalse(re.search(r"(?m)^check_(hosts|variables)\s*=", template))
         contract = (ROOT / "docs" / "contract.md").read_text()
         for field in (FIELD_HOSTS, FIELD_VARIABLES):
